@@ -1,0 +1,4 @@
+# Place your .sql migration files here.
+# Files named like:
+# 2026_11_19_001_add_sample_column.sql
+# will be automatically discovered and executed in alphabetical order by /admin/migration.
