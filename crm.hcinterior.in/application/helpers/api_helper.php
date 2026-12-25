@@ -2,108 +2,287 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 /**
- * Generate a new API token for a user
- * 
+ * Ensure persistent multi-device token table exists.
+ */
+function ensure_user_api_tokens_table()
+{
+    static $ensured = false;
+    if ($ensured) {
+        return;
+    }
+    $ensured = true;
+
+    $CI =& get_instance();
+    $CI->db->query("CREATE TABLE IF NOT EXISTS `tbl_user_api_tokens` (
+      `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+      `user_id` int(11) NOT NULL,
+      `token` varchar(128) NOT NULL,
+      `device_type` varchar(32) DEFAULT '',
+      `is_active` tinyint(1) NOT NULL DEFAULT 1,
+      `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      `last_used_at` datetime DEFAULT NULL,
+      `revoked_at` datetime DEFAULT NULL,
+      PRIMARY KEY (`id`),
+      UNIQUE KEY `uniq_token` (`token`),
+      KEY `idx_user_active` (`user_id`, `is_active`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
+}
+
+/**
+ * Extract bearer/query/post/JSON API token cleanly without short-circuiting on empty headers.
+ *
+ * @return string
+ */
+function extract_request_api_token()
+{
+    $CI =& get_instance();
+    $candidates = [];
+
+    $headers = $CI->input->request_headers();
+    if (is_array($headers)) {
+        foreach ($headers as $k => $v) {
+            $lk = strtolower((string)$k);
+            if ($lk === 'authorization' || $lk === 'token' || $lk === 'x-api-token') {
+                $candidates[] = $v;
+            }
+        }
+    }
+
+    if (function_exists('getallheaders')) {
+        $all_headers = getallheaders();
+        if (is_array($all_headers)) {
+            foreach ($all_headers as $k => $v) {
+                $lk = strtolower((string)$k);
+                if ($lk === 'authorization' || $lk === 'token' || $lk === 'x-api-token') {
+                    $candidates[] = $v;
+                }
+            }
+        }
+    }
+
+    if (!empty($_SERVER['HTTP_AUTHORIZATION'])) {
+        $candidates[] = $_SERVER['HTTP_AUTHORIZATION'];
+    }
+    if (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+        $candidates[] = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+    }
+    if (!empty($_SERVER['HTTP_X_API_TOKEN'])) {
+        $candidates[] = $_SERVER['HTTP_X_API_TOKEN'];
+    }
+
+    $candidates[] = $CI->input->get_post('token', true);
+    $candidates[] = $CI->input->get_post('api_token', true);
+    if (!empty($_GET['token'])) {
+        $candidates[] = $_GET['token'];
+    }
+    if (!empty($_POST['token'])) {
+        $candidates[] = $_POST['token'];
+    }
+
+    $raw_input = $CI->input->raw_input_stream;
+    if (empty($raw_input)) {
+        $raw_input = @file_get_contents('php://input');
+    }
+    if (!empty($raw_input) && is_string($raw_input)) {
+        $raw_json = json_decode($raw_input, true);
+        if (is_array($raw_json)) {
+            if (!empty($raw_json['token'])) {
+                $candidates[] = $raw_json['token'];
+            }
+            if (!empty($raw_json['api_token'])) {
+                $candidates[] = $raw_json['api_token'];
+            }
+        }
+    }
+
+    foreach ($candidates as $raw) {
+        if (!is_scalar($raw)) {
+            continue;
+        }
+        $clean = trim((string)preg_replace('/^Bearer(?:\s+|$)/i', '', trim((string)$raw)));
+        if ($clean === '' || strtolower($clean) === 'null' || strtolower($clean) === 'undefined') {
+            continue;
+        }
+        return $clean;
+    }
+
+    return '';
+}
+
+/**
+ * Persist a device session token without invalidating existing devices.
+ *
  * @param int $user_id
- * @param int $expiry_in_hours Optional, default 24 hours
+ * @param string $token
+ * @param string $device_type
+ */
+function register_user_api_token($user_id, $token, $device_type = '')
+{
+    $user_id = (int)$user_id;
+    $token = trim((string)$token);
+    if ($user_id <= 0 || $token === '') {
+        return;
+    }
+
+    ensure_user_api_tokens_table();
+    $CI =& get_instance();
+    $now = date('Y-m-d H:i:s');
+    $safe_device = substr(trim((string)$device_type), 0, 32);
+
+    $existing = $CI->db->where('token', $token)->get('tbl_user_api_tokens')->row();
+    if ($existing) {
+        $CI->db->where('id', $existing->id)->update('tbl_user_api_tokens', [
+            'user_id'      => $user_id,
+            'device_type'  => $safe_device !== '' ? $safe_device : ($existing->device_type ?? ''),
+            'is_active'    => 1,
+            'last_used_at' => $now,
+            'revoked_at'   => null
+        ]);
+    } else {
+        $CI->db->insert('tbl_user_api_tokens', [
+            'user_id'      => $user_id,
+            'token'        => $token,
+            'device_type'  => $safe_device,
+            'is_active'    => 1,
+            'created_at'   => $now,
+            'last_used_at' => $now,
+            'revoked_at'   => null
+        ]);
+    }
+}
+
+/**
+ * Generate a new persistent multi-device API token for a user.
+ *
+ * @param int $user_id
+ * @param int $expiry_in_hours Unused (tokens persist until explicit logout)
+ * @param string $device_type Optional platform tag (ios/android/web)
  * @return string $token
  */
-function generate_api_token($user_id, $expiry_in_hours = 24)
+function generate_api_token($user_id, $expiry_in_hours = 0, $device_type = '')
 {
     $CI =& get_instance();
 
     $token = bin2hex(random_bytes(32)); // 64-char random string
-    $expiry = date('Y-m-d H:i:s', strtotime("+$expiry_in_hours hours"));
+    register_user_api_token($user_id, $token, $device_type);
 
-    $CI->db->where('user_id', $user_id);
-    $CI->db->update('tbl_users', [
-        'api_token'       => $token,
-        'token_expiry'    => $expiry
-    ]);
+    $update = ['api_token' => $token];
+    if ($CI->db->field_exists('token_expiry', 'tbl_users')) {
+        $update['token_expiry'] = null;
+    }
+
+    $CI->db->where('user_id', (int)$user_id);
+    $CI->db->update('tbl_users', $update);
 
     return $token;
 }
 
 /**
- * Validate the token from request headers
- * 
+ * Validate the token from request headers/body/query.
+ * Persistent tokens remain valid across devices until explicit logout.
+ *
  * @return object $user
  */
 function validate_api_token()
 {
     $CI =& get_instance();
+    $token = extract_request_api_token();
 
-    $headers = $CI->input->request_headers();
-    $token_raw = '';
-
-    if (!empty($headers['Authorization'])) {
-        $token_raw = $headers['Authorization'];
-    } else if (!empty($headers['authorization'])) {
-        $token_raw = $headers['authorization'];
-    } else if (!empty($headers['token'])) {
-        $token_raw = $headers['token'];
-    } else if (!empty($headers['X-API-TOKEN'])) {
-        $token_raw = $headers['X-API-TOKEN'];
-    } else if (!empty($_SERVER['HTTP_AUTHORIZATION'])) {
-        $token_raw = $_SERVER['HTTP_AUTHORIZATION'];
-    } else if (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
-        $token_raw = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
-    } else {
-        $token_raw = $CI->input->get_post('token', true) ?: $CI->input->get_post('api_token', true);
-        if (empty($token_raw)) {
-            $raw_json = json_decode(file_get_contents('php://input'), true);
-            if (is_array($raw_json)) {
-                $token_raw = $raw_json['token'] ?? ($raw_json['api_token'] ?? '');
-            }
-        }
-    }
-
-    $token = trim(str_replace('Bearer ', '', (string)$token_raw));
-
-    if (empty($token)) {
+    if ($token === '') {
         http_response_code(401);
         header('Content-Type: application/json');
         echo json_encode(['status' => false, 'message' => 'Authorization token missing or empty']);
         exit;
     }
 
+    ensure_user_api_tokens_table();
+
+    $token_row = $CI->db->where('token', $token)
+                        ->where('is_active', 1)
+                        ->get('tbl_user_api_tokens')
+                        ->row();
+
+    $user = null;
+    if ($token_row && !empty($token_row->user_id)) {
+        $user = $CI->db->where('user_id', (int)$token_row->user_id)
+                       ->where('activated', 1)
+                       ->where('banned', 0)
+                       ->get('tbl_users')
+                       ->row();
+        if ($user) {
+            if (empty($token_row->last_used_at) || strtotime((string)$token_row->last_used_at) < (time() - 3600)) {
+                $CI->db->where('id', (int)$token_row->id)->update('tbl_user_api_tokens', [
+                    'last_used_at' => date('Y-m-d H:i:s')
+                ]);
+            }
+            return $user;
+        }
+    }
+
+    // Fallback for legacy single-column tokens; promote seamlessly into tbl_user_api_tokens
     $user = $CI->db->where('api_token', $token)
                    ->where('api_token !=', '')
                    ->where('api_token IS NOT NULL', null, false)
+                   ->where('activated', 1)
+                   ->where('banned', 0)
                    ->get('tbl_users')
                    ->row();
 
-    if (!$user || empty($user->user_id)) {
-        http_response_code(401);
-        header('Content-Type: application/json');
-        echo json_encode(['status' => false, 'message' => 'Invalid API token']);
-        exit;
+    if ($user && !empty($user->user_id)) {
+        register_user_api_token($user->user_id, $token, $user->device_type ?? '');
+        return $user;
     }
 
-    // Check token expiry
-    if (!empty($user->token_expiry) && strtotime($user->token_expiry) < time()) {
-        http_response_code(401);
-        header('Content-Type: application/json');
-        echo json_encode(['status' => false, 'message' => 'Token expired']);
-        exit;
-    }
-
-    return $user;
+    http_response_code(401);
+    header('Content-Type: application/json');
+    echo json_encode(['status' => false, 'message' => 'Invalid API token']);
+    exit;
 }
 
 /**
- * Revoke a token (logout)
- * 
+ * Revoke a specific device token (or all tokens if $token is null).
+ *
  * @param int $user_id
+ * @param string|null $token
  */
-function revoke_api_token($user_id)
+function revoke_api_token($user_id, $token = null)
 {
     $CI =& get_instance();
-    $CI->db->where('user_id', $user_id);
-    $CI->db->update('tbl_users', [
-        'api_token'    => null,
-        'token_expiry' => null
-    ]);
+    $user_id = (int)$user_id;
+    ensure_user_api_tokens_table();
+    $now = date('Y-m-d H:i:s');
+
+    $token_str = $token !== null ? trim((string)$token) : '';
+    if ($token_str !== '') {
+        $CI->db->where('user_id', $user_id)
+               ->where('token', $token_str)
+               ->update('tbl_user_api_tokens', [
+                   'is_active'  => 0,
+                   'revoked_at' => $now
+               ]);
+
+        $clear = ['api_token' => null];
+        if ($CI->db->field_exists('token_expiry', 'tbl_users')) {
+            $clear['token_expiry'] = null;
+        }
+        $CI->db->where('user_id', $user_id)
+               ->where('api_token', $token_str)
+               ->update('tbl_users', $clear);
+        return;
+    }
+
+    $CI->db->where('user_id', $user_id)
+           ->update('tbl_user_api_tokens', [
+               'is_active'  => 0,
+               'revoked_at' => $now
+           ]);
+
+    $clear = ['api_token' => null];
+    if ($CI->db->field_exists('token_expiry', 'tbl_users')) {
+        $clear['token_expiry'] = null;
+    }
+    $CI->db->where('user_id', $user_id)
+           ->update('tbl_users', $clear);
 }
 
 /**

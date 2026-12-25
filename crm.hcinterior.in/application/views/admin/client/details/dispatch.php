@@ -1463,14 +1463,15 @@ if ($can_dispatch_item_query_add && !empty($query_ready_items)) { ?>
                                 <td><?= dispatch_item_render_status($design, true) ?></td>
                                 <td><?= dispatch_item_render_queries($item_queries) ?></td>
                                 <td class="text-center">
-                                    <?php if ($can_raise_item_query) { ?>
+                                    <?php if ($can_raise_item_query) {
+                                        $dq_item_label = !empty($design->lot_type) ? $design->lot_type : ($design->item_name ?? 'Dispatch Item');
+                                    ?>
                                         <button
                                             type="button"
                                             class="btn btn-xs btn-danger add-query-btn"
                                             title="Add / Raise Item Query"
                                             data-id="<?= (int)$design->id ?>"
-                                            data-toggle="modal"
-                                            data-target="#dispatchQueryModal"
+                                            data-filename="<?= html_escape($dq_item_label) ?>"
                                         >
                                             <i class="fa fa-comment"></i> Raise Query
                                         </button>
@@ -1664,110 +1665,186 @@ $this->load->view('admin/client/details/remarks_component', [
 
 
 
-<div class="modal fade" id="dispatchQueryModal">
-    <div class="modal-dialog">
+<div class="modal fade" id="dispatchQueryModal" tabindex="-1" role="dialog" aria-labelledby="dispatchQueryModalTitle">
+    <div class="modal-dialog modal-lg" role="document">
         <div class="modal-content">
 
             <div class="modal-header bg-danger">
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
                 </button>
-                <h4 class="modal-title">Add Item Query</h4>
+                <h4 class="modal-title" id="dispatchQueryModalTitle"><i class="fa fa-comment"></i> Add Item Queries (Batch)</h4>
             </div>
 
             <form id="dispatchQueryForm" action="<?= base_url('admin/client/add_dispatch_query') ?>" method="post" enctype="multipart/form-data">
 
-                <div class="modal-body">
+                <div id="dq_close_confirm_bar" role="alertdialog" aria-labelledby="dq_close_confirm_title"
+                     style="display:none; background:#fff7ed; border-bottom:2px solid #f97316; padding:12px 15px;">
+                    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                        <div style="flex:1; min-width:220px;">
+                            <div id="dq_close_confirm_title" style="font-weight:700; color:#9a3412; font-size:13px; margin-bottom:4px;">
+                                <i class="fa fa-exclamation-triangle"></i> Are you sure you want to discard and close?
+                            </div>
+                            <div id="dq_close_confirm_desc" style="font-size:12px; color:#7c2d12;">
+                                You have unsaved or unsubmitted query items. Closing now will lose your changes.
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <button type="button" id="dq_confirm_keep_btn" class="btn btn-sm btn-default" style="font-weight:600;">
+                                Keep Editing
+                            </button>
+                            <button type="button" id="dq_confirm_discard_btn" class="btn btn-sm btn-danger" style="font-weight:600;">
+                                Yes, Discard &amp; Close
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-body" style="max-height:70vh; overflow-y:auto;">
 
                     <input type="hidden" name="dispatch_id" id="dispatch_query_id">
                     <input type="hidden" name="client_id" value="<?= $client_details->client_id ?>">
                     <input type="hidden" name="uploaded_file_name" id="dispatch_query_uploaded_file" value="">
+                    <input type="hidden" name="queries_json" id="dq_queries_json_input" value="">
 
-                    <!-- Query Type (Above Remark) -->
-                    <div class="form-group">
-                        <label>Query Type <span class="text-danger">*</span></label>
-                        <select name="query_type" id="dispatch_query_type" class="form-control" required>
-                            <option value="">-- Select Query Type --</option>
-                            <option value="Size Issue — Cut list Error">1. Size Issue — Cut list Error</option>
-                            <option value="Validation Error / Additional Requirement">2. Validation Error / Additional Requirement</option>
-                            <option value="Material missing / damaged">3. Material missing / damaged</option>
-                            <option value="Scratch Issue">4. Scratch Issue</option>
-                        </select>
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:9px 12px; margin-bottom:12px;">
+                        <div style="font-size:13px; color:#334155;">
+                            Dispatch Item / Lot: <strong id="dq_query_item_label">Selected Item</strong>
+                        </div>
+                        <button type="button" id="dq_add_new_query_btn" class="btn btn-xs btn-primary" style="font-weight:600; padding:5px 10px;">
+                            <i class="fa fa-plus"></i> Add New Query
+                        </button>
                     </div>
 
-                    <!-- Option 1: Size Issue — Cut list Error -->
-                    <div id="dq_opt1_fields" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
-                        <div class="form-group">
-                            <label>Box No <span class="text-danger">*</span></label>
-                            <input type="text" name="box_no" id="dq_opt1_box_no" class="form-control" placeholder="Enter Box No">
+                    <div id="dq_saved_queries_wrap" style="margin-bottom:14px;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+                            <span style="font-size:12px; font-weight:700; color:#1e293b; text-transform:uppercase; letter-spacing:0.3px;">
+                                <i class="fa fa-list-alt"></i> Saved Queries Ready to Submit (<span id="dq_saved_queries_count">0</span>)
+                            </span>
+                            <span style="font-size:11px; color:#64748b;">
+                                Save each query below, then submit all together.
+                            </span>
                         </div>
-                        <div class="row">
-                            <div class="col-sm-6">
-                                <div class="form-group" style="margin-bottom:0;">
-                                    <label>Received Size <span class="text-danger">*</span></label>
-                                    <input type="text" name="received_size" id="dq_opt1_received_size" class="form-control" placeholder="Enter Received Size">
+                        <div id="dq_saved_queries_empty" style="font-size:12px; color:#64748b; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; padding:10px 12px; text-align:center;">
+                            No queries saved yet. Fill the query form below and click <strong>Save Query</strong>.
+                        </div>
+                        <div id="dq_saved_queries_list" style="display:none;"></div>
+                    </div>
+
+                    <div id="dq_submit_warning_bar" role="alert" style="display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:6px; padding:9px 12px; margin-bottom:12px; font-size:12px; font-weight:600;"></div>
+
+                    <div id="dq_query_editor_card" style="background:#ffffff; border:1px solid #cbd5e1; border-radius:6px; padding:14px;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #e2e8f0; padding-bottom:8px; margin-bottom:12px;">
+                            <strong id="dq_query_editor_heading" style="font-size:13px; color:#0f172a;">
+                                <i class="fa fa-plus-circle text-danger"></i> Query Entry #1
+                            </strong>
+                            <span id="dq_query_editor_mode_badge" class="label label-info" style="display:none;">Editing Saved Entry</span>
+                        </div>
+
+                        <div id="dq_query_form_alert" role="alert" style="display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:5px; padding:8px 10px; margin-bottom:10px; font-size:12px;"></div>
+
+                        <!-- Query Type (Above Remark) -->
+                        <div class="form-group">
+                            <label for="dispatch_query_type">Query Type <span class="text-danger">*</span></label>
+                            <select name="query_type" id="dispatch_query_type" class="form-control">
+                                <option value="">-- Select Query Type --</option>
+                                <option value="Size Issue — Cut list Error">1. Size Issue — Cut list Error</option>
+                                <option value="Validation Error / Additional Requirement">2. Validation Error / Additional Requirement</option>
+                                <option value="Material missing / damaged">3. Material missing / damaged</option>
+                                <option value="Scratch Issue">4. Scratch Issue</option>
+                            </select>
+                        </div>
+
+                        <!-- Option 1: Size Issue — Cut list Error -->
+                        <div id="dq_opt1_fields" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
+                            <div class="form-group">
+                                <label for="dq_opt1_box_no">Box No <span class="text-danger">*</span></label>
+                                <input type="text" name="box_no" id="dq_opt1_box_no" class="form-control" placeholder="Enter Box No">
+                            </div>
+                            <div class="row">
+                                <div class="col-sm-6">
+                                    <div class="form-group" style="margin-bottom:0;">
+                                        <label for="dq_opt1_received_size">Received Size <span class="text-danger">*</span></label>
+                                        <input type="text" name="received_size" id="dq_opt1_received_size" class="form-control" placeholder="Enter Received Size">
+                                    </div>
+                                </div>
+                                <div class="col-sm-6">
+                                    <div class="form-group" style="margin-bottom:0;">
+                                        <label for="dq_opt1_required_size">Required Size <span class="text-danger">*</span></label>
+                                        <input type="text" name="required_size" id="dq_opt1_required_size" class="form-control" placeholder="Enter Required Size">
+                                    </div>
                                 </div>
                             </div>
-                            <div class="col-sm-6">
-                                <div class="form-group" style="margin-bottom:0;">
-                                    <label>Required Size <span class="text-danger">*</span></label>
-                                    <input type="text" name="required_size" id="dq_opt1_required_size" class="form-control" placeholder="Enter Required Size">
+                        </div>
+
+                        <!-- Option 2: Validation Error / Additional Requirement -->
+                        <div id="dq_opt2_fields" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
+                            <div class="form-group">
+                                <label for="dq_opt2_box_no_area">Box No or Area <span class="text-danger">*</span></label>
+                                <input type="text" name="box_no_or_area" id="dq_opt2_box_no_area" class="form-control" placeholder="Enter Box No or Area">
+                            </div>
+                            <div class="form-group">
+                                <label for="dq_opt2_reason">Reason of Requirement <span class="text-danger">*</span></label>
+                                <input type="text" name="reason_of_requirement" id="dq_opt2_reason" class="form-control" placeholder="Enter Reason of Requirement">
+                            </div>
+                            <div class="form-group" style="margin-bottom:0;">
+                                <label for="dq_opt2_required_size">Required Size <span class="text-danger">*</span></label>
+                                <input type="text" name="required_size" id="dq_opt2_required_size" class="form-control" placeholder="Enter Required Size">
+                            </div>
+                        </div>
+
+                        <!-- Remark -->
+                        <div class="form-group">
+                            <label for="dispatch_query_remarks">Remark <span class="text-danger">*</span></label>
+                            <textarea name="remarks" id="dispatch_query_remarks" class="form-control" rows="2" placeholder="Enter remarks..."></textarea>
+                        </div>
+
+                        <!-- File Upload (Mandatory, Supports Images, Videos, PDF with Upload Progress Bar) -->
+                        <div class="form-group" style="margin-bottom:8px;">
+                            <label for="dispatch_query_file_input">Upload File (Image / Video / PDF) <span class="text-danger">*</span></label>
+                            <input type="file" id="dispatch_query_file_input" class="form-control" accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
+                            <small class="text-muted">Upload is mandatory for each query entry. Select an Image, Video (MP4, MOV, WEBM, AVI, MKV), or PDF — Save Query enables once upload completes.</small>
+                        </div>
+
+                        <!-- Upload Progress Indicator -->
+                        <div id="dq_upload_progress_wrap" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px 12px; margin-bottom:10px;">
+                            <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:600; margin-bottom:5px; color:#334155;">
+                                <span id="dq_progress_label"><i class="fa fa-spinner fa-spin"></i> Uploading...</span>
+                                <span id="dq_progress_stats">0%</span>
+                            </div>
+                            <div class="progress" style="height:20px; margin-bottom:6px; border-radius:4px; background:#e2e8f0;">
+                                <div id="dq_progress_bar" class="progress-bar progress-bar-primary progress-bar-striped active" role="progressbar"
+                                     aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"
+                                     style="width:0%; min-width:2.5em; line-height:20px; font-weight:700;">
+                                    0%
                                 </div>
                             </div>
+                            <div id="dq_upload_msg" style="font-size:12px;"></div>
+                            <div id="dq_media_preview" style="margin-top:8px;"></div>
                         </div>
-                    </div>
 
-                    <!-- Option 2: Validation Error / Additional Requirement -->
-                    <div id="dq_opt2_fields" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
-                        <div class="form-group">
-                            <label>Box No or Area <span class="text-danger">*</span></label>
-                            <input type="text" name="box_no_or_area" id="dq_opt2_box_no_area" class="form-control" placeholder="Enter Box No or Area">
+                        <div style="display:flex; align-items:center; justify-content:flex-end; gap:8px; padding-top:8px; border-top:1px solid #f1f5f9;">
+                            <button type="button" id="dq_cancel_entry_btn" class="btn btn-default btn-sm">
+                                Discard Draft
+                            </button>
+                            <button type="button" id="dq_save_query_item_btn" class="btn btn-primary btn-sm" disabled style="font-weight:600;">
+                                <i class="fa fa-save"></i> Save Query
+                            </button>
                         </div>
-                        <div class="form-group">
-                            <label>Reason of Requirement <span class="text-danger">*</span></label>
-                            <input type="text" name="reason_of_requirement" id="dq_opt2_reason" class="form-control" placeholder="Enter Reason of Requirement">
-                        </div>
-                        <div class="form-group" style="margin-bottom:0;">
-                            <label>Required Size <span class="text-danger">*</span></label>
-                            <input type="text" name="required_size" id="dq_opt2_required_size" class="form-control" placeholder="Enter Required Size">
-                        </div>
-                    </div>
-
-                    <!-- Remark -->
-                    <div class="form-group">
-                        <label>Remark <span class="text-danger">*</span></label>
-                        <textarea name="remarks" id="dispatch_query_remarks" class="form-control" rows="3" required placeholder="Enter remarks..."></textarea>
-                    </div>
-
-                    <!-- File Upload (Mandatory, Supports Images, Videos, PDF with Upload Progress Bar) -->
-                    <div class="form-group" style="margin-bottom:8px;">
-                        <label>Upload File (Image / Video / PDF) <span class="text-danger">*</span></label>
-                        <input type="file" id="dispatch_query_file_input" class="form-control" accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
-                        <small class="text-muted">Upload is mandatory. Select an Image, Video (MP4, MOV, WEBM, AVI, MKV), or PDF — the Submit button will enable once the upload completes.</small>
-                    </div>
-
-                    <!-- Upload Progress Indicator -->
-                    <div id="dq_upload_progress_wrap" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px 12px;">
-                        <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:600; margin-bottom:5px; color:#334155;">
-                            <span id="dq_progress_label"><i class="fa fa-spinner fa-spin"></i> Uploading...</span>
-                            <span id="dq_progress_stats">0%</span>
-                        </div>
-                        <div class="progress" style="height:20px; margin-bottom:6px; border-radius:4px; background:#e2e8f0;">
-                            <div id="dq_progress_bar" class="progress-bar progress-bar-primary progress-bar-striped active" role="progressbar"
-                                 aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"
-                                 style="width:0%; min-width:2.5em; line-height:20px; font-weight:700;">
-                                0%
-                            </div>
-                        </div>
-                        <div id="dq_upload_msg" style="font-size:12px;"></div>
-                        <div id="dq_media_preview" style="margin-top:8px;"></div>
                     </div>
 
                 </div>
 
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
-                    <button type="submit" id="dispatch_query_submit_btn" class="btn btn-success" disabled>Submit</button>
+                <div class="modal-footer" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                    <span style="font-size:12px; color:#64748b;">
+                        You can add multiple queries (even same Query Type) before submitting.
+                    </span>
+                    <div>
+                        <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                        <button type="submit" id="dispatch_query_submit_btn" class="btn btn-success" disabled style="font-weight:600;">
+                            <i class="fa fa-check-circle"></i> Submit All Queries (0)
+                        </button>
+                    </div>
                 </div>
 
             </form>
@@ -2441,6 +2518,16 @@ $(document).on('change', '#is_recived', function() {
 
 var dqUploadXhr = null;
 var dqIsUploading = false;
+var dqSavedQueries = [];
+var dqEditingQueryIndex = -1;
+var dqQueryEditorOpen = true;
+var dqCurrentUploadMeta = null;
+var dqForceCloseQueryModal = false;
+var dqSubmittingBatch = false;
+
+function escDqHtml(str) {
+    return $('<div>').text(str == null ? '' : String(str)).html();
+}
 
 function formatDqBytes(bytes) {
     if (!bytes || bytes <= 0) return '0 KB';
@@ -2448,32 +2535,129 @@ function formatDqBytes(bytes) {
     return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
 }
 
-function updateDispatchQuerySubmitState() {
-    var hasType = !!$('#dispatch_query_type').val();
-    var hasFile = !!$('#dispatch_query_uploaded_file').val();
-    $('#dispatch_query_submit_btn').prop('disabled', !(hasType && hasFile && !dqIsUploading));
+function hasDqUnsavedDraft() {
+    if (!dqQueryEditorOpen) {
+        return false;
+    }
+    return Boolean(
+        dqIsUploading ||
+        $.trim($('#dispatch_query_type').val() || '') !== '' ||
+        $.trim($('#dq_opt1_box_no').val() || '') !== '' ||
+        $.trim($('#dq_opt1_received_size').val() || '') !== '' ||
+        $.trim($('#dq_opt1_required_size').val() || '') !== '' ||
+        $.trim($('#dq_opt2_box_no_area').val() || '') !== '' ||
+        $.trim($('#dq_opt2_reason').val() || '') !== '' ||
+        $.trim($('#dq_opt2_required_size').val() || '') !== '' ||
+        $.trim($('#dispatch_query_remarks').val() || '') !== '' ||
+        $.trim($('#dispatch_query_uploaded_file').val() || '') !== ''
+    );
+}
+
+function updateDispatchQueryUiState() {
+    var hasType = $.trim($('#dispatch_query_type').val() || '') !== '';
+    var hasFile = $.trim($('#dispatch_query_uploaded_file').val() || '') !== '';
+    var canSaveEntry = (!dqIsUploading && hasType && hasFile);
+    $('#dq_save_query_item_btn').prop('disabled', !canSaveEntry);
+
+    var totalSaved = dqSavedQueries.length;
+    $('#dq_saved_queries_count').text(totalSaved);
+    $('#dispatch_query_submit_btn')
+        .prop('disabled', dqSubmittingBatch || totalSaved === 0 || dqIsUploading)
+        .html('<i class="fa fa-check-circle"></i> ' + (dqSubmittingBatch ? 'Submitting...' : ('Submit All Queries (' + totalSaved + ')')));
+}
+
+function renderDqSavedQueriesList() {
+    var $list = $('#dq_saved_queries_list');
+    var $empty = $('#dq_saved_queries_empty');
+    $list.empty();
+
+    if (!dqSavedQueries.length) {
+        $list.hide();
+        $empty.show();
+        updateDispatchQueryUiState();
+        return;
+    }
+
+    $empty.hide();
+    $list.show();
+
+    $.each(dqSavedQueries, function(idx, item) {
+        var detailsHtml = '';
+        if (item.query_type === 'Size Issue — Cut list Error') {
+            detailsHtml = '<span class="label label-warning" style="margin-right:4px;">Box: ' + escDqHtml(item.box_no) + '</span>' +
+                          '<span class="label label-default" style="margin-right:4px;">Rec: ' + escDqHtml(item.received_size) + '</span>' +
+                          '<span class="label label-info">Req: ' + escDqHtml(item.required_size) + '</span>';
+        } else if (item.query_type === 'Validation Error / Additional Requirement') {
+            detailsHtml = '<span class="label label-warning" style="margin-right:4px;">Box/Area: ' + escDqHtml(item.box_no_or_area) + '</span>' +
+                          '<span class="label label-default" style="margin-right:4px;">Reason: ' + escDqHtml(item.reason_of_requirement) + '</span>' +
+                          '<span class="label label-info">Req: ' + escDqHtml(item.required_size) + '</span>';
+        }
+
+        var fileTag = '<span style="font-size:11px; color:#0f766e;"><i class="fa fa-paperclip"></i> ' + escDqHtml(item.orig_name || item.uploaded_file_name) + '</span>';
+        if (item.file_url) {
+            fileTag = '<a href="' + escDqHtml(item.file_url) + '" target="_blank" style="font-size:11px; font-weight:600;"><i class="fa fa-paperclip"></i> ' + escDqHtml(item.orig_name || item.uploaded_file_name) + '</a>';
+        }
+
+        var isEditingThis = (dqEditingQueryIndex === idx);
+        var $card = $('<div>').css({
+            background: isEditingThis ? '#eff6ff' : '#ffffff',
+            border: '1px solid ' + (isEditingThis ? '#3b82f6' : '#e2e8f0'),
+            borderRadius: '6px',
+            padding: '9px 11px',
+            marginBottom: '8px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: '10px'
+        });
+
+        var $left = $('<div style="flex:1; min-width:0;">');
+        $left.append('<div style="font-weight:700; font-size:12px; color:#0f172a; margin-bottom:3px;">#' + (idx + 1) + ' — ' + escDqHtml(item.query_type) + '</div>');
+        if (detailsHtml) {
+            $left.append('<div style="margin-bottom:4px;">' + detailsHtml + '</div>');
+        }
+        $left.append('<div style="font-size:12px; color:#475569; margin-bottom:3px; word-break:break-word;"><strong>Remark:</strong> ' + escDqHtml(item.remarks) + '</div>');
+        $left.append('<div>' + fileTag + '</div>');
+
+        var $actions = $('<div style="display:flex; gap:5px; flex-shrink:0;">');
+        $actions.append(
+            $('<button type="button" class="btn btn-xs btn-default btn-dq-edit-saved-query" title="Edit query"><i class="fa fa-pencil"></i> Edit</button>').data('idx', idx)
+        );
+        $actions.append(
+            $('<button type="button" class="btn btn-xs btn-danger btn-dq-remove-saved-query" title="Remove query"><i class="fa fa-trash"></i></button>').data('idx', idx)
+        );
+
+        $card.append($left, $actions);
+        $list.append($card);
+    });
+
+    updateDispatchQueryUiState();
 }
 
 function toggleDispatchQueryTypeFields() {
     var qType = $('#dispatch_query_type').val();
-
-    // Reset disable & required across conditional groups before activating chosen one
-    $('#dq_opt1_fields').hide().find('input').prop('disabled', true).prop('required', false);
-    $('#dq_opt2_fields').hide().find('input').prop('disabled', true).prop('required', false);
+    $('#dq_query_form_alert').hide().empty();
+    $('#dq_opt1_fields').hide().find('input').prop('disabled', true);
+    $('#dq_opt2_fields').hide().find('input').prop('disabled', true);
 
     if (qType === 'Size Issue — Cut list Error') {
-        $('#dq_opt1_fields').show().find('input').prop('disabled', false).prop('required', true);
+        $('#dq_opt1_fields').show().find('input').prop('disabled', false);
     } else if (qType === 'Validation Error / Additional Requirement') {
-        $('#dq_opt2_fields').show().find('input').prop('disabled', false).prop('required', true);
+        $('#dq_opt2_fields').show().find('input').prop('disabled', false);
     }
-    updateDispatchQuerySubmitState();
+    updateDispatchQueryUiState();
 }
 
-function resetDispatchQueryModal() {
+function resetDispatchQueryEditor() {
     if (dqUploadXhr && dqUploadXhr.readyState !== 4) {
         dqUploadXhr.abort();
     }
+    dqUploadXhr = null;
     dqIsUploading = false;
+    dqCurrentUploadMeta = null;
+    dqEditingQueryIndex = -1;
+    $('#dq_query_form_alert').hide().empty();
+    $('#dq_submit_warning_bar').hide().empty();
     $('#dispatch_query_type').val('');
     $('#dq_opt1_box_no, #dq_opt1_received_size, #dq_opt1_required_size, #dq_opt2_box_no_area, #dq_opt2_reason, #dq_opt2_required_size, #dispatch_query_remarks').val('');
     $('#dispatch_query_file_input').val('');
@@ -2485,13 +2669,62 @@ function resetDispatchQueryModal() {
         .removeClass('progress-bar-success progress-bar-danger')
         .addClass('progress-bar-primary progress-bar-striped active')
         .css('width', '0%').attr('aria-valuenow', 0).text('0%');
+    $('#dq_query_editor_heading').html('<i class="fa fa-plus-circle text-danger"></i> Query Entry #' + (dqSavedQueries.length + 1));
+    $('#dq_query_editor_mode_badge').hide();
+    $('#dq_save_query_item_btn').html('<i class="fa fa-save"></i> Save Query');
     toggleDispatchQueryTypeFields();
+}
+
+function setDispatchQueryEditorVisible(visible) {
+    dqQueryEditorOpen = Boolean(visible);
+    if (visible) {
+        $('#dq_query_editor_card').stop(true, true).show();
+    } else {
+        $('#dq_query_editor_card').stop(true, true).hide();
+    }
+    updateDispatchQueryUiState();
+}
+
+function resetDispatchQueryModal() {
+    dqSavedQueries = [];
+    dqSubmittingBatch = false;
+    dqForceCloseQueryModal = false;
+    $('#dq_close_confirm_bar').hide();
+    $('#dq_queries_json_input').val('');
+    resetDispatchQueryEditor();
+    renderDqSavedQueriesList();
+    setDispatchQueryEditorVisible(true);
 }
 
 $(document).on('click', '.add-query-btn', function() {
     var id = $(this).data('id');
+    var itemLabel = $(this).data('filename') || 'Selected Item';
     resetDispatchQueryModal();
     $('#dispatch_query_id').val(id);
+    $('#dq_query_item_label').text(itemLabel);
+    $('#dispatchQueryModal').modal('show');
+});
+
+$('#dq_add_new_query_btn').on('click', function() {
+    $('#dq_close_confirm_bar').hide();
+    $('#dq_submit_warning_bar').hide().empty();
+    if (dqQueryEditorOpen && hasDqUnsavedDraft()) {
+        $('#dq_query_form_alert').text('Please click "Save Query" or "Discard Draft" on the current query entry before adding another query.').show();
+        return;
+    }
+    resetDispatchQueryEditor();
+    setDispatchQueryEditorVisible(true);
+    $('#dispatch_query_type').trigger('focus');
+});
+
+$('#dq_cancel_entry_btn').on('click', function() {
+    resetDispatchQueryEditor();
+    if (dqSavedQueries.length > 0) {
+        setDispatchQueryEditorVisible(false);
+    } else {
+        setDispatchQueryEditorVisible(true);
+    }
+    renderDqSavedQueriesList();
 });
 
 $(document).on('change', '#dispatch_query_type', function() {
@@ -2504,13 +2737,15 @@ $(document).on('change', '#dispatch_query_file_input', function() {
         dqUploadXhr.abort();
     }
     $('#dispatch_query_uploaded_file').val('');
+    dqCurrentUploadMeta = null;
+    $('#dq_query_form_alert').hide().empty();
     $('#dq_upload_msg').empty();
     $('#dq_media_preview').empty();
 
     if (!file) {
         dqIsUploading = false;
         $('#dq_upload_progress_wrap').hide();
-        updateDispatchQuerySubmitState();
+        updateDispatchQueryUiState();
         return;
     }
 
@@ -2520,7 +2755,7 @@ $(document).on('change', '#dispatch_query_file_input', function() {
         $(this).val('');
         dqIsUploading = false;
         $('#dq_upload_progress_wrap').hide();
-        updateDispatchQuerySubmitState();
+        updateDispatchQueryUiState();
         return;
     }
 
@@ -2528,7 +2763,7 @@ $(document).on('change', '#dispatch_query_file_input', function() {
     formData.append('file', file);
 
     dqIsUploading = true;
-    updateDispatchQuerySubmitState();
+    updateDispatchQueryUiState();
     $('#dq_upload_progress_wrap').show();
     $('#dq_progress_label').html('<i class="fa fa-spinner fa-spin"></i> Uploading & processing file...');
     $('#dq_progress_stats').text('0%');
@@ -2564,13 +2799,20 @@ $(document).on('change', '#dispatch_query_file_input', function() {
             dqIsUploading = false;
             if (resp && resp.status === 'success' && resp.file_name) {
                 $('#dispatch_query_uploaded_file').val(resp.file_name);
+                dqCurrentUploadMeta = {
+                    file_name: resp.file_name,
+                    orig_name: resp.orig_name || resp.file_name,
+                    file_url: resp.file_url || '',
+                    is_image: Boolean(resp.is_image),
+                    is_video: Boolean(resp.is_video)
+                };
                 $('#dq_progress_bar')
                     .removeClass('progress-bar-primary progress-bar-danger active')
                     .addClass('progress-bar-success')
                     .css('width', '100%').attr('aria-valuenow', 100).text('100%');
                 $('#dq_progress_label').html('<i class="fa fa-check-circle text-success"></i> Upload Complete');
                 $('#dq_progress_stats').text('100% Confirmed');
-                $('#dq_upload_msg').html('<span class="text-success" style="font-weight:600;"><i class="fa fa-check-circle"></i> ' + (resp.orig_name || resp.file_name) + ' uploaded successfully! Now click Submit.</span>');
+                $('#dq_upload_msg').html('<span class="text-success" style="font-weight:600;"><i class="fa fa-check-circle"></i> ' + escDqHtml(resp.orig_name || resp.file_name) + ' uploaded successfully! Click Save Query to add it to your batch.</span>');
 
                 var $prev = $('#dq_media_preview').empty();
                 if (resp.is_video) {
@@ -2583,28 +2825,229 @@ $(document).on('change', '#dispatch_query_file_input', function() {
             } else {
                 $('#dq_progress_bar').removeClass('progress-bar-primary progress-bar-success active').addClass('progress-bar-danger');
                 $('#dq_progress_label').html('<i class="fa fa-times-circle text-danger"></i> Upload Failed');
-                $('#dq_upload_msg').html('<span class="text-danger">' + (resp && resp.message ? resp.message : 'Upload failed.') + '</span>');
+                $('#dq_upload_msg').html('<span class="text-danger">' + escDqHtml(resp && resp.message ? resp.message : 'Upload failed.') + '</span>');
             }
-            updateDispatchQuerySubmitState();
+            updateDispatchQueryUiState();
         },
-        error: function(xhr) {
+        error: function(xhr, textStatus) {
             dqIsUploading = false;
+            if (textStatus === 'abort') return;
             var msg = 'Upload failed. Please try again.';
             if (xhr && xhr.responseJSON && xhr.responseJSON.message) {
                 msg = xhr.responseJSON.message;
             }
             $('#dq_progress_bar').removeClass('progress-bar-primary progress-bar-success active').addClass('progress-bar-danger');
             $('#dq_progress_label').html('<i class="fa fa-times-circle text-danger"></i> Upload Error');
-            $('#dq_upload_msg').html('<span class="text-danger">' + msg + '</span>');
-            updateDispatchQuerySubmitState();
+            $('#dq_upload_msg').html('<span class="text-danger">' + escDqHtml(msg) + '</span>');
+            updateDispatchQueryUiState();
         }
     });
 });
 
+$('#dq_save_query_item_btn').on('click', function() {
+    $('#dq_query_form_alert').hide().empty();
+    $('#dq_submit_warning_bar').hide().empty();
+
+    var qType = $.trim($('#dispatch_query_type').val() || '');
+    var boxNo = $.trim($('#dq_opt1_box_no').val() || '');
+    var recSize = $.trim($('#dq_opt1_received_size').val() || '');
+    var reqSize1 = $.trim($('#dq_opt1_required_size').val() || '');
+    var boxArea = $.trim($('#dq_opt2_box_no_area').val() || '');
+    var reasonReq = $.trim($('#dq_opt2_reason').val() || '');
+    var reqSize2 = $.trim($('#dq_opt2_required_size').val() || '');
+    var remarks = $.trim($('#dispatch_query_remarks').val() || '');
+    var uploadedFile = $.trim($('#dispatch_query_uploaded_file').val() || '');
+
+    if (!qType) {
+        $('#dq_query_form_alert').text('Please select a Query Type.').show();
+        $('#dispatch_query_type').trigger('focus');
+        return;
+    }
+    if (qType === 'Size Issue — Cut list Error' && (!boxNo || !recSize || !reqSize1)) {
+        $('#dq_query_form_alert').text('Please enter Box No, Received Size, and Required Size.').show();
+        (!boxNo ? $('#dq_opt1_box_no') : (!recSize ? $('#dq_opt1_received_size') : $('#dq_opt1_required_size'))).trigger('focus');
+        return;
+    }
+    if (qType === 'Validation Error / Additional Requirement' && (!boxArea || !reasonReq || !reqSize2)) {
+        $('#dq_query_form_alert').text('Please enter Box No or Area, Reason of Requirement, and Required Size.').show();
+        (!boxArea ? $('#dq_opt2_box_no_area') : (!reasonReq ? $('#dq_opt2_reason') : $('#dq_opt2_required_size'))).trigger('focus');
+        return;
+    }
+    if (!remarks) {
+        $('#dq_query_form_alert').text('Please enter Remarks for this query.').show();
+        $('#dispatch_query_remarks').trigger('focus');
+        return;
+    }
+    if (dqIsUploading || !uploadedFile) {
+        $('#dq_query_form_alert').text('Please upload a file and wait for upload confirmation before saving this query.').show();
+        return;
+    }
+
+    var entryObj = {
+        query_type: qType,
+        box_no: qType === 'Size Issue — Cut list Error' ? boxNo : '',
+        received_size: qType === 'Size Issue — Cut list Error' ? recSize : '',
+        required_size: qType === 'Size Issue — Cut list Error' ? reqSize1 : (qType === 'Validation Error / Additional Requirement' ? reqSize2 : ''),
+        box_no_or_area: qType === 'Validation Error / Additional Requirement' ? boxArea : '',
+        reason_of_requirement: qType === 'Validation Error / Additional Requirement' ? reasonReq : '',
+        remarks: remarks,
+        uploaded_file_name: uploadedFile,
+        orig_name: (dqCurrentUploadMeta && dqCurrentUploadMeta.orig_name) ? dqCurrentUploadMeta.orig_name : uploadedFile,
+        file_url: (dqCurrentUploadMeta && dqCurrentUploadMeta.file_url) ? dqCurrentUploadMeta.file_url : '',
+        is_image: Boolean(dqCurrentUploadMeta && dqCurrentUploadMeta.is_image),
+        is_video: Boolean(dqCurrentUploadMeta && dqCurrentUploadMeta.is_video)
+    };
+
+    if (dqEditingQueryIndex >= 0 && dqEditingQueryIndex < dqSavedQueries.length) {
+        dqSavedQueries[dqEditingQueryIndex] = entryObj;
+    } else {
+        dqSavedQueries.push(entryObj);
+    }
+
+    resetDispatchQueryEditor();
+    setDispatchQueryEditorVisible(false);
+    renderDqSavedQueriesList();
+});
+
+$(document).on('click', '.btn-dq-edit-saved-query', function() {
+    var idx = parseInt($(this).data('idx'), 10);
+    if (isNaN(idx) || idx < 0 || idx >= dqSavedQueries.length) return;
+    var item = dqSavedQueries[idx];
+    resetDispatchQueryEditor();
+    dqEditingQueryIndex = idx;
+    setDispatchQueryEditorVisible(true);
+
+    $('#dq_query_editor_heading').html('<i class="fa fa-pencil text-primary"></i> Edit Saved Query #' + (idx + 1));
+    $('#dq_query_editor_mode_badge').show();
+    $('#dq_save_query_item_btn').html('<i class="fa fa-save"></i> Update Saved Query');
+
+    $('#dispatch_query_type').val(item.query_type).trigger('change');
+    if (item.query_type === 'Size Issue — Cut list Error') {
+        $('#dq_opt1_box_no').val(item.box_no || '');
+        $('#dq_opt1_received_size').val(item.received_size || '');
+        $('#dq_opt1_required_size').val(item.required_size || '');
+    } else if (item.query_type === 'Validation Error / Additional Requirement') {
+        $('#dq_opt2_box_no_area').val(item.box_no_or_area || '');
+        $('#dq_opt2_reason').val(item.reason_of_requirement || '');
+        $('#dq_opt2_required_size').val(item.required_size || '');
+    }
+    $('#dispatch_query_remarks').val(item.remarks || '');
+    $('#dispatch_query_uploaded_file').val(item.uploaded_file_name || '');
+    dqCurrentUploadMeta = {
+        file_name: item.uploaded_file_name,
+        orig_name: item.orig_name || item.uploaded_file_name,
+        file_url: item.file_url || '',
+        is_image: Boolean(item.is_image),
+        is_video: Boolean(item.is_video)
+    };
+
+    if (item.uploaded_file_name) {
+        $('#dq_upload_progress_wrap').show();
+        $('#dq_progress_bar')
+            .removeClass('progress-bar-primary progress-bar-danger active')
+            .addClass('progress-bar-success')
+            .css('width', '100%').attr('aria-valuenow', 100).text('100%');
+        $('#dq_progress_label').html('<i class="fa fa-check-circle text-success"></i> Existing File Attached');
+        $('#dq_progress_stats').text('100% Confirmed');
+        $('#dq_upload_msg').html('<span class="text-success" style="font-weight:600;"><i class="fa fa-check-circle"></i> ' + escDqHtml(item.orig_name || item.uploaded_file_name) + ' attached (select a new file above to replace).</span>');
+        var $prev = $('#dq_media_preview').empty();
+        if (item.file_url) {
+            if (item.is_video) {
+                $prev.append($('<video controls muted>').attr('src', item.file_url).css({width:'100%', maxHeight:'180px', borderRadius:'4px', background:'#000', border:'1px solid #cbd5e1'}));
+            } else if (item.is_image) {
+                $prev.append($('<img>').attr('src', item.file_url).css({maxHeight:'110px', borderRadius:'4px', border:'1px solid #cbd5e1'}));
+            } else {
+                $prev.append($('<a target="_blank" class="btn btn-xs btn-primary">').attr('href', item.file_url).html('<i class="fa fa-file-pdf-o"></i> View Uploaded PDF'));
+            }
+        }
+    }
+    renderDqSavedQueriesList();
+    $('#dispatch_query_type').trigger('focus');
+});
+
+$(document).on('click', '.btn-dq-remove-saved-query', function() {
+    var idx = parseInt($(this).data('idx'), 10);
+    if (isNaN(idx) || idx < 0 || idx >= dqSavedQueries.length) return;
+    dqSavedQueries.splice(idx, 1);
+    if (dqEditingQueryIndex === idx) {
+        resetDispatchQueryEditor();
+        if (dqSavedQueries.length > 0) {
+            setDispatchQueryEditorVisible(false);
+        }
+    } else if (dqEditingQueryIndex > idx) {
+        dqEditingQueryIndex -= 1;
+    }
+    if (dqSavedQueries.length === 0 && !dqQueryEditorOpen) {
+        resetDispatchQueryEditor();
+        setDispatchQueryEditorVisible(true);
+    }
+    renderDqSavedQueriesList();
+});
+
+$('#dq_confirm_keep_btn').on('click', function() {
+    dqForceCloseQueryModal = false;
+    $('#dq_close_confirm_bar').hide();
+});
+
+$('#dq_confirm_discard_btn').on('click', function() {
+    dqForceCloseQueryModal = true;
+    $('#dq_close_confirm_bar').hide();
+    $('#dispatchQueryModal').modal('hide');
+});
+
 $('#dispatchQueryForm').on('submit', function(e) {
-    if (dqIsUploading || !$('#dispatch_query_uploaded_file').val()) {
+    $('#dq_submit_warning_bar').hide().empty();
+    if (dqIsUploading) {
         e.preventDefault();
-        alert('Please upload a file and wait for upload confirmation before submitting.');
+        $('#dq_submit_warning_bar').text('A file upload is still in progress. Please wait for it to finish.').show();
+        return false;
+    }
+    if (dqQueryEditorOpen && hasDqUnsavedDraft()) {
+        e.preventDefault();
+        $('#dq_submit_warning_bar').text('You have an unsaved query draft open below. Please click "Save Query" to include it, or "Discard Draft" before submitting.').show();
+        return false;
+    }
+    if (!dqSavedQueries.length) {
+        e.preventDefault();
+        $('#dq_submit_warning_bar').text('Please save at least one query using the "Save Query" button before submitting.').show();
+        return false;
+    }
+
+    var payload = $.map(dqSavedQueries, function(q) {
+        return {
+            query_type: q.query_type,
+            box_no: q.box_no || '',
+            box_no_or_area: q.box_no_or_area || '',
+            received_size: q.received_size || '',
+            required_size: q.required_size || '',
+            reason_of_requirement: q.reason_of_requirement || '',
+            remarks: q.remarks,
+            uploaded_file_name: q.uploaded_file_name
+        };
+    });
+    $('#dq_queries_json_input').val(JSON.stringify(payload));
+    dqForceCloseQueryModal = true;
+    dqSubmittingBatch = true;
+    updateDispatchQueryUiState();
+    return true;
+});
+
+$('#dispatchQueryModal').on('hide.bs.modal', function(e) {
+    if (dqForceCloseQueryModal || dqSubmittingBatch) {
+        return true;
+    }
+    if (dqSavedQueries.length > 0 || hasDqUnsavedDraft()) {
+        e.preventDefault();
+        var parts = [];
+        if (dqSavedQueries.length > 0) {
+            parts.push(dqSavedQueries.length + ' saved quer' + (dqSavedQueries.length === 1 ? 'y' : 'ies') + ' not submitted yet');
+        }
+        if (hasDqUnsavedDraft()) {
+            parts.push('an unsaved query draft in the editor');
+        }
+        $('#dq_close_confirm_desc').text('You currently have ' + parts.join(' and ') + '. Closing this popup will discard all unsaved and unsubmitted data.');
+        $('#dq_close_confirm_bar').show();
+        $('#dq_confirm_keep_btn').trigger('focus');
         return false;
     }
     return true;

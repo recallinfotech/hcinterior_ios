@@ -15,6 +15,7 @@ import { ValidationSection } from './components/sections/ValidationSection';
 import { BOMSection } from './components/sections/BOMSection';
 import { PurchaseSection } from './components/sections/PurchaseSection';
 import { DispatchSection } from './components/sections/DispatchSection';
+import { DashboardSection } from './components/sections/DashboardSection';
 import { BOM3DispatchSection } from './components/sections/BOM3DispatchSection';
 import { LooseFurnitureSection } from './components/sections/LooseFurnitureSection';
 import { PaymentRecordsSection } from './components/sections/PaymentRecordsSection';
@@ -71,7 +72,7 @@ import {
 } from './mockData';
 
 import { ClientFilterPanel, FilterState, INITIAL_FILTERS } from './components/ClientFilterPanel';
-import { ClientProject, BOQItem, PaymentRecord, BOMRecord, DetailSectionItem, EscalationItem, QCDesignItem, FinalValidationItem, OnSitePurchaseItem, OnSitePurchaseRequestItem, LooseFurnitureItem, DispatchItem } from './types';
+import { ClientProject, BOQItem, PaymentRecord, BOMRecord, DetailSectionItem, EscalationItem, QCDesignItem, FinalValidationItem, OnSitePurchaseItem, OnSitePurchaseRequestItem, LooseFurnitureItem, DispatchItem, MobileDashboardSummaryData } from './types';
 import {
   SlidersHorizontal,
   ChevronRight,
@@ -106,7 +107,8 @@ import {
 import { LoginPage } from './components/LoginPage';
 import { logoutUser, UserData } from './services/authApi';
 import { canAccessMobileTab } from './utils/tabPermissions';
-import { fetchClientList, fetchAllClientList, mapApiClientToClientProject, ClientListFilters, fetchQcDesignList, fetchEscalationList, fetchFinalValidationDesignList, fetchOnSitePurchaseList, fetchOnSitePurchaseListNew, fetchLooseFurnitureList, fetchDispatchListWithPermissions, fetchBOMList } from './services/clientApi';
+import { persistSession, restorePersistedSession, clearPersistedSession, getStoredAuthToken } from './utils/sessionPersistence';
+import { fetchClientList, fetchAllClientList, mapApiClientToClientProject, ClientListFilters, fetchQcDesignList, fetchEscalationList, fetchFinalValidationDesignList, fetchOnSitePurchaseList, fetchOnSitePurchaseListNew, fetchLooseFurnitureList, fetchDispatchListWithPermissions, fetchBOMList, fetchMobileDashboardSummary } from './services/clientApi';
 import { initPushNotificationListeners } from './services/fcmService';
 
 const MENU_MODULE_ITEMS = [
@@ -226,11 +228,46 @@ const getSectionTitle = (key: string) => {
 };
 
 export default function App() {
-  // Authentication State
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
-  const [currentUser, setCurrentUser] = useState<string>('Nishant Singh');
-  const [userData, setUserData] = useState<UserData | null>(null);
-  const [authToken, setAuthToken] = useState<string>('');
+  // Authentication State (hydrated synchronously on boot so valid sessions never flash Login)
+  const [authToken, setAuthToken] = useState<string>(() => getStoredAuthToken());
+  const [userData, setUserData] = useState<UserData | null>(() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('user_data') : null;
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
+    try {
+      const t = getStoredAuthToken();
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('user_data') : null;
+      return Boolean(t && raw);
+    } catch {
+      return false;
+    }
+  });
+  const [currentUser, setCurrentUser] = useState<string>(() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('user_data') : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return parsed?.fullname || parsed?.username || 'User';
+      }
+    } catch {
+      // ignore
+    }
+    return 'Nishant Singh';
+  });
+  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(() => {
+    try {
+      const t = getStoredAuthToken();
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('user_data') : null;
+      return !(t && raw);
+    } catch {
+      return false;
+    }
+  });
 
   // Today's Clock-in & Attendance State (Persistent across sessions)
   const [todayAttendance, setTodayAttendance] = useState<{
@@ -427,8 +464,12 @@ export default function App() {
     if (hash === '#escalation') return 'escalation';
     if (hash === '#dispatch') return 'dispatch';
     if (hash === '#job-orders' || hash === '#joborders') return 'jobOrders';
-    return 'dashboard';
+    if (hash === '#clients' || hash === '#crm') return 'dashboard';
+    return 'home';
   });
+
+  const [dashboardSummary, setDashboardSummary] = useState<MobileDashboardSummaryData | null>(null);
+  const [isLoadingDashboard, setIsLoadingDashboard] = useState<boolean>(false);
 
   const canViewClients = userData
     ? Boolean(userData.can_view_clients !== false && userData.client_access !== 0)
@@ -438,7 +479,7 @@ export default function App() {
 
   // Guard activeTab if permissions change: enforce client_access & Operation Permission Matrix tab rules
   useEffect(() => {
-    if (!canViewClients && (activeTab === 'dashboard' || activeTab === 'escalation' || activeTab === 'checklist' || activeTab === 'dispatch' || activeTab === 'jobOrders')) {
+    if (!canViewClients && (activeTab === 'home' || activeTab === 'dashboard' || activeTab === 'escalation' || activeTab === 'checklist' || activeTab === 'dispatch' || activeTab === 'jobOrders')) {
       setActiveTab('profile');
       return;
     }
@@ -448,13 +489,13 @@ export default function App() {
         (activeTab === 'dispatch' && !canAccessMobileTab(userData, 'dispatch')) ||
         (activeTab === 'jobOrders' && !canAccessMobileTab(userData, 'jobOrders')))
     ) {
-      setActiveTab('dashboard');
+      setActiveTab('home');
     }
   }, [canViewClients, activeTab, userData]);
 
   const navigateToTab = (tab: TabType, pushToHistory = true) => {
     let effectiveTab = tab;
-    if (!canViewClients && (tab === 'dashboard' || tab === 'escalation' || tab === 'checklist' || tab === 'dispatch' || tab === 'jobOrders')) {
+    if (!canViewClients && (tab === 'home' || tab === 'dashboard' || tab === 'escalation' || tab === 'checklist' || tab === 'dispatch' || tab === 'jobOrders')) {
       effectiveTab = 'profile';
     } else if (
       userData &&
@@ -462,12 +503,14 @@ export default function App() {
       !canAccessMobileTab(userData, tab)
     ) {
       showToast('Permission denied for this tab in Operation Permission Matrix');
-      effectiveTab = 'dashboard';
+      effectiveTab = 'home';
     }
     setActiveTab(effectiveTab);
     const targetHash =
-      effectiveTab === 'dashboard'
-        ? '#crm'
+      effectiveTab === 'home'
+        ? '#dashboard'
+        : effectiveTab === 'dashboard'
+        ? '#clients'
         : effectiveTab === 'attendance'
         ? '#attendance'
         : effectiveTab === 'profile'
@@ -610,11 +653,28 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  const loadDashboardSummary = async (tokenOverride?: string) => {
+    const activeToken = tokenOverride || authToken;
+    if (!activeToken) return;
+    setIsLoadingDashboard(true);
+    try {
+      const dash = await fetchMobileDashboardSummary(activeToken);
+      if (dash) {
+        setDashboardSummary(dash);
+      }
+    } catch (dashErr) {
+      console.warn('Failed to fetch Dashboard summary:', dashErr);
+    } finally {
+      setIsLoadingDashboard(false);
+    }
+  };
+
   const loadClientsFromApi = async (tokenToUse?: string, searchOverride?: string) => {
     const activeToken = tokenToUse || authToken;
     if (!activeToken) return;
 
     setIsLoadingClients(true);
+    loadDashboardSummary(activeToken);
     try {
       const filters: ClientListFilters = {
         page: 1,
@@ -756,6 +816,17 @@ export default function App() {
         // Process any pending push notification redirection automatically!
         processPendingNotification(mapped);
 
+        if (typeof window !== 'undefined' && window.location.hash.toLowerCase().startsWith('#client-')) {
+          const targetCid = window.location.hash.replace(/^#client-/i, '').toLowerCase();
+          const matchedClient = mapped.find((c) => c.id.toLowerCase() === targetCid);
+          if (matchedClient) {
+            setSelectedClient(matchedClient);
+            setShowAllClients(false);
+            setSelectedChecklistKey('menu');
+            setActiveTab('checklist');
+          }
+        }
+
         if (mapped.length > 0 && !selectedClient) {
           setSelectedClient(mapped[0]);
         }
@@ -847,8 +918,11 @@ export default function App() {
         setActiveTab('attendance');
       } else if (hash === '#profile') {
         setActiveTab('profile');
-      } else if (hash === '#crm' || hash === '' || hash === '#dashboard') {
+      } else if (hash === '#clients' || hash === '#crm') {
         setActiveTab('dashboard');
+        setShowAllClients(true);
+      } else if (hash === '' || hash === '#dashboard' || hash === '#home') {
+        setActiveTab('home');
         setShowAllClients(true);
       } else if (hash.startsWith('#client-')) {
         const cId = hash.replace('#client-', '');
@@ -859,11 +933,11 @@ export default function App() {
           setActiveTab('checklist');
         }
       } else if (hash === '#escalation') {
-        setActiveTab(canAccessMobileTab(userData, 'escalation') ? 'escalation' : 'dashboard');
+        setActiveTab(canAccessMobileTab(userData, 'escalation') ? 'escalation' : 'home');
       } else if (hash === '#dispatch') {
-        setActiveTab(canAccessMobileTab(userData, 'dispatch') ? 'dispatch' : 'dashboard');
+        setActiveTab(canAccessMobileTab(userData, 'dispatch') ? 'dispatch' : 'home');
       } else if (hash === '#job-orders' || hash === '#joborders') {
-        setActiveTab(canAccessMobileTab(userData, 'jobOrders') ? 'jobOrders' : 'dashboard');
+        setActiveTab(canAccessMobileTab(userData, 'jobOrders') ? 'jobOrders' : 'home');
       }
     };
 
@@ -874,6 +948,40 @@ export default function App() {
       window.removeEventListener('hashchange', handleUrlRouting);
     };
   }, [canViewClients, userData]);
+
+  // Recover persisted session from IndexedDB/cookie backup if iOS WKWebView cleared localStorage
+  useEffect(() => {
+    let cancelled = false;
+    restorePersistedSession()
+      .then((restored) => {
+        if (cancelled) return;
+        if (restored && restored.token && restored.userData) {
+          const parsed = restored.userData;
+          const hasClientAccess = Boolean(parsed?.can_view_clients !== false && parsed?.client_access !== 0);
+          setIsLoggedIn(true);
+          setUserData(parsed);
+          setAuthToken(restored.token);
+          setCurrentUser(parsed.fullname || parsed.username || 'User');
+          if (!hasClientAccess) {
+            setActiveTab('profile');
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsRestoringSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Continuously reinforce multi-layer storage whenever session/permissions update
+  useEffect(() => {
+    if (isLoggedIn && authToken && userData) {
+      persistSession(authToken, userData);
+    }
+  }, [isLoggedIn, authToken, userData]);
 
   useEffect(() => {
     // Initialize push notifications on native app startup
@@ -888,75 +996,18 @@ export default function App() {
       }
     });
 
-    const handleSessionExpired = (e: Event) => {
-      const customEvent = e as CustomEvent<{ message?: string }>;
-      const rawMsg = customEvent.detail?.message || '';
-
-      // Clear all stored authentication tokens & credentials
-      localStorage.removeItem('auth_token');
-      localStorage.removeItem('user_data');
-      localStorage.removeItem('user_id');
-      localStorage.removeItem('today_attendance_date');
-      localStorage.removeItem('today_clock_in_status');
-      localStorage.removeItem('today_clock_in_time');
-      localStorage.removeItem('today_clock_is_pending');
-
-      // Logout and reset app state to display LoginPage
-      setIsLoggedIn(false);
-      setUserData(null);
-      setAuthToken('');
-      setClients([]);
-      setSelectedClient(null);
-      setTodayAttendance({ isClockedIn: false, clockInTime: '', isPending: false });
-      setActiveTab('dashboard');
-
-      const isTokenRelated =
-        rawMsg.toLowerCase().includes('token') ||
-        rawMsg.toLowerCase().includes('session') ||
-        rawMsg.toLowerCase().includes('device') ||
-        rawMsg.toLowerCase().includes('401') ||
-        rawMsg.toLowerCase().includes('unauthorized') ||
-        rawMsg.toLowerCase().includes('unauthenticated');
-
-      const userFriendlyMsg = isTokenRelated
-        ? 'Session Expired: Your account has been logged in on another device or session. Please log in again.'
-        : (rawMsg || 'Session expired. Please log in again.');
-
-      showToast(`⚠️ ${userFriendlyMsg}`);
-    };
-
-    window.addEventListener('auth:session_expired', handleSessionExpired);
-
-    // Active verification check if token is still valid on backend
-    const verifyTokenValidity = async () => {
-      const tokenInStorage = localStorage.getItem('auth_token');
-      if (!tokenInStorage || !isLoggedIn) return;
-      try {
-        const uid = userData?.user_id || localStorage.getItem('user_id') || undefined;
-        await getUserFaceStatusApi(tokenInStorage, uid);
-      } catch (err) {
-        console.warn('Session verification check caught error:', err);
+    // Re-sync durable storage on iOS background/foreground transitions (never auto-logout)
+    const handleReinforceStorage = () => {
+      if (isLoggedIn && authToken && userData) {
+        persistSession(authToken, userData);
       }
     };
 
-    const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible' && isLoggedIn && authToken) {
-        verifyTokenValidity();
-      }
-    };
+    window.addEventListener('visibilitychange', handleReinforceStorage);
+    window.addEventListener('pagehide', handleReinforceStorage);
 
-    window.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    window.addEventListener('focus', handleVisibilityOrFocus);
-
-    // Heartbeat check every 40s to immediately catch foreign login when sitting on screen
-    const sessionHeartbeatTimer = setInterval(() => {
-      if (isLoggedIn && authToken) {
-        verifyTokenValidity();
-      }
-    }, 40000);
-
-    const savedToken = localStorage.getItem('auth_token');
-    const savedUserData = localStorage.getItem('user_data');
+    const savedToken = getStoredAuthToken();
+    const savedUserData = typeof localStorage !== 'undefined' ? localStorage.getItem('user_data') : null;
     if (savedToken && savedUserData && !isLoggedIn) {
       try {
         const parsed = JSON.parse(savedUserData);
@@ -972,20 +1023,20 @@ export default function App() {
         }
         checkLiveLocationAndAttendance(savedToken, parsed.user_id);
       } catch (e) {
-        console.warn('Failed to restore session from localStorage:', e);
+        console.warn('Failed to restore session from storage:', e);
       }
     } else if (isLoggedIn && authToken) {
-      if (canViewClients) {
+      if (!canViewClients) {
+        setActiveTab((prev) => (prev === 'home' ? 'profile' : prev));
+      } else {
         loadClientsFromApi(authToken);
       }
       checkLiveLocationAndAttendance(authToken, userData?.user_id);
     }
 
     return () => {
-      window.removeEventListener('auth:session_expired', handleSessionExpired);
-      window.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      clearInterval(sessionHeartbeatTimer);
+      window.removeEventListener('visibilitychange', handleReinforceStorage);
+      window.removeEventListener('pagehide', handleReinforceStorage);
     };
   }, [isLoggedIn, authToken]);
 
@@ -1504,6 +1555,14 @@ export default function App() {
     }
   };
 
+  if (!isLoggedIn && isRestoringSession) {
+    return (
+      <div className="min-h-screen bg-[#080c14] flex flex-col items-center justify-center text-zinc-400 text-xs font-medium">
+        Loading session...
+      </div>
+    );
+  }
+
   if (!isLoggedIn) {
     return (
       <LoginPage
@@ -1516,16 +1575,16 @@ export default function App() {
             (safeData as any)?.client_access !== 0
           );
 
+          persistSession(String(effectiveToken), safeData);
           setIsLoggedIn(true);
           setUserData(safeData);
           setAuthToken(String(effectiveToken));
           setCurrentUser(nameToUse);
-          localStorage.setItem('auth_token', String(effectiveToken));
-          localStorage.setItem('user_data', JSON.stringify(safeData));
           showToast(`Welcome, ${nameToUse}! Logged in via API`);
           if (!hasClientPerm) {
             navigateToTab('profile', false);
           } else {
+            navigateToTab('home', false);
             loadClientsFromApi(String(effectiveToken));
           }
           checkLiveLocationAndAttendance(String(effectiveToken), (safeData as any)?.user_id);
@@ -1535,6 +1594,22 @@ export default function App() {
   }
 
   const handleLogoutApi = async () => {
+    const resetLocalSession = async () => {
+      await clearPersistedSession();
+      setIsLoggedIn(false);
+      setUserData(null);
+      setAuthToken('');
+      setClients([]);
+      setDashboardSummary(null);
+      setSelectedClient(null);
+      setActiveTab('home');
+      setTodayAttendance({ isClockedIn: false, clockInTime: '', isPending: false });
+      localStorage.removeItem('today_attendance_date');
+      localStorage.removeItem('today_clock_in_status');
+      localStorage.removeItem('today_clock_in_time');
+      localStorage.removeItem('today_clock_is_pending');
+    };
+
     try {
       showToast('Logging out...');
 
@@ -1558,30 +1633,10 @@ export default function App() {
       }
 
       const res = await logoutUser(authToken, undefined, logoutLat, logoutLng);
-      setIsLoggedIn(false);
-      setUserData(null);
-      setAuthToken('');
-      setTodayAttendance({ isClockedIn: false, clockInTime: '', isPending: false });
-      localStorage.removeItem('auth_token');
-      localStorage.removeItem('user_data');
-      localStorage.removeItem('user_id');
-      localStorage.removeItem('today_attendance_date');
-      localStorage.removeItem('today_clock_in_status');
-      localStorage.removeItem('today_clock_in_time');
-      localStorage.removeItem('today_clock_is_pending');
+      await resetLocalSession();
       showToast(res.message || 'Logout successful. Token invalidated.');
     } catch (e: any) {
-      setIsLoggedIn(false);
-      setUserData(null);
-      setAuthToken('');
-      setTodayAttendance({ isClockedIn: false, clockInTime: '', isPending: false });
-      localStorage.removeItem('auth_token');
-      localStorage.removeItem('user_data');
-      localStorage.removeItem('user_id');
-      localStorage.removeItem('today_attendance_date');
-      localStorage.removeItem('today_clock_in_status');
-      localStorage.removeItem('today_clock_in_time');
-      localStorage.removeItem('today_clock_is_pending');
+      await resetLocalSession();
       showToast('Logged out successfully');
     }
   };
@@ -1591,8 +1646,10 @@ export default function App() {
       {/* Top Sticky Header & Navigation (Replaces Bottom Navigation completely) */}
       <HeaderBar
         title={
-          activeTab === 'dashboard'
-            ? 'CRM'
+          activeTab === 'home'
+            ? 'Dashboard'
+            : activeTab === 'dashboard'
+            ? 'Clients'
             : activeTab === 'attendance'
             ? 'Attendance & Leaves'
             : activeTab === 'profile'
@@ -1605,8 +1662,8 @@ export default function App() {
             ? 'All Job Orders'
             : 'Site & Dispatch'
         }
-        showBack={activeTab !== 'dashboard' && activeTab !== 'attendance' && activeTab !== 'profile' && canViewClients}
-        onBack={() => navigateToTab('dashboard')}
+        showBack={activeTab !== 'home' && activeTab !== 'dashboard' && activeTab !== 'attendance' && activeTab !== 'profile' && canViewClients}
+        onBack={() => navigateToTab('home')}
         searchQuery={activeTab === 'dashboard' ? searchQuery : undefined}
         onSearchChange={activeTab === 'dashboard' ? setSearchQuery : undefined}
         onOpenFilter={activeTab === 'dashboard' ? () => setIsFilterModalOpen(true) : undefined}
@@ -1623,7 +1680,7 @@ export default function App() {
         clockInStatus={todayAttendance}
         activeTab={activeTab}
         onChangeTab={(tab) => {
-          if (tab === 'dashboard' || tab === 'escalation' || tab === 'dispatch' || tab === 'jobOrders') {
+          if (tab === 'home' || tab === 'dashboard' || tab === 'escalation' || tab === 'dispatch' || tab === 'jobOrders') {
             setShowAllClients(true);
           }
           navigateToTab(tab);
@@ -1645,8 +1702,8 @@ export default function App() {
         userData={userData}
       />
 
-      {/* Persistent Top Clock-In Status Bar (CRM dashboard only) */}
-      {activeTab === 'dashboard' && todayAttendance.isClockedIn && (
+      {/* Persistent Top Clock-In Status Bar (Dashboard & Clients screens) */}
+      {(activeTab === 'home' || activeTab === 'dashboard') && todayAttendance.isClockedIn && (
         <div
           className={`px-3.5 py-2 text-xs font-semibold flex items-center justify-between border-b shadow-xs transition-all ${
             todayAttendance.isPending
@@ -1686,6 +1743,43 @@ export default function App() {
 
       {/* Main Screen Content Router */}
       <div className="flex-1 pb-[max(2.5rem,calc(1.5rem+env(safe-area-inset-bottom,0px)))]">
+        {/* TAB 0: DASHBOARD (First Screen) */}
+        {activeTab === 'home' && (
+          <DashboardSection
+            summary={dashboardSummary}
+            loading={isLoadingDashboard}
+            userName={currentUser}
+            onRefresh={() => loadDashboardSummary()}
+            onOpenClients={() => navigateToTab('dashboard')}
+            onOpenModularDispatch={() => {
+              setShowAllClients(true);
+              navigateToTab('dispatch');
+            }}
+            onOpenBom3Dispatch={() => {
+              setShowAllClients(true);
+              setSelectedChecklistKey('bom3Dispatch');
+              navigateToTab('checklist');
+            }}
+            onOpenOnSitePurchase={(targetCid) => {
+              if (targetCid) {
+                const matched = clients.find(
+                  (c) => Number(c.clientIdNum) === Number(targetCid) || c.id.toLowerCase() === `hc${targetCid}`.toLowerCase()
+                );
+                if (matched) {
+                  setSelectedClient(matched);
+                  setShowAllClients(false);
+                } else {
+                  setShowAllClients(true);
+                }
+              } else {
+                setShowAllClients(true);
+              }
+              setSelectedChecklistKey('onSitePurchaseWithItem');
+              navigateToTab('checklist');
+            }}
+          />
+        )}
+
         {/* TAB 1: CLIENT */}
         {activeTab === 'dashboard' && (
           <div className="p-3.5 space-y-3">
@@ -2110,7 +2204,7 @@ export default function App() {
             isFullPage={true}
             isOpen={true}
             canViewClients={canViewClients}
-            onClose={() => navigateToTab(canViewClients ? 'dashboard' : 'profile')}
+            onClose={() => navigateToTab(canViewClients ? 'home' : 'profile')}
             userData={userData}
             authToken={authToken}
             showToast={showToast}
@@ -2129,7 +2223,7 @@ export default function App() {
             isFullPage={true}
             isOpen={true}
             canViewClients={canViewClients}
-            onClose={() => navigateToTab(canViewClients ? 'dashboard' : 'profile')}
+            onClose={() => navigateToTab(canViewClients ? 'home' : 'profile')}
             userData={userData}
             authToken={authToken}
             onLogout={handleLogoutApi}

@@ -1,5 +1,6 @@
 import { isMobileApkEnvironment } from './authApi';
-import { checkAndNotifyTokenError, notifySessionExpired } from './clientApi';
+import { checkAndNotifyTokenError } from './clientApi';
+import { getStoredAuthToken } from '../utils/sessionPersistence';
 
 const DIRECT_BASE = 'https://crm.hcinterior.in';
 const CLOUD_PROXY_BASE = 'https://ais-pre-p4l3km6ranu5hkwm757tro-734024418090.asia-southeast1.run.app/crm-api';
@@ -8,22 +9,21 @@ const PROXY_BASE = '/crm-api';
 function getApiBases(): string[] {
   const isApk = isMobileApkEnvironment();
   return isApk 
-    ? [DIRECT_BASE, CLOUD_PROXY_BASE] 
+    ? [DIRECT_BASE] 
     : [PROXY_BASE, DIRECT_BASE, CLOUD_PROXY_BASE];
 }
 
 async function requestApi<T>(path: string, options: RequestInit = {}): Promise<T | null> {
   const bases = getApiBases();
   for (const base of bases) {
-    if (typeof localStorage !== 'undefined' && !localStorage.getItem('auth_token')) {
+    if (!getStoredAuthToken()) {
       return null;
     }
     const url = `${base}${path}`;
     try {
       const res = await fetch(url, options);
       if (res.status === 401) {
-        console.warn(`HTTP 401 Unauthorized in userPortalApi: ${url}`);
-        notifySessionExpired('Session expired or logged in from another device (HTTP 401)');
+        console.warn(`HTTP 401 Unauthorized in userPortalApi (keeping local session active): ${url}`);
         return null;
       }
       if (!res.ok) {
@@ -517,7 +517,7 @@ export interface MarkFaceAttendanceResponse {
 }
 
 export async function getUserFaceStatusApi(token?: string, userId?: string): Promise<UserFaceStatusResponse> {
-  const effectiveToken = token || (typeof localStorage !== 'undefined' ? localStorage.getItem('auth_token') || '' : '');
+  const effectiveToken = token || getStoredAuthToken();
   if (!effectiveToken) {
     return {
       status: false,
@@ -540,10 +540,10 @@ export async function getUserFaceStatusApi(token?: string, userId?: string): Pro
 
   if (res) return res;
 
-  if (typeof localStorage !== 'undefined' && !localStorage.getItem('auth_token')) {
+  if (!getStoredAuthToken()) {
     return {
       status: false,
-      message: 'Session expired. Please log in again.',
+      message: 'Authentication required',
       is_enrolled: false
     };
   }
@@ -720,7 +720,7 @@ export interface EmploymentApplicationResponse {
 }
 
 export async function getEmploymentApplicationApi(token?: string, userId?: string | number): Promise<EmploymentApplicationResponse> {
-  const effectiveToken = token || (typeof localStorage !== 'undefined' ? localStorage.getItem('auth_token') || '' : '');
+  const effectiveToken = token || getStoredAuthToken();
   const urlParams = new URLSearchParams();
   if (effectiveToken) urlParams.append('token', effectiveToken);
   if (userId) urlParams.append('user_id', String(userId));
@@ -739,7 +739,7 @@ export async function getEmploymentApplicationApi(token?: string, userId?: strin
 export async function saveEmploymentApplicationApi(
   payload: Partial<EmploymentApplicationData> & { token?: string; action?: 'draft' | 'submit' }
 ): Promise<{ status: boolean; message: string; form_id?: number; form_status?: string }> {
-  const effectiveToken = payload.token || (typeof localStorage !== 'undefined' ? localStorage.getItem('auth_token') || '' : '');
+  const effectiveToken = payload.token || getStoredAuthToken();
   const formData = new FormData();
   if (effectiveToken) formData.append('token', effectiveToken);
   if (payload.action) formData.append('action', payload.action);
@@ -808,7 +808,7 @@ export interface SalarySlipsResponse {
 }
 
 export async function getEmployeeSalarySlipsApi(token?: string, userId?: string | number): Promise<SalarySlipsResponse> {
-  const effectiveToken = token || (typeof localStorage !== 'undefined' ? localStorage.getItem('auth_token') || '' : '');
+  const effectiveToken = token || getStoredAuthToken();
   const urlParams = new URLSearchParams();
   if (effectiveToken) urlParams.append('token', effectiveToken);
   if (userId) urlParams.append('user_id', String(userId));

@@ -10,17 +10,10 @@ $allowed_tabs = array_values(array_filter($all_tabs_config, function ($t) {
     return !empty($t['permission']);
 }));
 
-$total_tabs = count($allowed_tabs);
-$limit = 8;
-$visible_tabs = [];
-$more_tabs = [];
-
-if ($total_tabs > $limit) {
-    $visible_tabs = array_slice($allowed_tabs, 0, $limit);
-    $more_tabs    = array_slice($allowed_tabs, $limit);
-} else {
-    $visible_tabs = $allowed_tabs;
-}
+$total_tabs   = count($allowed_tabs);
+$limit        = 8;
+$visible_tabs = ($total_tabs > $limit) ? array_slice($allowed_tabs, 0, $limit) : $allowed_tabs;
+$more_tabs    = ($total_tabs > $limit) ? array_slice($allowed_tabs, $limit) : [];
 
 $active = 20;
 $is_more_active = false;
@@ -35,10 +28,12 @@ if (!empty($more_tabs)) {
     }
 }
 
-$filters           = $filters ?? [];
-$kpi               = $kpi ?? [];
-$challenge_clients = $challenge_clients ?? [];
-$type_counts       = $kpi['type_counts'] ?? [];
+$filters       = $filters ?? [];
+$active_module = $active_module ?? ($filters['module'] ?? 'modular');
+$modules_data  = $modules_data ?? [];
+if (!in_array($active_module, ['modular', 'bom3'], true)) {
+    $active_module = 'modular';
+}
 
 $query_type_options = [
     'Size Issue — Cut list Error',
@@ -46,9 +41,447 @@ $query_type_options = [
     'Material missing / damaged',
     'Scratch Issue',
 ];
+
+if (!function_exists('scr_render_media_json')) {
+    /**
+     * Render JSON array of media attachments (images, videos, PDFs) as preview triggers.
+     */
+    function scr_render_media_json($json_str, $thumb_width = 40, $thumb_height = 32)
+    {
+        $items = !empty($json_str) ? json_decode($json_str) : [];
+        if (empty($items) || !is_array($items)) {
+            return '';
+        }
+        $html = '<div style="display:inline-flex; align-items:center; flex-wrap:wrap; gap:6px;">';
+        foreach ($items as $item) {
+            $rawPath = is_object($item) ? ($item->path ?? '') : ($item['path'] ?? '');
+            if ($rawPath === '') {
+                continue;
+            }
+            $fileUrl  = base_url($rawPath);
+            $ext      = strtolower(pathinfo((string)$rawPath, PATHINFO_EXTENSION));
+            $flagImg  = is_object($item) ? !empty($item->is_image) : !empty($item['is_image']);
+            $flagVid  = is_object($item) ? !empty($item->is_video) : !empty($item['is_video']);
+            $isImg    = $flagImg || in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
+            $isVid    = $flagVid || in_array($ext, ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'], true);
+            $rawName  = is_object($item) ? ($item->fileName ?? '') : ($item['fileName'] ?? '');
+            $fileName = $rawName !== '' ? $rawName : ($isVid ? 'Video' : ($ext === 'pdf' ? 'View PDF' : 'Attachment'));
+
+            if ($isImg) {
+                $html .= '<img src="' . html_escape($fileUrl) . '" width="' . (int)$thumb_width . '" height="' . (int)$thumb_height . '" '
+                    . 'class="scr-preview-trigger" data-path="' . html_escape($fileUrl) . '" data-type="image" '
+                    . 'style="cursor:pointer; object-fit:cover; border-radius:4px; border:1px solid #cbd5e1;" '
+                    . 'title="' . html_escape($fileName) . '">';
+            } elseif ($isVid) {
+                $html .= '<a href="javascript:void(0)" class="btn btn-xs btn-warning scr-preview-trigger" '
+                    . 'data-path="' . html_escape($fileUrl) . '" data-type="video" '
+                    . 'style="background:#7c3aed; border-color:#6d28d9; color:#fff;">'
+                    . '<i class="fa fa-video-camera"></i> ' . html_escape($fileName) . '</a>';
+            } else {
+                $html .= '<a href="javascript:void(0)" class="btn btn-xs btn-primary scr-preview-trigger" '
+                    . 'data-path="' . html_escape($fileUrl) . '" data-type="pdf">'
+                    . '<i class="fa fa-file-o"></i> ' . html_escape($fileName) . '</a>';
+            }
+        }
+        $html .= '</div>';
+        return $html;
+    }
+}
+
+if (!function_exists('scr_render_single_attachment')) {
+    /**
+     * Render a single attachment path (e.g. uploads/<file_name> or uploads/bom3_dispatch/<file>).
+     */
+    function scr_render_single_attachment($relative_path, $thumb_width = 64, $pdf_label = 'View Attachment')
+    {
+        if (empty($relative_path)) {
+            return '';
+        }
+        $fileUrl = base_url($relative_path);
+        $ext     = strtolower(pathinfo((string)$relative_path, PATHINFO_EXTENSION));
+        $isImg   = in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
+        $isVid   = in_array($ext, ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'], true);
+
+        if ($isImg) {
+            return '<img src="' . html_escape($fileUrl) . '" width="' . (int)$thumb_width . '" '
+                . 'class="scr-preview-trigger" data-path="' . html_escape($fileUrl) . '" data-type="image" '
+                . 'style="cursor:pointer; border-radius:4px; border:1px solid #cbd5e1;" title="Click to preview image">';
+        }
+        if ($isVid) {
+            return '<button type="button" class="btn btn-xs btn-info scr-preview-trigger" '
+                . 'data-path="' . html_escape($fileUrl) . '" data-type="video" '
+                . 'style="background:#7c3aed; border-color:#6d28d9; color:#fff;">'
+                . '<i class="fa fa-video-camera"></i> View Video Proof</button>';
+        }
+        return '<button type="button" class="btn btn-xs btn-primary scr-preview-trigger" '
+            . 'data-path="' . html_escape($fileUrl) . '" data-type="pdf">'
+            . '<i class="fa fa-file-pdf-o"></i> ' . html_escape($pdf_label) . '</button>';
+    }
+}
+
+if (!function_exists('scr_build_filter_url')) {
+    function scr_build_filter_url($module_key, array $filters, $override_type = null)
+    {
+        $params = ['module' => $module_key];
+        if (!empty($filters['search'])) {
+            $params['search'] = $filters['search'];
+        }
+        if (!empty($filters['status'])) {
+            $params['status'] = $filters['status'];
+        }
+        if (!empty($filters['region'])) {
+            $params['region'] = $filters['region'];
+        }
+        $qType = ($override_type !== null) ? $override_type : ($filters['query_type'] ?? '');
+        if ($qType !== '') {
+            $params['query_type'] = $qType;
+        }
+        return base_url('admin/client/site_challenge_response?' . http_build_query($params));
+    }
+}
+
+if (!function_exists('scr_render_module_kpi')) {
+    function scr_render_module_kpi($module_key, array $kpi, array $filters)
+    {
+        $type_counts = $kpi['type_counts'] ?? [];
+        $allUrl      = scr_build_filter_url($module_key, $filters, '');
+        $sizeUrl     = scr_build_filter_url($module_key, $filters, 'Size Issue — Cut list Error');
+        $valUrl      = scr_build_filter_url($module_key, $filters, 'Validation Error / Additional Requirement');
+        $dmgUrl      = scr_build_filter_url($module_key, $filters, 'Material missing / damaged');
+        $itemTerm    = ($module_key === 'bom3') ? 'BOM 3 Files' : 'Dispatch Items';
+        ?>
+        <div class="scr-kpi-grid">
+            <div class="scr-kpi-card" onclick="window.location='<?= html_escape($allUrl) ?>'">
+                <div class="card-head">
+                    <span class="card-icon" style="background:#eff6ff; color:#2563eb;"><i class="fa fa-users"></i></span>
+                    <span class="badge" style="background:#eff6ff; color:#2563eb; font-weight:700;">CLIENTS</span>
+                </div>
+                <div class="card-count"><?= number_format((int)($kpi['total_clients'] ?? 0)) ?></div>
+                <span class="card-label">Clients with Queries</span>
+                <div class="card-sub">
+                    <?= number_format((int)($kpi['total_items'] ?? 0)) ?> <?= $itemTerm ?> &bull;
+                    <?= number_format((int)($kpi['total_queries'] ?? 0)) ?> Total
+                    (<?= number_format((int)($kpi['pending_queries'] ?? 0)) ?> Pending / <?= number_format((int)($kpi['resolved_queries'] ?? 0)) ?> Resolved)
+                </div>
+            </div>
+
+            <div class="scr-kpi-card" onclick="window.location='<?= html_escape($sizeUrl) ?>'">
+                <div class="card-head">
+                    <span class="card-icon" style="background:#fef2f2; color:#dc2626;"><i class="fa fa-scissors"></i></span>
+                    <span class="badge" style="background:#fef2f2; color:#dc2626; font-weight:700;">SIZE ISSUE</span>
+                </div>
+                <div class="card-count"><?= number_format((int)($type_counts['Size Issue — Cut list Error'] ?? 0)) ?></div>
+                <span class="card-label">Size Issue &mdash; Cut list Error</span>
+                <div class="card-sub">Click to filter Cut List size challenges</div>
+            </div>
+
+            <div class="scr-kpi-card" onclick="window.location='<?= html_escape($valUrl) ?>'">
+                <div class="card-head">
+                    <span class="card-icon" style="background:#fffbeb; color:#d97706;"><i class="fa fa-exclamation-triangle"></i></span>
+                    <span class="badge" style="background:#fffbeb; color:#d97706; font-weight:700;">VALIDATION</span>
+                </div>
+                <div class="card-count"><?= number_format((int)($type_counts['Validation Error / Additional Requirement'] ?? 0)) ?></div>
+                <span class="card-label">Validation / Additional Req.</span>
+                <div class="card-sub">Click to filter Validation queries</div>
+            </div>
+
+            <div class="scr-kpi-card" onclick="window.location='<?= html_escape($dmgUrl) ?>'">
+                <div class="card-head">
+                    <span class="card-icon" style="background:#fdf4ff; color:#9333ea;"><i class="fa fa-cube"></i></span>
+                    <span class="badge" style="background:#fdf4ff; color:#9333ea; font-weight:700;">DAMAGE / SCRATCH</span>
+                </div>
+                <div class="card-count"><?= number_format((int)($type_counts['Material missing / damaged'] ?? 0) + (int)($type_counts['Scratch Issue'] ?? 0)) ?></div>
+                <span class="card-label">Missing / Damaged / Scratch</span>
+                <div class="card-sub">
+                    Missing/Damaged: <?= (int)($type_counts['Material missing / damaged'] ?? 0) ?> &bull;
+                    Scratch: <?= (int)($type_counts['Scratch Issue'] ?? 0) ?>
+                </div>
+            </div>
+        </div>
+        <?php
+    }
+}
+
+if (!function_exists('scr_render_module_accordions')) {
+    function scr_render_module_accordions(array $mod_res)
+    {
+        $mKey              = $mod_res['key'];
+        $mLabel            = $mod_res['label'];
+        $detailsTab        = $mod_res['details_tab'];
+        $challenge_clients = $mod_res['clients'] ?? [];
+        $isBom3            = ($mKey === 'bom3');
+        $btnTabLabel       = $isBom3 ? 'BOM 3 Tab' : 'Dispatch Tab';
+
+        if (empty($challenge_clients)) {
+            ?>
+            <div class="text-center" style="padding: 40px; color: #64748b; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px;">
+                <i class="fa fa-check-circle fa-2x" style="color: #94a3b8; margin-bottom: 10px;"></i>
+                <div style="font-size: 14px; font-weight: 700; color: #334155;">No <?= html_escape($mLabel) ?> Queries Found</div>
+                <p style="font-size: 12px; margin-top: 4px;">Only clients with raised queries in <?= html_escape($mLabel) ?> appear in this tab.</p>
+            </div>
+            <?php
+            return;
+        }
+
+        foreach ($challenge_clients as $cc) {
+            $pendingCnt  = (int)($cc['pending_queries'] ?? 0);
+            $resolvedCnt = (int)($cc['resolved_queries'] ?? 0);
+            $itemLabel   = $isBom3 ? 'BOM 3 File' : 'Dispatch Item';
+            ?>
+            <div class="scr-client-accordion" id="scr_client_acc_<?= html_escape($mKey) ?>_<?= (int)$cc['client_id'] ?>">
+                <div class="scr-client-header" role="button" tabindex="0" aria-expanded="false">
+                    <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <span class="scr-chevron"><i class="fa fa-chevron-right"></i></span>
+                        <span class="label label-primary" style="font-size:11px;"><?= html_escape($cc['client_sr_id']) ?></span>
+                        <strong style="font-size:14px; color:#0f172a;"><?= html_escape($cc['client_name']) ?></strong>
+                        <?php if (!empty($cc['client_region']) && $cc['client_region'] !== '-'): ?>
+                            <span class="label label-default" style="background:#e2e8f0; color:#334155;">
+                                <i class="fa fa-map-marker"></i> <?= html_escape($cc['client_region']) ?>
+                            </span>
+                        <?php endif; ?>
+                        <?php if (!empty($cc['client_city'])): ?>
+                            <small class="text-muted">(<?= html_escape($cc['client_city']) ?>)</small>
+                        <?php endif; ?>
+                    </div>
+
+                    <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                        <span class="label label-info" style="font-size:11px; padding:4px 8px;">
+                            <?= (int)$cc['item_count'] ?> <?= $itemLabel ?><?= ($cc['item_count'] > 1) ? 's' : '' ?>
+                        </span>
+                        <?php if ($pendingCnt > 0): ?>
+                            <span class="label label-warning" style="font-size:11px; padding:4px 8px;">
+                                <i class="fa fa-clock-o"></i> <?= $pendingCnt ?> Pending
+                            </span>
+                        <?php endif; ?>
+                        <?php if ($resolvedCnt > 0): ?>
+                            <span class="label label-success" style="font-size:11px; padding:4px 8px;">
+                                <i class="fa fa-check-circle"></i> <?= $resolvedCnt ?> Resolved
+                            </span>
+                        <?php endif; ?>
+                        <span class="label label-danger" style="font-size:11px; padding:4px 8px;">
+                            <i class="fa fa-comment"></i> <?= (int)$cc['total_queries'] ?> Total
+                        </span>
+                        <small class="text-muted" style="margin-left:4px;">
+                            Latest: <?= !empty($cc['latest_at']) ? html_escape(date('d-m-Y h:i A', strtotime($cc['latest_at']))) : '-' ?>
+                        </small>
+                        <a href="<?= base_url('admin/client/details/' . (int)$cc['client_id'] . '/' . $detailsTab) ?>"
+                           class="btn btn-xs btn-default scr-stop-toggle"
+                           target="_blank"
+                           title="Open Client <?= html_escape($btnTabLabel) ?>">
+                            <i class="fa fa-external-link"></i> <?= html_escape($btnTabLabel) ?>
+                        </a>
+                    </div>
+                </div>
+
+                <div class="scr-client-body">
+                    <?php foreach ($cc['items'] as $dItem): ?>
+                        <?php
+                        $dStatus = !empty($dItem['status']) ? $dItem['status'] : 'Pending';
+                        if ($dStatus === 'Pendency Reported') {
+                            $dStatus = 'Short Material Request';
+                        }
+                        if (in_array($dStatus, ['Approved', 'Received'], true)) {
+                            $dBadgeCls = 'label-success';
+                        } elseif (in_array($dStatus, ['Reject', 'Rejected', 'Short Material Request'], true)) {
+                            $dBadgeCls = 'label-danger';
+                        } elseif (in_array($dStatus, ['Factory Dispatched', 'Field Dispatched'], true)) {
+                            $dBadgeCls = 'label-info';
+                        } else {
+                            $dBadgeCls = 'label-warning';
+                        }
+                        $dStatusText = ($dStatus === 'Approved') ? 'Accepted' : $dStatus;
+                        ?>
+                        <div class="scr-dispatch-card">
+                            <div class="scr-dispatch-head">
+                                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
+                                    <span class="label label-default" style="background:<?= $isBom3 ? '#0369a1' : '#1e293b' ?>; color:#fff;">
+                                        <i class="fa <?= $isBom3 ? 'fa-cubes' : 'fa-truck' ?>"></i> <?= html_escape($itemLabel) ?>
+                                    </span>
+                                    <strong style="font-size:13px; color:#0f172a;"><?= html_escape($dItem['file_name']) ?></strong>
+                                    <?php if (!empty($dItem['no_of_box'])): ?>
+                                        <span class="badge" style="background:#334155; font-size:10.5px;"><?= html_escape($dItem['no_of_box']) ?> Packets</span>
+                                    <?php endif; ?>
+                                    <?php if (!empty($dItem['bom_file_name'])): ?>
+                                        <span class="label label-info" style="background:#0284c7; font-size:10.5px;">
+                                            <i class="fa fa-sitemap"></i> BOM 3: <?= html_escape($dItem['bom_file_name']) ?>
+                                        </span>
+                                    <?php endif; ?>
+                                    <?php if (!empty($dItem['modular_type'])): ?>
+                                        <span class="label label-<?= ($dItem['modular_type'] === 'Full') ? 'success' : 'info' ?>" style="font-size:10px;">
+                                            <?= html_escape($dItem['modular_type']) ?>
+                                        </span>
+                                    <?php endif; ?>
+                                    <span class="label <?= $dBadgeCls ?>"><?= html_escape($dStatusText) ?></span>
+                                    <?php if (!$isBom3 && !empty($dItem['is_recived']) && (int)$dItem['is_recived'] === 1): ?>
+                                        <span class="label label-success">Received<?= !empty($dItem['recived_date']) ? ' (' . html_escape(date('d-m-Y', strtotime($dItem['recived_date']))) . ')' : '' ?></span>
+                                    <?php endif; ?>
+                                </div>
+
+                                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                                    <?php if (!empty($dItem['upload_file'])): ?>
+                                        <?= scr_render_media_json($dItem['upload_file'], 40, 32) ?>
+                                    <?php endif; ?>
+                                    <?php if (!empty($dItem['pdf_file'])): ?>
+                                        <?= scr_render_single_attachment($dItem['pdf_file'], 42, 'View File') ?>
+                                    <?php endif; ?>
+                                    <?php if (!empty($dItem['upload_url'])): ?>
+                                        <a href="<?= html_escape($dItem['upload_url']) ?>" target="_blank" class="label label-info">
+                                            <i class="fa fa-link"></i> File URL
+                                        </a>
+                                    <?php endif; ?>
+
+                                    <small class="text-muted">
+                                        Uploaded by <?= html_escape($dItem['uploaded_by_name']) ?>
+                                        <?= !empty($dItem['created_date']) ? '&bull; ' . html_escape(date('d-m-Y h:i A', strtotime($dItem['created_date']))) : '' ?>
+                                    </small>
+                                </div>
+                            </div>
+
+                            <div class="scr-queries-wrap">
+                                <?php foreach ($dItem['queries'] as $q): ?>
+                                    <?php $q_is_resolved = (!empty($q->status) && strtolower($q->status) === 'resolved'); ?>
+                                    <div class="scr-query-item <?= $q_is_resolved ? 'is-resolved' : '' ?>">
+                                        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+                                            <div>
+                                                <span class="label label-danger" style="font-size:11px;">
+                                                    <?= html_escape(!empty($q->query_type) ? $q->query_type : 'General Query') ?>
+                                                </span>
+                                                <?php if ($q_is_resolved): ?>
+                                                    <span class="label label-success" style="font-size:10.5px; margin-left:4px;"><i class="fa fa-check-circle"></i> Resolved</span>
+                                                <?php else: ?>
+                                                    <span class="label label-warning" style="font-size:10.5px; margin-left:4px;">Pending</span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <small class="text-muted">
+                                                <strong>By:</strong> <?= html_escape($q->query_user_name ?: 'N/A') ?> |
+                                                <strong>Date:</strong> <?= !empty($q->created_date) ? html_escape(date('d-m-Y h:i A', strtotime($q->created_date))) : '-' ?>
+                                            </small>
+                                        </div>
+
+                                        <?php if (!empty($q->box_no) || !empty($q->received_size) || !empty($q->required_size) || !empty($q->reason_of_requirement)): ?>
+                                            <div class="scr-meta-grid">
+                                                <?php if (!empty($q->box_no)): ?>
+                                                    <span><strong><?= ($q->query_type === 'Validation Error / Additional Requirement') ? 'Box No / Area' : 'Box No' ?>:</strong> <?= html_escape($q->box_no) ?></span>
+                                                <?php endif; ?>
+                                                <?php if (!empty($q->received_size)): ?>
+                                                    <span><strong>Received Size:</strong> <?= html_escape($q->received_size) ?></span>
+                                                <?php endif; ?>
+                                                <?php if (!empty($q->required_size)): ?>
+                                                    <span><strong>Required Size:</strong> <?= html_escape($q->required_size) ?></span>
+                                                <?php endif; ?>
+                                                <?php if (!empty($q->reason_of_requirement)): ?>
+                                                    <span><strong>Reason of Requirement:</strong> <?= html_escape($q->reason_of_requirement) ?></span>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
+
+                                        <div style="font-size:13px; color:#1e293b; margin-top:4px;">
+                                            <strong>Remarks:</strong> <?= nl2br(html_escape($q->remarks)) ?>
+                                        </div>
+
+                                        <?php if (!empty($q->file_name)): ?>
+                                            <div style="margin-top:8px;">
+                                                <?= scr_render_single_attachment('uploads/' . $q->file_name, 68, 'View Attachment') ?>
+                                            </div>
+                                        <?php endif; ?>
+
+                                        <?php if ($q_is_resolved): ?>
+                                            <div style="margin-top:8px; padding:8px 10px; background:#ecfdf5; border:1px solid #bbf7d0; border-radius:6px; font-size:12px; color:#14532d;">
+                                                <div><strong><i class="fa fa-check-circle"></i> Resolution:</strong> <?= !empty($q->resolve_remarks) ? nl2br(html_escape($q->resolve_remarks)) : 'Marked Resolved' ?></div>
+                                                <div style="font-size:11px; color:#166534; margin-top:2px;">
+                                                    <strong>Resolved By:</strong> <?= html_escape($q->resolved_by_name ?? 'N/A') ?>
+                                                    <?php if (!empty($q->resolved_at)): ?>
+                                                        | <strong>Date:</strong> <?= html_escape(date('d-m-Y h:i A', strtotime($q->resolved_at))) ?>
+                                                    <?php endif; ?>
+                                                </div>
+                                                <?php if (!empty($q->resolve_media)): ?>
+                                                    <div style="margin-top:6px;">
+                                                        <?= scr_render_media_json($q->resolve_media, 48, 38) ?>
+                                                    </div>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <?php
+        }
+    }
+}
 ?>
 
 <style>
+    .scr-module-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 16px;
+        border-bottom: 2px solid #e2e8f0;
+        padding-bottom: 12px;
+    }
+    .scr-module-tab-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #334155;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.18s ease;
+    }
+    .scr-module-tab-btn:hover {
+        background: #eff6ff;
+        border-color: #93c5fd;
+        color: #1d4ed8;
+    }
+    .scr-module-tab-btn.is-active {
+        background: #0f172a;
+        border-color: #0f172a;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+    }
+    .scr-module-tab-btn .scr-tab-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        background: #e2e8f0;
+        color: #0f172a;
+    }
+    .scr-module-tab-btn.is-active .scr-tab-badge {
+        background: rgba(255, 255, 255, 0.18);
+        color: #ffffff;
+    }
+    .scr-module-tab-btn .scr-tab-pending {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        background: #fef3c7;
+        color: #b45309;
+    }
+    .scr-module-tab-btn.is-active .scr-tab-pending {
+        background: #f59e0b;
+        color: #ffffff;
+    }
+    .scr-module-pane {
+        display: none;
+    }
+    .scr-module-pane.is-active {
+        display: block;
+    }
     .scr-kpi-grid {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
@@ -202,6 +635,11 @@ $query_type_options = [
         padding: 10px 12px;
         margin-bottom: 8px;
     }
+    .scr-query-item.is-resolved {
+        background: #f0fdf4;
+        border-color: #bbf7d0;
+        border-left-color: #16a34a;
+    }
     .scr-query-item:last-child {
         margin-bottom: 0;
     }
@@ -218,49 +656,6 @@ $query_type_options = [
         padding: 6px 10px;
     }
 </style>
-
-<!-- TOP KPI SUMMARY -->
-<div class="scr-kpi-grid">
-    <div class="scr-kpi-card" onclick="window.location='<?= base_url('admin/client/site_challenge_response') ?>'">
-        <div class="card-head">
-            <span class="card-icon" style="background:#eff6ff; color:#2563eb;"><i class="fa fa-users"></i></span>
-            <span class="badge" style="background:#eff6ff; color:#2563eb; font-weight:700;">CLIENTS</span>
-        </div>
-        <div class="card-count"><?= number_format((int)($kpi['total_clients'] ?? 0)) ?></div>
-        <span class="card-label">Clients with Queries</span>
-        <div class="card-sub"><?= number_format((int)($kpi['total_dispatch_items'] ?? 0)) ?> Dispatch Items • <?= number_format((int)($kpi['total_queries'] ?? 0)) ?> Total Queries</div>
-    </div>
-
-    <div class="scr-kpi-card" onclick="window.location='<?= base_url('admin/client/site_challenge_response?query_type=' . urlencode('Size Issue — Cut list Error')) ?>'">
-        <div class="card-head">
-            <span class="card-icon" style="background:#fef2f2; color:#dc2626;"><i class="fa fa-scissors"></i></span>
-            <span class="badge" style="background:#fef2f2; color:#dc2626; font-weight:700;">SIZE ISSUE</span>
-        </div>
-        <div class="card-count"><?= number_format((int)($type_counts['Size Issue — Cut list Error'] ?? 0)) ?></div>
-        <span class="card-label">Size Issue — Cut list Error</span>
-        <div class="card-sub">Click to filter Cut List size challenges</div>
-    </div>
-
-    <div class="scr-kpi-card" onclick="window.location='<?= base_url('admin/client/site_challenge_response?query_type=' . urlencode('Validation Error / Additional Requirement')) ?>'">
-        <div class="card-head">
-            <span class="card-icon" style="background:#fffbeb; color:#d97706;"><i class="fa fa-exclamation-triangle"></i></span>
-            <span class="badge" style="background:#fffbeb; color:#d97706; font-weight:700;">VALIDATION</span>
-        </div>
-        <div class="card-count"><?= number_format((int)($type_counts['Validation Error / Additional Requirement'] ?? 0)) ?></div>
-        <span class="card-label">Validation / Additional Req.</span>
-        <div class="card-sub">Click to filter Validation queries</div>
-    </div>
-
-    <div class="scr-kpi-card" onclick="window.location='<?= base_url('admin/client/site_challenge_response?query_type=' . urlencode('Material missing / damaged')) ?>'">
-        <div class="card-head">
-            <span class="card-icon" style="background:#fdf4ff; color:#9333ea;"><i class="fa fa-cube"></i></span>
-            <span class="badge" style="background:#fdf4ff; color:#9333ea; font-weight:700;">DAMAGE / SCRATCH</span>
-        </div>
-        <div class="card-count"><?= number_format((int)($type_counts['Material missing / damaged'] ?? 0) + (int)($type_counts['Scratch Issue'] ?? 0)) ?></div>
-        <span class="card-label">Missing / Damaged / Scratch</span>
-        <div class="card-sub">Missing/Damaged: <?= (int)($type_counts['Material missing / damaged'] ?? 0) ?> • Scratch: <?= (int)($type_counts['Scratch Issue'] ?? 0) ?></div>
-    </div>
-</div>
 
 <!-- TOP TAB NAVIGATION BAR -->
 <div class="nav-tabs-custom" style="margin-bottom: 15px;">
@@ -288,13 +683,39 @@ $query_type_options = [
     </ul>
 
     <div class="tab-content bg-white" style="padding: 16px 20px;">
-        <!-- FILTER & TOOLBAR -->
+        <!-- MODULE QUERY TABS (Modular Dispatch | BOM 3 Dispatch) -->
+        <div class="scr-module-tabs" role="tablist">
+            <?php foreach ($modules_data as $mKey => $modRes): ?>
+                <?php
+                $isActiveMod = ($active_module === $mKey);
+                $mKpi        = $modRes['kpi'] ?? [];
+                $mTotal      = (int)($mKpi['total_queries'] ?? 0);
+                $mPending    = (int)($mKpi['pending_queries'] ?? 0);
+                $mIcon       = ($mKey === 'bom3') ? 'fa-cubes' : 'fa-truck';
+                ?>
+                <button type="button"
+                        class="scr-module-tab-btn <?= $isActiveMod ? 'is-active' : '' ?>"
+                        data-module="<?= html_escape($mKey) ?>"
+                        role="tab"
+                        aria-selected="<?= $isActiveMod ? 'true' : 'false' ?>">
+                    <i class="fa <?= $mIcon ?>"></i>
+                    <span><?= html_escape($modRes['label']) ?> Queries</span>
+                    <span class="scr-tab-badge"><?= number_format($mTotal) ?></span>
+                    <?php if ($mPending > 0): ?>
+                        <span class="scr-tab-pending"><?= number_format($mPending) ?> Pending</span>
+                    <?php endif; ?>
+                </button>
+            <?php endforeach; ?>
+        </div>
+
+        <!-- SHARED FILTER & TOOLBAR -->
         <div class="scr-filter-box">
-            <form method="get" action="<?= base_url('admin/client/site_challenge_response') ?>">
+            <form method="get" action="<?= base_url('admin/client/site_challenge_response') ?>" id="scr_filter_form">
+                <input type="hidden" name="module" id="scr_active_module_input" value="<?= html_escape($active_module) ?>">
                 <div class="row">
-                    <div class="col-md-4 col-sm-6 mb-sm">
-                        <label style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Search Client / Dispatch / Query</label>
-                        <input type="text" name="search" class="form-control" placeholder="Client ID, Name, Region, File Name, Box No, Remark..." value="<?= html_escape($filters['search'] ?? '') ?>">
+                    <div class="col-md-3 col-sm-6 mb-sm">
+                        <label style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Search Client / File / Query</label>
+                        <input type="text" name="search" class="form-control" placeholder="Client ID, Name, Region, File, Box No, Remark..." value="<?= html_escape($filters['search'] ?? '') ?>">
                     </div>
 
                     <div class="col-md-3 col-sm-6 mb-sm">
@@ -306,6 +727,15 @@ $query_type_options = [
                                     <?= html_escape($qOpt) ?>
                                 </option>
                             <?php endforeach; ?>
+                        </select>
+                    </div>
+
+                    <div class="col-md-2 col-sm-6 mb-sm">
+                        <label style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Status</label>
+                        <select name="status" class="form-control">
+                            <option value="">All Status</option>
+                            <option value="Pending" <?= (($filters['status'] ?? '') === 'Pending') ? 'selected' : '' ?>>Pending</option>
+                            <option value="Resolved" <?= (($filters['status'] ?? '') === 'Resolved') ? 'selected' : '' ?>>Resolved</option>
                         </select>
                     </div>
 
@@ -323,19 +753,19 @@ $query_type_options = [
                         </select>
                     </div>
 
-                    <div class="col-md-3 col-sm-6 mb-sm">
+                    <div class="col-md-2 col-sm-6 mb-sm">
                         <label style="font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase;">Actions</label>
-                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                            <button type="submit" class="btn btn-primary" style="font-weight: 600;">
+                        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                            <button type="submit" class="btn btn-primary" style="font-weight: 600;" title="Apply Filters">
                                 <i class="fa fa-filter"></i> Filter
                             </button>
-                            <a href="<?= base_url('admin/client/site_challenge_response') ?>" class="btn btn-default" title="Reset Filters">
+                            <a href="<?= base_url('admin/client/site_challenge_response?module=' . urlencode($active_module)) ?>" id="scr_reset_btn" class="btn btn-default" title="Reset Filters">
                                 <i class="fa fa-refresh"></i>
                             </a>
-                            <button type="button" id="scr_expand_all" class="btn btn-info" title="Expand All Clients">
+                            <button type="button" id="scr_expand_all" class="btn btn-info" title="Expand All Clients in Current Tab">
                                 <i class="fa fa-expand"></i>
                             </button>
-                            <button type="button" id="scr_collapse_all" class="btn btn-default" title="Collapse All Clients">
+                            <button type="button" id="scr_collapse_all" class="btn btn-default" title="Collapse All Clients in Current Tab">
                                 <i class="fa fa-compress"></i>
                             </button>
                         </div>
@@ -344,212 +774,14 @@ $query_type_options = [
             </form>
         </div>
 
-        <!-- CLIENT ACCORDION LIST (ONLY CLIENTS WITH QUERIES) -->
-        <?php if (!empty($challenge_clients)): ?>
-            <?php foreach ($challenge_clients as $cIdx => $cc): ?>
-                <div class="scr-client-accordion" id="scr_client_acc_<?= (int)$cc['client_id'] ?>">
-                    <div class="scr-client-header" role="button" tabindex="0" aria-expanded="false">
-                        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
-                            <span class="scr-chevron"><i class="fa fa-chevron-right"></i></span>
-                            <span class="label label-primary" style="font-size:11px;"><?= html_escape($cc['client_sr_id']) ?></span>
-                            <strong style="font-size:14px; color:#0f172a;"><?= html_escape($cc['client_name']) ?></strong>
-                            <?php if (!empty($cc['client_region']) && $cc['client_region'] !== '-'): ?>
-                                <span class="label label-default" style="background:#e2e8f0; color:#334155;">
-                                    <i class="fa fa-map-marker"></i> <?= html_escape($cc['client_region']) ?>
-                                </span>
-                            <?php endif; ?>
-                            <?php if (!empty($cc['client_city'])): ?>
-                                <small class="text-muted">(<?= html_escape($cc['client_city']) ?>)</small>
-                            <?php endif; ?>
-                        </div>
-
-                        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
-                            <span class="label label-info" style="font-size:11px; padding:4px 8px;">
-                                <?= (int)$cc['dispatch_count'] ?> Dispatch Item<?= ($cc['dispatch_count'] > 1) ? 's' : '' ?>
-                            </span>
-                            <span class="label label-danger" style="font-size:11px; padding:4px 8px;">
-                                <i class="fa fa-comment"></i> <?= (int)$cc['total_queries'] ?> Query<?= ($cc['total_queries'] > 1) ? 's' : '' ?>
-                            </span>
-                            <small class="text-muted">
-                                Latest: <?= !empty($cc['latest_at']) ? html_escape(date('d-m-Y h:i A', strtotime($cc['latest_at']))) : '-' ?>
-                            </small>
-                            <a href="<?= base_url('admin/client/details/' . (int)$cc['client_id'] . '/dispatch') ?>"
-                               class="btn btn-xs btn-default scr-stop-toggle"
-                               target="_blank"
-                               title="Open Client Dispatch Tab">
-                                <i class="fa fa-external-link"></i> Dispatch Tab
-                            </a>
-                        </div>
-                    </div>
-
-                    <div class="scr-client-body">
-                        <?php foreach ($cc['dispatch_items'] as $dItem): ?>
-                            <?php
-                            $dStatus = !empty($dItem['status']) ? $dItem['status'] : 'Pending';
-                            $dBadgeCls = ($dStatus === 'Approved') ? 'label-success' : (($dStatus === 'Reject') ? 'label-danger' : 'label-warning');
-                            $dFiles = !empty($dItem['upload_file']) ? json_decode($dItem['upload_file']) : [];
-                            ?>
-                            <div class="scr-dispatch-card">
-                                <div class="scr-dispatch-head">
-                                    <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px;">
-                                        <span class="label label-default" style="background:#1e293b; color:#fff;">
-                                            <i class="fa fa-truck"></i> Dispatch Item
-                                        </span>
-                                        <strong style="font-size:13px; color:#0f172a;"><?= html_escape($dItem['file_name']) ?></strong>
-                                        <?php if (!empty($dItem['modular_type'])): ?>
-                                            <span class="label label-<?= ($dItem['modular_type'] === 'Full') ? 'success' : 'info' ?>" style="font-size:10px;">
-                                                <?= html_escape($dItem['modular_type']) ?>
-                                            </span>
-                                        <?php endif; ?>
-                                        <span class="label <?= $dBadgeCls ?>"><?= html_escape(($dStatus === 'Approved') ? 'Accepted' : $dStatus) ?></span>
-                                        <?php if (!empty($dItem['is_recived']) && (int)$dItem['is_recived'] === 1): ?>
-                                            <span class="label label-success">Received<?= !empty($dItem['recived_date']) ? ' (' . html_escape(date('d-m-Y', strtotime($dItem['recived_date']))) . ')' : '' ?></span>
-                                        <?php endif; ?>
-                                    </div>
-
-                                    <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
-                                        <?php if (!empty($dFiles) && is_array($dFiles)): ?>
-                                            <?php foreach ($dFiles as $df): ?>
-                                                <?php
-                                                $dfPath = !empty($df->path) ? base_url($df->path) : '';
-                                                if ($dfPath === '') continue;
-                                                $dfExt = strtolower(pathinfo($dfPath, PATHINFO_EXTENSION));
-                                                $dfIsImg = !empty($df->is_image) || in_array($dfExt, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
-                                                $dfIsVid = in_array($dfExt, ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'], true);
-                                                ?>
-                                                <?php if ($dfIsImg): ?>
-                                                    <img src="<?= html_escape($dfPath) ?>" width="40" height="32"
-                                                         class="scr-preview-trigger"
-                                                         data-path="<?= html_escape($dfPath) ?>"
-                                                         data-type="image"
-                                                         style="cursor:pointer; object-fit:cover; border-radius:4px; border:1px solid #cbd5e1;"
-                                                         title="Preview Dispatch Image">
-                                                <?php else: ?>
-                                                    <a href="javascript:void(0)"
-                                                       class="scr-preview-trigger label <?= $dfIsVid ? 'label-info' : 'label-primary' ?>"
-                                                       data-path="<?= html_escape($dfPath) ?>"
-                                                       data-type="<?= $dfIsVid ? 'video' : 'pdf' ?>">
-                                                        <i class="fa <?= $dfIsVid ? 'fa-video-camera' : 'fa-file-o' ?>"></i>
-                                                        <?= html_escape($df->fileName ?? 'Dispatch File') ?>
-                                                    </a>
-                                                <?php endif; ?>
-                                            <?php endforeach; ?>
-                                        <?php endif; ?>
-
-                                        <?php if (!empty($dItem['upload_url'])): ?>
-                                            <a href="<?= html_escape($dItem['upload_url']) ?>" target="_blank" class="label label-info">
-                                                <i class="fa fa-link"></i> File URL
-                                            </a>
-                                        <?php endif; ?>
-
-                                        <small class="text-muted">
-                                            Uploaded by <?= html_escape($dItem['uploaded_by_name']) ?>
-                                            <?= !empty($dItem['created_date']) ? '• ' . html_escape(date('d-m-Y h:i A', strtotime($dItem['created_date']))) : '' ?>
-                                        </small>
-                                    </div>
-                                </div>
-
-                                <div class="scr-queries-wrap">
-                                    <?php foreach ($dItem['queries'] as $q): ?>
-                                        <div class="scr-query-item">
-                                            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
-                                                <div>
-                                                    <span class="label label-danger" style="font-size:11px;">
-                                                        <?= html_escape(!empty($q->query_type) ? $q->query_type : 'General Query') ?>
-                                                    </span>
-                                                    <?php if (!empty($q->status) && $q->status === 'Resolved'): ?>
-                                                        <span class="label label-success" style="font-size:10.5px; margin-left:4px;"><i class="fa fa-check-circle"></i> Resolved</span>
-                                                    <?php else: ?>
-                                                        <span class="label label-warning" style="font-size:10.5px; margin-left:4px;">Pending</span>
-                                                    <?php endif; ?>
-                                                </div>
-                                                <small class="text-muted">
-                                                    <strong>By:</strong> <?= html_escape($q->query_user_name ?: 'N/A') ?> |
-                                                    <strong>Date:</strong> <?= !empty($q->created_date) ? html_escape(date('d-m-Y h:i A', strtotime($q->created_date))) : '-' ?>
-                                                </small>
-                                            </div>
-
-                                            <?php if (!empty($q->box_no) || !empty($q->received_size) || !empty($q->required_size) || !empty($q->reason_of_requirement)): ?>
-                                                <div class="scr-meta-grid">
-                                                    <?php if (!empty($q->box_no)): ?>
-                                                        <span><strong><?= ($q->query_type === 'Validation Error / Additional Requirement') ? 'Box No / Area' : 'Box No' ?>:</strong> <?= html_escape($q->box_no) ?></span>
-                                                    <?php endif; ?>
-                                                    <?php if (!empty($q->received_size)): ?>
-                                                        <span><strong>Received Size:</strong> <?= html_escape($q->received_size) ?></span>
-                                                    <?php endif; ?>
-                                                    <?php if (!empty($q->required_size)): ?>
-                                                        <span><strong>Required Size:</strong> <?= html_escape($q->required_size) ?></span>
-                                                    <?php endif; ?>
-                                                    <?php if (!empty($q->reason_of_requirement)): ?>
-                                                        <span><strong>Reason of Requirement:</strong> <?= html_escape($q->reason_of_requirement) ?></span>
-                                                    <?php endif; ?>
-                                                </div>
-                                            <?php endif; ?>
-
-                                            <div style="font-size:13px; color:#1e293b; margin-top:4px;">
-                                                <strong>Remarks:</strong> <?= nl2br(html_escape($q->remarks)) ?>
-                                            </div>
-
-                                            <?php if (!empty($q->file_name)): ?>
-                                                <?php
-                                                $qFileUrl = base_url('uploads/' . $q->file_name);
-                                                $qExt = strtolower(pathinfo($q->file_name, PATHINFO_EXTENSION));
-                                                $qIsImg = in_array($qExt, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
-                                                $qIsVid = in_array($qExt, ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'], true);
-                                                ?>
-                                                <div style="margin-top:8px;">
-                                                    <?php if ($qIsImg): ?>
-                                                        <img src="<?= html_escape($qFileUrl) ?>" width="68"
-                                                             class="scr-preview-trigger"
-                                                             data-path="<?= html_escape($qFileUrl) ?>"
-                                                             data-type="image"
-                                                             style="cursor:pointer; border-radius:4px; border:1px solid #cbd5e1;"
-                                                             title="Click to preview image">
-                                                    <?php elseif ($qIsVid): ?>
-                                                        <button type="button"
-                                                                class="btn btn-xs btn-info scr-preview-trigger"
-                                                                data-path="<?= html_escape($qFileUrl) ?>"
-                                                                data-type="video"
-                                                                style="background:#7c3aed; border-color:#6d28d9;">
-                                                            <i class="fa fa-video-camera"></i> View Video Proof
-                                                        </button>
-                                                    <?php else: ?>
-                                                        <button type="button"
-                                                                class="btn btn-xs btn-primary scr-preview-trigger"
-                                                                data-path="<?= html_escape($qFileUrl) ?>"
-                                                                data-type="pdf">
-                                                            <i class="fa fa-file-o"></i> View Attachment
-                                                        </button>
-                                                    <?php endif; ?>
-                                                </div>
-                                            <?php endif; ?>
-
-                                            <?php if (!empty($q->status) && $q->status === 'Resolved'): ?>
-                                                <div style="margin-top:8px; padding:8px 10px; background:#ecfdf5; border:1px solid #bbf7d0; border-radius:6px; font-size:12px; color:#14532d;">
-                                                    <div><strong><i class="fa fa-check-circle"></i> Resolution:</strong> <?= !empty($q->resolve_remarks) ? nl2br(html_escape($q->resolve_remarks)) : 'Marked Resolved' ?></div>
-                                                    <div style="font-size:11px; color:#166534; margin-top:2px;">
-                                                        <strong>Resolved By:</strong> <?= html_escape($q->resolved_by_name ?? 'N/A') ?>
-                                                        <?php if (!empty($q->resolved_at)): ?>
-                                                            | <strong>Date:</strong> <?= html_escape(date('d-m-Y h:i A', strtotime($q->resolved_at))) ?>
-                                                        <?php endif; ?>
-                                                    </div>
-                                                </div>
-                                            <?php endif; ?>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
-                </div>
-            <?php endforeach; ?>
-        <?php else: ?>
-            <div class="text-center" style="padding: 40px; color: #64748b; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px;">
-                <i class="fa fa-check-circle fa-2x" style="color: #94a3b8; margin-bottom: 10px;"></i>
-                <div style="font-size: 14px; font-weight: 700; color: #334155;">No Site Challenge &amp; Response Queries Found</div>
-                <p style="font-size: 12px; margin-top: 4px;">Only clients with one or more Dispatch Item Queries appear in this list.</p>
+        <!-- MODULE TAB PANES (Each module keeps its own KPI strip + Client Query Accordions) -->
+        <?php foreach ($modules_data as $mKey => $modRes): ?>
+            <?php $isActivePane = ($active_module === $mKey); ?>
+            <div class="scr-module-pane <?= $isActivePane ? 'is-active' : '' ?>" id="scr_pane_<?= html_escape($mKey) ?>" role="tabpanel">
+                <?php scr_render_module_kpi($mKey, $modRes['kpi'] ?? [], $filters); ?>
+                <?php scr_render_module_accordions($modRes); ?>
             </div>
-        <?php endif; ?>
+        <?php endforeach; ?>
     </div>
 </div>
 
@@ -573,6 +805,28 @@ $query_type_options = [
 </div>
 
 <script>
+$(document).on('click', '.scr-module-tab-btn', function() {
+    var modKey = $(this).data('module');
+    if (!modKey) return;
+
+    $('.scr-module-tab-btn').removeClass('is-active').attr('aria-selected', 'false');
+    $(this).addClass('is-active').attr('aria-selected', 'true');
+
+    $('.scr-module-pane').removeClass('is-active');
+    $('#scr_pane_' + modKey).addClass('is-active');
+
+    $('#scr_active_module_input').val(modKey);
+    $('#scr_reset_btn').attr('href', '<?= base_url('admin/client/site_challenge_response') ?>?module=' + encodeURIComponent(modKey));
+
+    if (window.history && window.history.replaceState) {
+        try {
+            var u = new URL(window.location.href);
+            u.searchParams.set('module', modKey);
+            window.history.replaceState(null, '', u.toString());
+        } catch (e) {}
+    }
+});
+
 $(document).on('click', '.scr-stop-toggle', function(e) {
     e.stopPropagation();
 });
@@ -601,15 +855,17 @@ $(document).on('keydown', '.scr-client-header', function(e) {
 });
 
 $(document).on('click', '#scr_expand_all', function() {
-    $('.scr-client-accordion').addClass('is-open');
-    $('.scr-client-header').attr('aria-expanded', 'true');
-    $('.scr-client-body').slideDown(150);
+    var $scope = $('.scr-module-pane.is-active');
+    $scope.find('.scr-client-accordion').addClass('is-open');
+    $scope.find('.scr-client-header').attr('aria-expanded', 'true');
+    $scope.find('.scr-client-body').slideDown(150);
 });
 
 $(document).on('click', '#scr_collapse_all', function() {
-    $('.scr-client-accordion').removeClass('is-open');
-    $('.scr-client-header').attr('aria-expanded', 'false');
-    $('.scr-client-body').slideUp(150);
+    var $scope = $('.scr-module-pane.is-active');
+    $scope.find('.scr-client-accordion').removeClass('is-open');
+    $scope.find('.scr-client-header').attr('aria-expanded', 'false');
+    $scope.find('.scr-client-body').slideUp(150);
 });
 
 $(document).on('click', '.scr-preview-trigger', function() {

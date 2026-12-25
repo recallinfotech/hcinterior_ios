@@ -881,4 +881,685 @@ class Report extends Admin_Controller
         //        $data['subview'] = $this->load->view('admin/report/sales_report', $data, TRUE);
         //        $this->load->view('admin/_layout_main', $data); //page load
     }
+
+    /**
+     * Require Admin access for Admin-only Reports (e.g., BOQ Comparison).
+     */
+    private function _require_admin_only_report()
+    {
+        if ((int)$this->session->userdata('user_type') !== 1) {
+            set_message('error', 'Access Denied: Only Admin can view this report.');
+            redirect('admin/dashboard');
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Require Admin or report_client_conversion permission.
+     */
+    private function _require_conversion_report_access()
+    {
+        $user_type = (int)$this->session->userdata('user_type');
+        $this->load->helper('permission_helper');
+        if ($user_type !== 1 && !(function_exists('check_permission') && check_permission('report_client_conversion'))) {
+            set_message('error', 'Access Denied: You do not have permission to view Client Conversion Report.');
+            redirect('admin/dashboard');
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Collect normalized GET filters for Client Conversion Report.
+     */
+    private function _get_client_conversion_filters()
+    {
+        return [
+            'tab'       => trim((string)($this->input->get('tab', true) ?? 'user')),
+            'search'    => trim((string)($this->input->get('search', true) ?? '')),
+            'team'      => trim((string)($this->input->get('team', true) ?? '')),
+            'user_key'  => trim((string)($this->input->get('user_key', true) ?? '')),
+            'region'    => trim((string)($this->input->get('region', true) ?? '')),
+            'from_date' => trim((string)($this->input->get('from_date', true) ?? '')),
+            'to_date'   => trim((string)($this->input->get('to_date', true) ?? '')),
+        ];
+    }
+
+    /**
+     * Client Conversion Report (User-Wise, Team-Wise, and Client-Wise Breakdown).
+     */
+    public function client_conversion()
+    {
+        if (!$this->_require_conversion_report_access()) {
+            return;
+        }
+
+        $report = $this->report_model->get_client_conversion_report($this->_get_client_conversion_filters());
+
+        $allowed_per_page = [25, 50, 100, 500];
+        $per_page = (int)($this->input->get('per_page', true) ?? 25);
+        if (!in_array($per_page, $allowed_per_page, true)) {
+            $per_page = 25;
+        }
+
+        $all_clients  = $report['client_rows'];
+        $total_rows   = count($all_clients);
+        $total_pages  = max(1, (int)ceil($total_rows / $per_page));
+        $page         = (int)($this->input->get('page', true) ?? 1);
+        $current_page = max(1, min($page, $total_pages));
+        $offset       = ($current_page - 1) * $per_page;
+        $paged_clients = array_slice($all_clients, $offset, $per_page);
+
+        $data['title']         = 'Client Conversion Report';
+        $data['filters']       = $report['filters'];
+        $data['teams_list']    = $report['teams_list'];
+        $data['users_options'] = $report['users_options'];
+        $data['regions_list']  = $report['regions_list'];
+        $data['users_summary'] = $report['users_summary'];
+        $data['teams_summary'] = $report['teams_summary'];
+        $data['client_rows']   = $all_clients;
+        $data['paged_clients'] = $paged_clients;
+        $data['filter_desc']   = $report['filter_desc'];
+        $data['kpi']           = $report['kpi'];
+        $data['pagination']    = [
+            'current_page' => $current_page,
+            'per_page'     => $per_page,
+            'total_rows'   => $total_rows,
+            'total_pages'  => $total_pages,
+            'offset'       => $offset,
+            'from_record'  => $total_rows > 0 ? ($offset + 1) : 0,
+            'to_record'    => $total_rows > 0 ? min($offset + count($paged_clients), $total_rows) : 0,
+        ];
+
+        $data['subview'] = $this->load->view('admin/report/client_conversion_report', $data, true);
+        $this->load->view('admin/_layout_main', $data);
+    }
+
+    /**
+     * Export Client Conversion Report (User-Wise, Team-Wise & Client Details) to Excel CSV.
+     */
+    public function export_client_conversion_excel()
+    {
+        if (!$this->_require_conversion_report_access()) {
+            return;
+        }
+
+        $report = $this->report_model->get_client_conversion_report($this->_get_client_conversion_filters());
+        $kpi    = $report['kpi'];
+
+        $filename = 'Client_Conversion_Report_' . date('Y-m-d_His') . '.csv';
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        $out = fopen('php://output', 'w');
+        fputs($out, "\xEF\xBB\xBF");
+
+        fputcsv($out, ['HC INTERIOR - CLIENT CONVERSION REPORT (USER WISE & TEAM WISE)']);
+        fputcsv($out, ['Generated On', date('d-m-Y H:i:s'), 'Filters', $report['filter_desc']]);
+        fputcsv($out, [
+            'Total Converted Clients', $kpi['total_clients'],
+            'Active Users', $kpi['active_users'],
+            'Active Teams', $kpi['active_teams'],
+            'Total Closed BOQ', number_format($kpi['total_closed_boq'], 2, '.', ''),
+            'Total Advance Collected', number_format($kpi['total_advance'], 2, '.', ''),
+        ]);
+        fputcsv($out, []);
+
+        // Section 1: User Wise Summary
+        fputcsv($out, ['SECTION 1: USER WISE CONVERSION SUMMARY']);
+        fputcsv($out, ['#', 'User Name', 'Designation', 'Team / Department', 'Manager / TL', 'Clients Converted', 'Share %', 'Total Closed BOQ', 'Avg Deal Value', 'Total Advance', 'Latest Conversion']);
+        foreach ($report['users_summary'] as $idx => $ua) {
+            fputcsv($out, [
+                $idx + 1,
+                $ua->user_name,
+                $ua->designation,
+                $ua->team_name,
+                $ua->manager_name,
+                $ua->clients_converted,
+                number_format($ua->share_pct, 2, '.', '') . '%',
+                number_format($ua->total_closed_boq, 2, '.', ''),
+                number_format($ua->avg_boq, 2, '.', ''),
+                number_format($ua->total_advance, 2, '.', ''),
+                !empty($ua->latest_converted_at) ? date('d-m-Y', strtotime($ua->latest_converted_at)) : '-',
+            ]);
+        }
+        fputcsv($out, []);
+
+        // Section 2: Team Wise Summary
+        fputcsv($out, ['SECTION 2: TEAM WISE CONVERSION SUMMARY']);
+        fputcsv($out, ['#', 'Team / Department', 'Manager / Lead', 'Active Members', 'Clients Converted', 'Share %', 'Total Closed BOQ', 'Avg Deal Value', 'Total Advance', 'Top Performer']);
+        foreach ($report['teams_summary'] as $idx => $ta) {
+            fputcsv($out, [
+                $idx + 1,
+                $ta->team_name,
+                $ta->manager_name,
+                $ta->active_members,
+                $ta->clients_converted,
+                number_format($ta->share_pct, 2, '.', '') . '%',
+                number_format($ta->total_closed_boq, 2, '.', ''),
+                number_format($ta->avg_boq, 2, '.', ''),
+                number_format($ta->total_advance, 2, '.', ''),
+                $ta->top_user_name . ' (' . $ta->top_user_count . ')',
+            ]);
+        }
+        fputcsv($out, []);
+
+        // Section 3: Detailed Converted Clients
+        fputcsv($out, ['SECTION 3: CONVERTED CLIENTS DETAIL']);
+        fputcsv($out, ['#', 'Client ID', 'Client Name', 'Mobile', 'Region', 'Converted Date', 'Converted By (User)', 'Team / Department', 'Manager', 'Closed BOQ', 'Advance']);
+        foreach ($report['client_rows'] as $idx => $cr) {
+            fputcsv($out, [
+                $idx + 1,
+                $cr->client_sr_id,
+                $cr->client_name,
+                $cr->mobile,
+                $cr->region,
+                !empty($cr->date_added) ? date('d-m-Y H:i', strtotime($cr->date_added)) : '-',
+                $cr->user_name,
+                $cr->team_name,
+                $cr->manager_name,
+                number_format($cr->closed_boq, 2, '.', ''),
+                number_format($cr->advance, 2, '.', ''),
+            ]);
+        }
+
+        fclose($out);
+        exit;
+    }
+
+    /**
+     * Export Client Conversion Report (User Wise + Team Wise Summary) to Landscape PDF.
+     */
+    public function export_client_conversion_pdf()
+    {
+        if (!$this->_require_conversion_report_access()) {
+            return;
+        }
+
+        $report = $this->report_model->get_client_conversion_report($this->_get_client_conversion_filters());
+        $kpi    = $report['kpi'];
+
+        $prev_error_level    = error_reporting(0);
+        $prev_display_errors = ini_get('display_errors');
+        ini_set('display_errors', '0');
+
+        $html = '<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+<title>Client Conversion Report</title>
+<style>
+    @page { margin: 14px 18px; }
+    body { font-family: "DejaVu Sans", sans-serif; font-size: 8.5px; color: #1e293b; margin: 0; padding: 0; }
+    .header { border-bottom: 2px solid #0f172a; padding-bottom: 6px; margin-bottom: 8px; }
+    .title { font-size: 14px; font-weight: bold; color: #0f172a; }
+    .subtitle { font-size: 8px; color: #64748b; margin-top: 2px; }
+    .filter-bar { background: #f8fafc; border-left: 3px solid #2563eb; padding: 5px 8px; margin-bottom: 8px; font-size: 8px; }
+    .kpi-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+    .kpi-table td { border: 1px solid #cbd5e1; padding: 5px 8px; background: #f8fafc; width: 25%; }
+    .kpi-lbl { font-size: 7.5px; text-transform: uppercase; color: #64748b; font-weight: bold; }
+    .kpi-val { font-size: 10.5px; font-weight: bold; color: #0f172a; margin-top: 2px; }
+    .sec-title { font-size: 10px; font-weight: bold; color: #0f172a; margin: 10px 0 4px; text-transform: uppercase; }
+    table.data-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 10px; }
+    table.data-table th { background: #0f172a; color: #ffffff; padding: 5px 6px; font-size: 7.5px; text-transform: uppercase; border: 1px solid #1e293b; text-align: left; }
+    table.data-table td { padding: 4px 6px; border: 1px solid #e2e8f0; font-size: 8px; vertical-align: middle; word-wrap: break-word; }
+    table.data-table tr:nth-child(even) td { background: #f8fafc; }
+    .text-right { text-align: right !important; }
+    .text-center { text-align: center !important; }
+    .grand-row td { background: #eff6ff !important; font-weight: bold; border-top: 2px solid #0f172a; }
+</style>
+</head>
+<body>
+<div class="header">
+    <div class="title">HC INTERIOR &mdash; CLIENT CONVERSION REPORT (USER WISE &amp; TEAM WISE)</div>
+    <div class="subtitle">Generated on: ' . date('d-m-Y h:i A') . ' &bull; Total Clients Converted: ' . (int)$kpi['total_clients'] . '</div>
+</div>
+<div class="filter-bar"><strong>Applied Filters:</strong> ' . htmlspecialchars($report['filter_desc'], ENT_QUOTES, 'UTF-8') . '</div>
+<table class="kpi-table">
+    <tr>
+        <td>
+            <div class="kpi-lbl">Total Converted Clients</div>
+            <div class="kpi-val">' . number_format((int)$kpi['total_clients']) . '</div>
+        </td>
+        <td>
+            <div class="kpi-lbl">Total Closed BOQ</div>
+            <div class="kpi-val">&#8377; ' . number_format($kpi['total_closed_boq'], 2) . '</div>
+        </td>
+        <td>
+            <div class="kpi-lbl">Top Converting User (' . (int)$kpi['active_users'] . ' Active)</div>
+            <div class="kpi-val">' . htmlspecialchars($kpi['top_user_name'], ENT_QUOTES, 'UTF-8') . ' (' . (int)$kpi['top_user_count'] . ')</div>
+        </td>
+        <td>
+            <div class="kpi-lbl">Top Sales Team (' . (int)$kpi['active_teams'] . ' Active)</div>
+            <div class="kpi-val">' . htmlspecialchars($kpi['top_team_name'], ENT_QUOTES, 'UTF-8') . ' (' . (int)$kpi['top_team_count'] . ')</div>
+        </td>
+    </tr>
+</table>
+
+<div class="sec-title">1. User Wise Conversion Summary (' . count($report['users_summary']) . ' Users)</div>
+<table class="data-table">
+    <thead>
+        <tr>
+            <th style="width:4%;" class="text-center">#</th>
+            <th style="width:20%;">User Name</th>
+            <th style="width:22%;">Team / Department</th>
+            <th style="width:14%;">Manager</th>
+            <th style="width:8%;" class="text-center">Clients</th>
+            <th style="width:7%;" class="text-right">Share</th>
+            <th style="width:13%;" class="text-right">Closed BOQ</th>
+            <th style="width:12%;" class="text-right">Advance</th>
+        </tr>
+    </thead>
+    <tbody>';
+
+        foreach ($report['users_summary'] as $idx => $ua) {
+            $html .= '<tr>
+                <td class="text-center">' . ($idx + 1) . '</td>
+                <td><strong>' . htmlspecialchars($ua->user_name, ENT_QUOTES, 'UTF-8') . '</strong></td>
+                <td>' . htmlspecialchars($ua->team_name, ENT_QUOTES, 'UTF-8') . '</td>
+                <td>' . htmlspecialchars($ua->manager_name, ENT_QUOTES, 'UTF-8') . '</td>
+                <td class="text-center"><strong>' . (int)$ua->clients_converted . '</strong></td>
+                <td class="text-right">' . number_format($ua->share_pct, 1) . '%</td>
+                <td class="text-right">&#8377; ' . number_format($ua->total_closed_boq, 2) . '</td>
+                <td class="text-right">&#8377; ' . number_format($ua->total_advance, 2) . '</td>
+            </tr>';
+        }
+        $html .= '<tr class="grand-row">
+            <td colspan="4" class="text-right">TOTAL (' . count($report['users_summary']) . ' Users)</td>
+            <td class="text-center">' . (int)$kpi['total_clients'] . '</td>
+            <td class="text-right">100.0%</td>
+            <td class="text-right">&#8377; ' . number_format($kpi['total_closed_boq'], 2) . '</td>
+            <td class="text-right">&#8377; ' . number_format($kpi['total_advance'], 2) . '</td>
+        </tr>
+    </tbody>
+</table>
+
+<div class="sec-title">2. Team Wise Conversion Summary (' . count($report['teams_summary']) . ' Teams)</div>
+<table class="data-table">
+    <thead>
+        <tr>
+            <th style="width:4%;" class="text-center">#</th>
+            <th style="width:26%;">Team / Department</th>
+            <th style="width:15%;">Manager</th>
+            <th style="width:8%;" class="text-center">Members</th>
+            <th style="width:8%;" class="text-center">Clients</th>
+            <th style="width:7%;" class="text-right">Share</th>
+            <th style="width:14%;" class="text-right">Closed BOQ</th>
+            <th style="width:18%;">Top Performer</th>
+        </tr>
+    </thead>
+    <tbody>';
+
+        foreach ($report['teams_summary'] as $idx => $ta) {
+            $html .= '<tr>
+                <td class="text-center">' . ($idx + 1) . '</td>
+                <td><strong>' . htmlspecialchars($ta->team_name, ENT_QUOTES, 'UTF-8') . '</strong></td>
+                <td>' . htmlspecialchars($ta->manager_name, ENT_QUOTES, 'UTF-8') . '</td>
+                <td class="text-center">' . (int)$ta->active_members . '</td>
+                <td class="text-center"><strong>' . (int)$ta->clients_converted . '</strong></td>
+                <td class="text-right">' . number_format($ta->share_pct, 1) . '%</td>
+                <td class="text-right">&#8377; ' . number_format($ta->total_closed_boq, 2) . '</td>
+                <td>' . htmlspecialchars($ta->top_user_name . ' (' . $ta->top_user_count . ')', ENT_QUOTES, 'UTF-8') . '</td>
+            </tr>';
+        }
+        $html .= '<tr class="grand-row">
+            <td colspan="4" class="text-right">TOTAL (' . count($report['teams_summary']) . ' Teams)</td>
+            <td class="text-center">' . (int)$kpi['total_clients'] . '</td>
+            <td class="text-right">100.0%</td>
+            <td class="text-right">&#8377; ' . number_format($kpi['total_closed_boq'], 2) . '</td>
+            <td></td>
+        </tr>
+    </tbody>
+</table>
+</body></html>';
+
+        try {
+            @ini_set('memory_limit', '512M');
+            @set_time_limit(300);
+            require_once APPPATH . 'helpers/dompdf/autoload.inc.php';
+            $options = new Dompdf\Options();
+            $options->set('defaultFont', 'dejavusans');
+            $options->setIsRemoteEnabled(true);
+            $options->setIsHtml5ParserEnabled(true);
+
+            $dompdf = new Dompdf\Dompdf($options);
+            $dompdf->loadHtml($html);
+            $dompdf->setPaper('a4', 'landscape');
+            $dompdf->render();
+
+            $filename = 'Client_Conversion_Report_' . date('Y-m-d_His') . '.pdf';
+            $dompdf->stream($filename, ['Attachment' => 1]);
+        } catch (\Throwable $e) {
+            error_reporting($prev_error_level);
+            ini_set('display_errors', $prev_display_errors);
+            show_error('PDF Generation Failed: ' . $e->getMessage());
+        }
+
+        error_reporting($prev_error_level);
+        ini_set('display_errors', $prev_display_errors);
+        exit;
+    }
+
+    /**
+     * Collect normalized GET filters for BOQ Comparison Report.
+     */
+    private function _get_boq_comparison_filters()
+    {
+        return [
+            'search'        => trim((string)$this->input->get('search', true)),
+            'change_status' => trim((string)$this->input->get('change_status', true)),
+            'region'        => trim((string)$this->input->get('region', true)),
+            'from_date'     => trim((string)$this->input->get('from_date', true)),
+            'to_date'       => trim((string)$this->input->get('to_date', true)),
+            'sort_by'       => trim((string)$this->input->get('sort_by', true)),
+        ];
+    }
+
+    /**
+     * Admin-only BOQ Comparison Report under Reports Section.
+     */
+    public function boq_comparison()
+    {
+        if (!$this->_require_admin_only_report()) {
+            return;
+        }
+
+        $result = $this->report_model->get_boq_comparison_data($this->_get_boq_comparison_filters());
+
+        $allowed_per_page = [20, 50, 100, 500];
+        $per_page = (int)($this->input->get('per_page', true) ?? 20);
+        if (!in_array($per_page, $allowed_per_page, true)) {
+            $per_page = 20;
+        }
+
+        $all_rows     = $result['rows'];
+        $total_rows   = count($all_rows);
+        $total_pages  = max(1, (int)ceil($total_rows / $per_page));
+        $page         = (int)($this->input->get('page', true) ?? 1);
+        $current_page = max(1, min($page, $total_pages));
+        $offset       = ($current_page - 1) * $per_page;
+        $paged_rows   = array_slice($all_rows, $offset, $per_page);
+
+        $data['title']         = 'BOQ Comparison (Closed vs Current)';
+        $data['rows']          = $paged_rows;
+        $data['filters']       = $result['filters'];
+        $data['regions_list']  = $result['regions_list'];
+        $data['status_counts'] = $result['status_counts'];
+        $data['kpi']           = $result['kpi'];
+        $data['pagination']    = [
+            'current_page' => $current_page,
+            'per_page'     => $per_page,
+            'total_rows'   => $total_rows,
+            'total_pages'  => $total_pages,
+            'offset'       => $offset,
+            'from_record'  => $total_rows > 0 ? ($offset + 1) : 0,
+            'to_record'    => $total_rows > 0 ? min($offset + count($paged_rows), $total_rows) : 0,
+        ];
+
+        $data['subview'] = $this->load->view('admin/client/tab/boq_comparison_view', $data, true);
+        $this->load->view('admin/_layout_main', $data);
+    }
+
+    /**
+     * Export Admin BOQ Comparison Report to Excel (UTF-8 CSV).
+     */
+    public function export_boq_comparison_excel()
+    {
+        if (!$this->_require_admin_only_report()) {
+            return;
+        }
+
+        $result = $this->report_model->get_boq_comparison_data($this->_get_boq_comparison_filters());
+        $rows   = $result['rows'];
+        $kpi    = $result['kpi'];
+
+        $filename = 'BOQ_Comparison_Report_' . date('Y-m-d_His') . '.csv';
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        $out = fopen('php://output', 'w');
+        fputs($out, "\xEF\xBB\xBF");
+
+        fputcsv($out, ['HC INTERIOR - CLOSED vs CURRENT BOQ COMPARISON REPORT (ADMIN ONLY)']);
+        fputcsv($out, ['Generated On', date('d-m-Y H:i:s'), 'Filters', $result['filter_desc']]);
+        fputcsv($out, [
+            'Total Clients',
+            $kpi['total_clients'],
+            'Increased Clients',
+            $kpi['increase_count'],
+            'Decreased Clients',
+            $kpi['decrease_count'],
+            'Total Closed BOQ',
+            number_format($kpi['total_closed_boq'], 2, '.', ''),
+            'Total Current BOQ',
+            number_format($kpi['total_current_boq'], 2, '.', ''),
+            'Net Variance',
+            number_format($kpi['net_diff'], 2, '.', '') . ' (' . number_format($kpi['net_pct'], 2, '.', '') . '%)',
+        ]);
+        fputcsv($out, []);
+
+        fputcsv($out, [
+            '#',
+            'Client ID',
+            'Client Name',
+            'Region',
+            'Converted Date',
+            'Closed BOQ Value',
+            'Current BOQ Value',
+            'Difference Amount',
+            '% Increase / Decrease',
+            'Ratio (Current/Closed)',
+            'Status',
+        ]);
+
+        foreach ($rows as $idx => $r) {
+            $status_label = ($r->trend === 'increase') ? 'Increased' : (($r->trend === 'decrease') ? 'Decreased' : 'No Change');
+            $diff_str     = ($r->diff_amount > 0 ? '+' : '') . number_format($r->diff_amount, 2, '.', '');
+            $pct_str      = ($r->pct_change > 0 ? '+' : '') . number_format($r->pct_change, 2, '.', '') . '%';
+            $ratio_str    = ($r->ratio !== null) ? number_format($r->ratio, 2, '.', '') . 'x' : '-';
+
+            fputcsv($out, [
+                $idx + 1,
+                $r->client_sr_id,
+                $r->name,
+                $r->client_region,
+                !empty($r->date_added) ? date('d-m-Y', strtotime($r->date_added)) : '-',
+                number_format($r->closed_boq, 2, '.', ''),
+                number_format($r->current_boq, 2, '.', ''),
+                $diff_str,
+                $pct_str,
+                $ratio_str,
+                $status_label,
+            ]);
+        }
+
+        if (!empty($rows)) {
+            fputcsv($out, []);
+            $net_diff_str  = ($kpi['net_diff'] > 0 ? '+' : '') . number_format($kpi['net_diff'], 2, '.', '');
+            $net_pct_str   = ($kpi['net_pct'] > 0 ? '+' : '') . number_format($kpi['net_pct'], 2, '.', '') . '%';
+            $net_ratio_str = number_format($kpi['net_ratio'], 2, '.', '') . 'x';
+            fputcsv($out, [
+                'GRAND TOTAL',
+                '',
+                $kpi['total_clients'] . ' Clients',
+                '',
+                '',
+                number_format($kpi['total_closed_boq'], 2, '.', ''),
+                number_format($kpi['total_current_boq'], 2, '.', ''),
+                $net_diff_str,
+                $net_pct_str,
+                $net_ratio_str,
+                ($kpi['net_diff'] > 0.01) ? 'Net Increase' : (($kpi['net_diff'] < -0.01) ? 'Net Decrease' : 'Balanced'),
+            ]);
+        }
+
+        fclose($out);
+        exit;
+    }
+
+    /**
+     * Export Admin BOQ Comparison Report to Landscape PDF using Dompdf.
+     */
+    public function export_boq_comparison_pdf()
+    {
+        if (!$this->_require_admin_only_report()) {
+            return;
+        }
+
+        $result = $this->report_model->get_boq_comparison_data($this->_get_boq_comparison_filters());
+        $rows   = $result['rows'];
+        $kpi    = $result['kpi'];
+
+        $prev_error_level    = error_reporting(0);
+        $prev_display_errors = ini_get('display_errors');
+        ini_set('display_errors', '0');
+
+        $net_color = ($kpi['net_diff'] > 0.01) ? '#15803d' : (($kpi['net_diff'] < -0.01) ? '#dc2626' : '#334155');
+        $net_bg    = ($kpi['net_diff'] > 0.01) ? '#dcfce7' : (($kpi['net_diff'] < -0.01) ? '#fee2e2' : '#f1f5f9');
+
+        $html = '<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+<title>BOQ Comparison Report</title>
+<style>
+    @page { margin: 14px 18px; }
+    body { font-family: "DejaVu Sans", sans-serif; font-size: 8.5px; color: #1e293b; margin: 0; padding: 0; }
+    .header { border-bottom: 2px solid #0f172a; padding-bottom: 6px; margin-bottom: 8px; }
+    .header-table { width: 100%; border-collapse: collapse; }
+    .title { font-size: 14px; font-weight: bold; color: #0f172a; }
+    .subtitle { font-size: 8px; color: #64748b; margin-top: 2px; }
+    .filter-bar { background: #f8fafc; border-left: 3px solid #2563eb; padding: 5px 8px; margin-bottom: 8px; font-size: 8px; }
+    .kpi-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    .kpi-table td { border: 1px solid #cbd5e1; padding: 5px 8px; background: #f8fafc; width: 25%; }
+    .kpi-lbl { font-size: 7.5px; text-transform: uppercase; color: #64748b; font-weight: bold; }
+    .kpi-val { font-size: 11px; font-weight: bold; color: #0f172a; margin-top: 2px; }
+    table.data-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    table.data-table th { background: #0f172a; color: #ffffff; padding: 5px 6px; font-size: 7.5px; text-transform: uppercase; border: 1px solid #1e293b; text-align: left; }
+    table.data-table td { padding: 4px 6px; border: 1px solid #e2e8f0; font-size: 8px; vertical-align: middle; word-wrap: break-word; }
+    table.data-table tr:nth-child(even) td { background: #f8fafc; }
+    .text-right { text-align: right !important; }
+    .text-center { text-align: center !important; }
+    .pill-inc { background: #dcfce7; color: #15803d; padding: 2px 5px; border-radius: 3px; font-weight: bold; display: inline-block; }
+    .pill-dec { background: #fef2f2; color: #dc2626; padding: 2px 5px; border-radius: 3px; font-weight: bold; display: inline-block; }
+    .pill-same { background: #f1f5f9; color: #475569; padding: 2px 5px; border-radius: 3px; font-weight: bold; display: inline-block; }
+    .grand-row td { background: ' . $net_bg . ' !important; color: ' . $net_color . '; font-weight: bold; border-top: 2px solid #0f172a; }
+</style>
+</head>
+<body>
+<div class="header">
+    <table class="header-table">
+        <tr>
+            <td>
+                <div class="title">HC INTERIOR &mdash; CLOSED vs CURRENT BOQ COMPARISON REPORT</div>
+                <div class="subtitle">Admin Only Report &bull; Generated on: ' . date('d-m-Y h:i A') . '</div>
+            </td>
+            <td class="text-right" style="font-size:8px; color:#475569;">
+                Total Clients: <strong>' . (int)$kpi['total_clients'] . '</strong>
+            </td>
+        </tr>
+    </table>
+</div>
+<div class="filter-bar"><strong>Applied Filters:</strong> ' . htmlspecialchars($result['filter_desc'], ENT_QUOTES, 'UTF-8') . '</div>
+<table class="kpi-table">
+    <tr>
+        <td>
+            <div class="kpi-lbl">Total Closed BOQ</div>
+            <div class="kpi-val">&#8377; ' . number_format($kpi['total_closed_boq'], 2) . '</div>
+        </td>
+        <td>
+            <div class="kpi-lbl">Total Current BOQ</div>
+            <div class="kpi-val">&#8377; ' . number_format($kpi['total_current_boq'], 2) . '</div>
+        </td>
+        <td>
+            <div class="kpi-lbl" style="color:#15803d;">Increased (' . (int)$kpi['increase_count'] . ' Clients)</div>
+            <div class="kpi-val" style="color:#15803d;">+ &#8377; ' . number_format($kpi['total_increase_amt'], 2) . '</div>
+        </td>
+        <td>
+            <div class="kpi-lbl" style="color:#dc2626;">Decreased (' . (int)$kpi['decrease_count'] . ' Clients)</div>
+            <div class="kpi-val" style="color:#dc2626;">- &#8377; ' . number_format($kpi['total_decrease_amt'], 2) . '</div>
+        </td>
+    </tr>
+</table>
+<table class="data-table">
+    <thead>
+        <tr>
+            <th style="width:4%;" class="text-center">#</th>
+            <th style="width:11%;">Client ID</th>
+            <th style="width:21%;">Client Name</th>
+            <th style="width:11%;">Region</th>
+            <th style="width:13%;" class="text-right">Closed BOQ Value</th>
+            <th style="width:13%;" class="text-right">Current BOQ Value</th>
+            <th style="width:13%;" class="text-right">Amount Diff (+/-)</th>
+            <th style="width:14%;" class="text-right">% Increase / Ratio</th>
+        </tr>
+    </thead>
+    <tbody>';
+
+        if (empty($rows)) {
+            $html .= '<tr><td colspan="8" class="text-center">No client BOQ records found matching selected filters.</td></tr>';
+        } else {
+            foreach ($rows as $idx => $r) {
+                $cls       = ($r->trend === 'increase') ? 'pill-inc' : (($r->trend === 'decrease') ? 'pill-dec' : 'pill-same');
+                $sign      = ($r->diff_amount > 0) ? '+' : (($r->diff_amount < 0) ? '-' : '');
+                $abs_diff  = number_format(abs($r->diff_amount), 2);
+                $pct_txt   = ($r->pct_change > 0 ? '+' : '') . number_format($r->pct_change, 2) . '%';
+                $ratio_txt = ($r->ratio !== null) ? number_format($r->ratio, 2) . 'x' : '-';
+
+                $html .= '<tr>
+                    <td class="text-center">' . ($idx + 1) . '</td>
+                    <td><strong>' . htmlspecialchars($r->client_sr_id, ENT_QUOTES, 'UTF-8') . '</strong></td>
+                    <td>' . htmlspecialchars($r->name, ENT_QUOTES, 'UTF-8') . '</td>
+                    <td>' . htmlspecialchars($r->client_region, ENT_QUOTES, 'UTF-8') . '</td>
+                    <td class="text-right">&#8377; ' . number_format($r->closed_boq, 2) . '</td>
+                    <td class="text-right">&#8377; ' . number_format($r->current_boq, 2) . '</td>
+                    <td class="text-right"><span class="' . $cls . '">' . $sign . ' &#8377; ' . $abs_diff . '</span></td>
+                    <td class="text-right"><span class="' . $cls . '">' . $pct_txt . ' (' . $ratio_txt . ')</span></td>
+                </tr>';
+            }
+
+            $net_sign    = ($kpi['net_diff'] > 0) ? '+' : (($kpi['net_diff'] < 0) ? '-' : '');
+            $net_pct_txt = ($kpi['net_pct'] > 0 ? '+' : '') . number_format($kpi['net_pct'], 2) . '%';
+            $html .= '<tr class="grand-row">
+                <td colspan="4" class="text-right">GRAND TOTAL (' . (int)$kpi['total_clients'] . ' Clients)</td>
+                <td class="text-right">&#8377; ' . number_format($kpi['total_closed_boq'], 2) . '</td>
+                <td class="text-right">&#8377; ' . number_format($kpi['total_current_boq'], 2) . '</td>
+                <td class="text-right">' . $net_sign . ' &#8377; ' . number_format(abs($kpi['net_diff']), 2) . '</td>
+                <td class="text-right">' . $net_pct_txt . ' (' . number_format($kpi['net_ratio'], 2) . 'x)</td>
+            </tr>';
+        }
+
+        $html .= '</tbody></table></body></html>';
+
+        try {
+            @ini_set('memory_limit', '512M');
+            @set_time_limit(300);
+            require_once APPPATH . 'helpers/dompdf/autoload.inc.php';
+            $options = new Dompdf\Options();
+            $options->set('defaultFont', 'dejavusans');
+            $options->setIsRemoteEnabled(true);
+            $options->setIsHtml5ParserEnabled(true);
+
+            $dompdf = new Dompdf\Dompdf($options);
+            $dompdf->loadHtml($html);
+            $dompdf->setPaper('a4', 'landscape');
+            $dompdf->render();
+
+            $filename = 'BOQ_Comparison_Report_' . date('Y-m-d_His') . '.pdf';
+            $dompdf->stream($filename, ['Attachment' => 1]);
+        } catch (\Throwable $e) {
+            error_reporting($prev_error_level);
+            ini_set('display_errors', $prev_display_errors);
+            show_error('PDF Generation Failed: ' . $e->getMessage());
+        }
+
+        error_reporting($prev_error_level);
+        ini_set('display_errors', $prev_display_errors);
+        exit;
+    }
 }

@@ -1554,102 +1554,176 @@ if ($can_bom3_query_add) { ?>
 <?php } ?>
 
 <?php if ($can_bom3_query_add) { ?>
-    <div class="modal fade" id="bom3QueryModal" tabindex="-1" role="dialog">
-        <div class="modal-dialog" role="document">
+    <div class="modal fade" id="bom3QueryModal" tabindex="-1" role="dialog" aria-labelledby="bom3QueryModalTitle">
+        <div class="modal-dialog modal-lg" role="document">
             <div class="modal-content">
                 <div class="modal-header bg-danger">
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                         <span aria-hidden="true">&times;</span>
                     </button>
-                    <h4 class="modal-title"><i class="fa fa-comment"></i> Add BOM 3 Item Query</h4>
+                    <h4 class="modal-title" id="bom3QueryModalTitle"><i class="fa fa-comment"></i> Add BOM 3 Item Queries (Batch)</h4>
                 </div>
 
                 <form id="bom3QueryForm" action="<?= base_url('admin/client/add_bom3_query') ?>" method="post" enctype="multipart/form-data">
-                    <div class="modal-body">
-                        <input type="hidden" name="bom3_dispatch_id" id="bom3_query_dispatch_id">
-                        <input type="hidden" name="client_id" value="<?= (int)$client_id ?>">
-                        <input type="hidden" name="uploaded_file_name" id="bom3_query_uploaded_file" value="">
-
-                        <p style="font-size:13px;">BOM 3 Dispatch File: <strong id="bom3_query_filename"></strong></p>
-
-                        <div class="form-group">
-                            <label for="bom3_query_type">Query Type <span class="text-danger">*</span></label>
-                            <select name="query_type" id="bom3_query_type" class="form-control" required>
-                                <option value="">-- Select Query Type --</option>
-                                <option value="Size Issue — Cut list Error">1. Size Issue — Cut list Error</option>
-                                <option value="Validation Error / Additional Requirement">2. Validation Error / Additional Requirement</option>
-                                <option value="Material missing / damaged">3. Material missing / damaged</option>
-                                <option value="Scratch Issue">4. Scratch Issue</option>
-                            </select>
-                        </div>
-
-                        <div id="bom3_q_opt1_fields" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
-                            <div class="form-group">
-                                <label for="bom3_q_opt1_box_no">Box No <span class="text-danger">*</span></label>
-                                <input type="text" name="box_no" id="bom3_q_opt1_box_no" class="form-control" placeholder="Enter Box No">
-                            </div>
-                            <div class="row">
-                                <div class="col-sm-6">
-                                    <div class="form-group" style="margin-bottom:0;">
-                                        <label for="bom3_q_opt1_received_size">Received Size <span class="text-danger">*</span></label>
-                                        <input type="text" name="received_size" id="bom3_q_opt1_received_size" class="form-control" placeholder="Enter Received Size">
-                                    </div>
+                    <div id="bom3_close_confirm_bar" role="alertdialog" aria-labelledby="bom3_close_confirm_title"
+                         style="display:none; background:#fff7ed; border-bottom:2px solid #f97316; padding:12px 15px;">
+                        <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                            <div style="flex:1; min-width:220px;">
+                                <div id="bom3_close_confirm_title" style="font-weight:700; color:#9a3412; font-size:13px; margin-bottom:4px;">
+                                    <i class="fa fa-exclamation-triangle"></i> Are you sure you want to discard and close?
                                 </div>
-                                <div class="col-sm-6">
-                                    <div class="form-group" style="margin-bottom:0;">
-                                        <label for="bom3_q_opt1_required_size">Required Size <span class="text-danger">*</span></label>
-                                        <input type="text" name="required_size" id="bom3_q_opt1_required_size" class="form-control" placeholder="Enter Required Size">
-                                    </div>
+                                <div id="bom3_close_confirm_desc" style="font-size:12px; color:#7c2d12;">
+                                    You have unsaved or unsubmitted query items. Closing now will lose your changes.
                                 </div>
                             </div>
-                        </div>
-
-                        <div id="bom3_q_opt2_fields" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
-                            <div class="form-group">
-                                <label for="bom3_q_opt2_box_no_area">Box No or Area <span class="text-danger">*</span></label>
-                                <input type="text" name="box_no_or_area" id="bom3_q_opt2_box_no_area" class="form-control" placeholder="Enter Box No or Area">
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <button type="button" id="bom3_confirm_keep_btn" class="btn btn-sm btn-default" style="font-weight:600;">
+                                    Keep Editing
+                                </button>
+                                <button type="button" id="bom3_confirm_discard_btn" class="btn btn-sm btn-danger" style="font-weight:600;">
+                                    Yes, Discard &amp; Close
+                                </button>
                             </div>
-                            <div class="form-group">
-                                <label for="bom3_q_opt2_reason">Reason of Requirement <span class="text-danger">*</span></label>
-                                <input type="text" name="reason_of_requirement" id="bom3_q_opt2_reason" class="form-control" placeholder="Enter Reason of Requirement">
-                            </div>
-                            <div class="form-group" style="margin-bottom:0;">
-                                <label for="bom3_q_opt2_required_size">Required Size <span class="text-danger">*</span></label>
-                                <input type="text" name="required_size" id="bom3_q_opt2_required_size" class="form-control" placeholder="Enter Required Size">
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="bom3_query_remarks">Remark <span class="text-danger">*</span></label>
-                            <textarea name="remarks" id="bom3_query_remarks" class="form-control" rows="3" required placeholder="Enter remarks..."></textarea>
-                        </div>
-
-                        <div class="form-group" style="margin-bottom:8px;">
-                            <label for="bom3_query_file_input">Upload File (Image / Video / PDF) <span class="text-danger">*</span></label>
-                            <input type="file" id="bom3_query_file_input" class="form-control" accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
-                            <small class="text-muted">Upload is mandatory. Select an Image, Video (MP4, MOV, WEBM, AVI, MKV), or PDF — the Submit button will enable once the upload completes.</small>
-                        </div>
-
-                        <div id="bom3_q_upload_progress_wrap" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px 12px;">
-                            <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:600; margin-bottom:5px; color:#334155;">
-                                <span id="bom3_q_progress_label"><i class="fa fa-spinner fa-spin"></i> Uploading...</span>
-                                <span id="bom3_q_progress_stats">0%</span>
-                            </div>
-                            <div class="progress" style="height:20px; margin-bottom:6px; border-radius:4px; background:#e2e8f0;">
-                                <div id="bom3_q_progress_bar" class="progress-bar progress-bar-primary progress-bar-striped active" role="progressbar"
-                                    aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"
-                                    style="width:0%; min-width:2.5em; line-height:20px; font-weight:700;">
-                                    0%
-                                </div>
-                            </div>
-                            <div id="bom3_q_upload_msg" style="font-size:12px;"></div>
-                            <div id="bom3_q_media_preview" style="margin-top:8px;"></div>
                         </div>
                     </div>
 
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
-                        <button type="submit" id="bom3_query_submit_btn" class="btn btn-success" disabled>Submit</button>
+                    <div class="modal-body" style="max-height:70vh; overflow-y:auto;">
+                        <input type="hidden" name="bom3_dispatch_id" id="bom3_query_dispatch_id">
+                        <input type="hidden" name="client_id" value="<?= (int)$client_id ?>">
+                        <input type="hidden" name="uploaded_file_name" id="bom3_query_uploaded_file" value="">
+                        <input type="hidden" name="queries_json" id="bom3_queries_json_input" value="">
+
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:9px 12px; margin-bottom:12px;">
+                            <div style="font-size:13px; color:#334155;">
+                                BOM 3 Dispatch File: <strong id="bom3_query_filename"></strong>
+                            </div>
+                            <button type="button" id="bom3_add_new_query_btn" class="btn btn-xs btn-primary" style="font-weight:600; padding:5px 10px;">
+                                <i class="fa fa-plus"></i> Add New Query
+                            </button>
+                        </div>
+
+                        <div id="bom3_saved_queries_wrap" style="margin-bottom:14px;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+                                <span style="font-size:12px; font-weight:700; color:#1e293b; text-transform:uppercase; letter-spacing:0.3px;">
+                                    <i class="fa fa-list-alt"></i> Saved Queries Ready to Submit (<span id="bom3_saved_queries_count">0</span>)
+                                </span>
+                                <span id="bom3_saved_queries_hint" style="font-size:11px; color:#64748b;">
+                                    Save each query below, then submit all together.
+                                </span>
+                            </div>
+                            <div id="bom3_saved_queries_empty" style="font-size:12px; color:#64748b; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:6px; padding:10px 12px; text-align:center;">
+                                No queries saved yet. Fill the query form below and click <strong>Save Query</strong>.
+                            </div>
+                            <div id="bom3_saved_queries_list" style="display:none;"></div>
+                        </div>
+
+                        <div id="bom3_submit_warning_bar" role="alert" style="display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:6px; padding:9px 12px; margin-bottom:12px; font-size:12px; font-weight:600;"></div>
+
+                        <div id="bom3_query_editor_card" style="background:#ffffff; border:1px solid #cbd5e1; border-radius:6px; padding:14px;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #e2e8f0; padding-bottom:8px; margin-bottom:12px;">
+                                <strong id="bom3_query_editor_heading" style="font-size:13px; color:#0f172a;">
+                                    <i class="fa fa-plus-circle text-danger"></i> New Query Entry
+                                </strong>
+                                <span id="bom3_query_editor_mode_badge" class="label label-info" style="display:none;">Editing Saved Entry</span>
+                            </div>
+
+                            <div id="bom3_query_form_alert" role="alert" style="display:none; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:5px; padding:8px 10px; margin-bottom:10px; font-size:12px;"></div>
+
+                            <div class="form-group">
+                                <label for="bom3_query_type">Query Type <span class="text-danger">*</span></label>
+                                <select name="query_type" id="bom3_query_type" class="form-control">
+                                    <option value="">-- Select Query Type --</option>
+                                    <option value="Size Issue — Cut list Error">1. Size Issue — Cut list Error</option>
+                                    <option value="Validation Error / Additional Requirement">2. Validation Error / Additional Requirement</option>
+                                    <option value="Material missing / damaged">3. Material missing / damaged</option>
+                                    <option value="Scratch Issue">4. Scratch Issue</option>
+                                </select>
+                            </div>
+
+                            <div id="bom3_q_opt1_fields" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
+                                <div class="form-group">
+                                    <label for="bom3_q_opt1_box_no">Box No <span class="text-danger">*</span></label>
+                                    <input type="text" name="box_no" id="bom3_q_opt1_box_no" class="form-control" placeholder="Enter Box No">
+                                </div>
+                                <div class="row">
+                                    <div class="col-sm-6">
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label for="bom3_q_opt1_received_size">Received Size <span class="text-danger">*</span></label>
+                                            <input type="text" name="received_size" id="bom3_q_opt1_received_size" class="form-control" placeholder="Enter Received Size">
+                                        </div>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <div class="form-group" style="margin-bottom:0;">
+                                            <label for="bom3_q_opt1_required_size">Required Size <span class="text-danger">*</span></label>
+                                            <input type="text" name="required_size" id="bom3_q_opt1_required_size" class="form-control" placeholder="Enter Required Size">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="bom3_q_opt2_fields" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
+                                <div class="form-group">
+                                    <label for="bom3_q_opt2_box_no_area">Box No or Area <span class="text-danger">*</span></label>
+                                    <input type="text" name="box_no_or_area" id="bom3_q_opt2_box_no_area" class="form-control" placeholder="Enter Box No or Area">
+                                </div>
+                                <div class="form-group">
+                                    <label for="bom3_q_opt2_reason">Reason of Requirement <span class="text-danger">*</span></label>
+                                    <input type="text" name="reason_of_requirement" id="bom3_q_opt2_reason" class="form-control" placeholder="Enter Reason of Requirement">
+                                </div>
+                                <div class="form-group" style="margin-bottom:0;">
+                                    <label for="bom3_q_opt2_required_size">Required Size <span class="text-danger">*</span></label>
+                                    <input type="text" name="required_size" id="bom3_q_opt2_required_size" class="form-control" placeholder="Enter Required Size">
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="bom3_query_remarks">Remark <span class="text-danger">*</span></label>
+                                <textarea name="remarks" id="bom3_query_remarks" class="form-control" rows="2" placeholder="Enter remarks..."></textarea>
+                            </div>
+
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label for="bom3_query_file_input">Upload File (Image / Video / PDF) <span class="text-danger">*</span></label>
+                                <input type="file" id="bom3_query_file_input" class="form-control" accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
+                                <small class="text-muted">Upload is mandatory for each query entry. Select an Image, Video (MP4, MOV, WEBM, AVI, MKV), or PDF — Save Query enables once upload completes.</small>
+                            </div>
+
+                            <div id="bom3_q_upload_progress_wrap" style="display:none; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px 12px; margin-bottom:10px;">
+                                <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:600; margin-bottom:5px; color:#334155;">
+                                    <span id="bom3_q_progress_label"><i class="fa fa-spinner fa-spin"></i> Uploading...</span>
+                                    <span id="bom3_q_progress_stats">0%</span>
+                                </div>
+                                <div class="progress" style="height:20px; margin-bottom:6px; border-radius:4px; background:#e2e8f0;">
+                                    <div id="bom3_q_progress_bar" class="progress-bar progress-bar-primary progress-bar-striped active" role="progressbar"
+                                        aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"
+                                        style="width:0%; min-width:2.5em; line-height:20px; font-weight:700;">
+                                        0%
+                                    </div>
+                                </div>
+                                <div id="bom3_q_upload_msg" style="font-size:12px;"></div>
+                                <div id="bom3_q_media_preview" style="margin-top:8px;"></div>
+                            </div>
+
+                            <div style="display:flex; align-items:center; justify-content:flex-end; gap:8px; padding-top:8px; border-top:1px solid #f1f5f9;">
+                                <button type="button" id="bom3_cancel_entry_btn" class="btn btn-default btn-sm">
+                                    Discard Draft
+                                </button>
+                                <button type="button" id="bom3_save_query_item_btn" class="btn btn-primary btn-sm" disabled style="font-weight:600;">
+                                    <i class="fa fa-save"></i> Save Query
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                        <span style="font-size:12px; color:#64748b;">
+                            You can add multiple queries (even same Query Type) before submitting.
+                        </span>
+                        <div>
+                            <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                            <button type="submit" id="bom3_query_submit_btn" class="btn btn-success" disabled style="font-weight:600;">
+                                <i class="fa fa-check-circle"></i> Submit All Queries (0)
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -2244,27 +2318,133 @@ if ($can_bom3_query_add) { ?>
             $('#bom3PreviewContent').empty();
         });
 
-        // BOM 3 Raise Item Query Modal & Upload
+        // BOM 3 Raise Item Query Modal (Batch multi-query + Unsaved Close Guard)
         var bom3QueryUploadXhr = null;
         var bom3QueryIsUploading = false;
+        var bom3SavedQueries = [];
+        var bom3EditingQueryIndex = -1;
+        var bom3QueryEditorOpen = true;
+        var bom3CurrentUploadMeta = null;
+        var bom3ForceCloseQueryModal = false;
+        var bom3SubmittingBatch = false;
 
-        function updateBom3QuerySubmitState() {
-            var qType = $.trim($('#bom3_query_type').val() || '');
-            var uploadedFile = $.trim($('#bom3_query_uploaded_file').val() || '');
-            var canSubmit = (!bom3QueryIsUploading && qType !== '' && uploadedFile !== '');
-            $('#bom3_query_submit_btn').prop('disabled', !canSubmit);
+        function escBom3Html(str) {
+            return $('<div>').text(str == null ? '' : String(str)).html();
         }
 
-        function resetBom3QueryModal() {
+        function hasBom3UnsavedDraft() {
+            if (!bom3QueryEditorOpen) {
+                return false;
+            }
+            return Boolean(
+                bom3QueryIsUploading ||
+                $.trim($('#bom3_query_type').val() || '') !== '' ||
+                $.trim($('#bom3_q_opt1_box_no').val() || '') !== '' ||
+                $.trim($('#bom3_q_opt1_received_size').val() || '') !== '' ||
+                $.trim($('#bom3_q_opt1_required_size').val() || '') !== '' ||
+                $.trim($('#bom3_q_opt2_box_no_area').val() || '') !== '' ||
+                $.trim($('#bom3_q_opt2_reason').val() || '') !== '' ||
+                $.trim($('#bom3_q_opt2_required_size').val() || '') !== '' ||
+                $.trim($('#bom3_query_remarks').val() || '') !== '' ||
+                $.trim($('#bom3_query_uploaded_file').val() || '') !== ''
+            );
+        }
+
+        function updateBom3QueryUiState() {
+            var qType = $.trim($('#bom3_query_type').val() || '');
+            var uploadedFile = $.trim($('#bom3_query_uploaded_file').val() || '');
+            var canSaveEntry = (!bom3QueryIsUploading && qType !== '' && uploadedFile !== '');
+            $('#bom3_save_query_item_btn').prop('disabled', !canSaveEntry);
+
+            var totalSaved = bom3SavedQueries.length;
+            $('#bom3_saved_queries_count').text(totalSaved);
+            $('#bom3_query_submit_btn')
+                .prop('disabled', bom3SubmittingBatch || totalSaved === 0 || bom3QueryIsUploading)
+                .html('<i class="fa fa-check-circle"></i> ' + (bom3SubmittingBatch ? 'Submitting...' : ('Submit All Queries (' + totalSaved + ')')));
+        }
+
+        function renderBom3SavedQueriesList() {
+            var $list = $('#bom3_saved_queries_list');
+            var $empty = $('#bom3_saved_queries_empty');
+            $list.empty();
+
+            if (!bom3SavedQueries.length) {
+                $list.hide();
+                $empty.show();
+                updateBom3QueryUiState();
+                return;
+            }
+
+            $empty.hide();
+            $list.show();
+
+            $.each(bom3SavedQueries, function(idx, item) {
+                var detailsHtml = '';
+                if (item.query_type === 'Size Issue — Cut list Error') {
+                    detailsHtml = '<span class="label label-warning" style="margin-right:4px;">Box: ' + escBom3Html(item.box_no) + '</span>' +
+                                  '<span class="label label-default" style="margin-right:4px;">Rec: ' + escBom3Html(item.received_size) + '</span>' +
+                                  '<span class="label label-info">Req: ' + escBom3Html(item.required_size) + '</span>';
+                } else if (item.query_type === 'Validation Error / Additional Requirement') {
+                    detailsHtml = '<span class="label label-warning" style="margin-right:4px;">Box/Area: ' + escBom3Html(item.box_no_or_area) + '</span>' +
+                                  '<span class="label label-default" style="margin-right:4px;">Reason: ' + escBom3Html(item.reason_of_requirement) + '</span>' +
+                                  '<span class="label label-info">Req: ' + escBom3Html(item.required_size) + '</span>';
+                }
+
+                var fileTag = '<span style="font-size:11px; color:#0f766e;"><i class="fa fa-paperclip"></i> ' + escBom3Html(item.orig_name || item.uploaded_file_name) + '</span>';
+                if (item.file_url) {
+                    fileTag = '<a href="' + escBom3Html(item.file_url) + '" target="_blank" style="font-size:11px; font-weight:600;"><i class="fa fa-paperclip"></i> ' + escBom3Html(item.orig_name || item.uploaded_file_name) + '</a>';
+                }
+
+                var isEditingThis = (bom3EditingQueryIndex === idx);
+                var $card = $('<div>').css({
+                    background: isEditingThis ? '#eff6ff' : '#ffffff',
+                    border: '1px solid ' + (isEditingThis ? '#3b82f6' : '#e2e8f0'),
+                    borderRadius: '6px',
+                    padding: '9px 11px',
+                    marginBottom: '8px',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: '10px'
+                });
+
+                var $left = $('<div style="flex:1; min-width:0;">');
+                $left.append('<div style="font-weight:700; font-size:12px; color:#0f172a; margin-bottom:3px;">#' + (idx + 1) + ' — ' + escBom3Html(item.query_type) + '</div>');
+                if (detailsHtml) {
+                    $left.append('<div style="margin-bottom:4px;">' + detailsHtml + '</div>');
+                }
+                $left.append('<div style="font-size:12px; color:#475569; margin-bottom:3px; word-break:break-word;"><strong>Remark:</strong> ' + escBom3Html(item.remarks) + '</div>');
+                $left.append('<div>' + fileTag + '</div>');
+
+                var $actions = $('<div style="display:flex; gap:5px; flex-shrink:0;">');
+                $actions.append(
+                    $('<button type="button" class="btn btn-xs btn-default btn-bom3-edit-saved-query" title="Edit query"><i class="fa fa-pencil"></i> Edit</button>').data('idx', idx)
+                );
+                $actions.append(
+                    $('<button type="button" class="btn btn-xs btn-danger btn-bom3-remove-saved-query" title="Remove query"><i class="fa fa-trash"></i></button>').data('idx', idx)
+                );
+
+                $card.append($left, $actions);
+                $list.append($card);
+            });
+
+            updateBom3QueryUiState();
+        }
+
+        function resetBom3QueryEditor() {
             if (bom3QueryUploadXhr && bom3QueryUploadXhr.readyState !== 4) {
                 bom3QueryUploadXhr.abort();
             }
             bom3QueryUploadXhr = null;
             bom3QueryIsUploading = false;
+            bom3CurrentUploadMeta = null;
+            bom3EditingQueryIndex = -1;
+            $('#bom3_query_form_alert').hide().empty();
+            $('#bom3_submit_warning_bar').hide().empty();
             $('#bom3_query_type').val('');
             $('#bom3_q_opt1_fields, #bom3_q_opt2_fields').hide();
             $('#bom3_q_opt1_box_no, #bom3_q_opt1_received_size, #bom3_q_opt1_required_size, #bom3_q_opt2_box_no_area, #bom3_q_opt2_reason, #bom3_q_opt2_required_size')
-                .val('').prop('required', false).prop('disabled', true);
+                .val('').prop('disabled', true);
             $('#bom3_query_remarks').val('');
             $('#bom3_query_file_input').val('');
             $('#bom3_query_uploaded_file').val('');
@@ -2277,7 +2457,31 @@ if ($can_bom3_query_add) { ?>
             $('#bom3_q_progress_stats').text('0%');
             $('#bom3_q_upload_msg').empty();
             $('#bom3_q_media_preview').empty();
-            updateBom3QuerySubmitState();
+            $('#bom3_query_editor_heading').html('<i class="fa fa-plus-circle text-danger"></i> Query Entry #' + (bom3SavedQueries.length + 1));
+            $('#bom3_query_editor_mode_badge').hide();
+            $('#bom3_save_query_item_btn').html('<i class="fa fa-save"></i> Save Query');
+            updateBom3QueryUiState();
+        }
+
+        function setBom3QueryEditorVisible(visible) {
+            bom3QueryEditorOpen = Boolean(visible);
+            if (visible) {
+                $('#bom3_query_editor_card').stop(true, true).show();
+            } else {
+                $('#bom3_query_editor_card').stop(true, true).hide();
+            }
+            updateBom3QueryUiState();
+        }
+
+        function resetBom3QueryModal() {
+            bom3SavedQueries = [];
+            bom3SubmittingBatch = false;
+            bom3ForceCloseQueryModal = false;
+            $('#bom3_close_confirm_bar').hide();
+            $('#bom3_queries_json_input').val('');
+            resetBom3QueryEditor();
+            renderBom3SavedQueriesList();
+            setBom3QueryEditorVisible(true);
         }
 
         $(document).on('click', '.btn-bom3-add-query', function() {
@@ -2287,22 +2491,45 @@ if ($can_bom3_query_add) { ?>
             $('#bom3QueryModal').modal('show');
         });
 
+        $('#bom3_add_new_query_btn').on('click', function() {
+            $('#bom3_close_confirm_bar').hide();
+            $('#bom3_submit_warning_bar').hide().empty();
+            if (bom3QueryEditorOpen && hasBom3UnsavedDraft()) {
+                $('#bom3_query_form_alert').text('Please click "Save Query" or "Discard Draft" on the current query entry before adding another query.').show();
+                return;
+            }
+            resetBom3QueryEditor();
+            setBom3QueryEditorVisible(true);
+            $('#bom3_query_type').trigger('focus');
+        });
+
+        $('#bom3_cancel_entry_btn').on('click', function() {
+            resetBom3QueryEditor();
+            if (bom3SavedQueries.length > 0) {
+                setBom3QueryEditorVisible(false);
+            } else {
+                setBom3QueryEditorVisible(true);
+            }
+            renderBom3SavedQueriesList();
+        });
+
         $('#bom3_query_type').on('change', function() {
             var val = $(this).val();
+            $('#bom3_query_form_alert').hide().empty();
             $('#bom3_q_opt1_fields, #bom3_q_opt2_fields').hide();
             $('#bom3_q_opt1_box_no, #bom3_q_opt1_received_size, #bom3_q_opt1_required_size, #bom3_q_opt2_box_no_area, #bom3_q_opt2_reason, #bom3_q_opt2_required_size')
-                .prop('required', false).prop('disabled', true);
+                .prop('disabled', true);
 
             if (val === 'Size Issue — Cut list Error') {
                 $('#bom3_q_opt1_fields').show();
                 $('#bom3_q_opt1_box_no, #bom3_q_opt1_received_size, #bom3_q_opt1_required_size')
-                    .prop('disabled', false).prop('required', true);
+                    .prop('disabled', false);
             } else if (val === 'Validation Error / Additional Requirement') {
                 $('#bom3_q_opt2_fields').show();
                 $('#bom3_q_opt2_box_no_area, #bom3_q_opt2_reason, #bom3_q_opt2_required_size')
-                    .prop('disabled', false).prop('required', true);
+                    .prop('disabled', false);
             }
-            updateBom3QuerySubmitState();
+            updateBom3QueryUiState();
         });
 
         $('#bom3_query_file_input').on('change', function() {
@@ -2311,13 +2538,15 @@ if ($can_bom3_query_add) { ?>
                 bom3QueryUploadXhr.abort();
             }
             $('#bom3_query_uploaded_file').val('');
+            bom3CurrentUploadMeta = null;
+            $('#bom3_query_form_alert').hide().empty();
             $('#bom3_q_media_preview').empty();
             $('#bom3_q_upload_msg').empty();
 
             if (!file) {
                 bom3QueryIsUploading = false;
                 $('#bom3_q_upload_progress_wrap').hide();
-                updateBom3QuerySubmitState();
+                updateBom3QueryUiState();
                 return;
             }
 
@@ -2327,7 +2556,7 @@ if ($can_bom3_query_add) { ?>
                 $(this).val('');
                 bom3QueryIsUploading = false;
                 $('#bom3_q_upload_progress_wrap').hide();
-                updateBom3QuerySubmitState();
+                updateBom3QueryUiState();
                 return;
             }
 
@@ -2337,14 +2566,14 @@ if ($can_bom3_query_add) { ?>
             formData.append('bom3_dispatch_id', $('#bom3_query_dispatch_id').val());
 
             bom3QueryIsUploading = true;
-            updateBom3QuerySubmitState();
+            updateBom3QueryUiState();
 
             $('#bom3_q_upload_progress_wrap').show();
             $('#bom3_q_progress_bar')
                 .removeClass('progress-bar-success progress-bar-danger')
                 .addClass('progress-bar-primary progress-bar-striped active')
                 .css('width', '0%').attr('aria-valuenow', 0).text('0%');
-            $('#bom3_q_progress_label').html('<i class="fa fa-spinner fa-spin"></i> Uploading ' + $('<div>').text(file.name).html() + '...');
+            $('#bom3_q_progress_label').html('<i class="fa fa-spinner fa-spin"></i> Uploading ' + escBom3Html(file.name) + '...');
             $('#bom3_q_progress_stats').text('0%');
 
             bom3QueryUploadXhr = $.ajax({
@@ -2374,13 +2603,20 @@ if ($can_bom3_query_add) { ?>
                     bom3QueryIsUploading = false;
                     if (resp && resp.status === 'success' && resp.file_name) {
                         $('#bom3_query_uploaded_file').val(resp.file_name);
+                        bom3CurrentUploadMeta = {
+                            file_name: resp.file_name,
+                            orig_name: resp.orig_name || resp.file_name,
+                            file_url: resp.file_url || '',
+                            is_image: Boolean(resp.is_image),
+                            is_video: Boolean(resp.is_video)
+                        };
                         $('#bom3_q_progress_bar')
                             .removeClass('progress-bar-primary progress-bar-danger active')
                             .addClass('progress-bar-success')
                             .css('width', '100%').attr('aria-valuenow', 100).text('100%');
                         $('#bom3_q_progress_label').html('<i class="fa fa-check-circle text-success"></i> Upload Complete');
                         $('#bom3_q_progress_stats').text('100% Confirmed');
-                        $('#bom3_q_upload_msg').html('<span class="text-success" style="font-weight:600;"><i class="fa fa-check-circle"></i> ' + $('<div>').text(resp.orig_name || resp.file_name).html() + ' uploaded successfully! Now click Submit.</span>');
+                        $('#bom3_q_upload_msg').html('<span class="text-success" style="font-weight:600;"><i class="fa fa-check-circle"></i> ' + escBom3Html(resp.orig_name || resp.file_name) + ' uploaded successfully! Click Save Query to add it to your batch.</span>');
 
                         var $prev = $('#bom3_q_media_preview').empty();
                         if (resp.is_video) {
@@ -2393,9 +2629,9 @@ if ($can_bom3_query_add) { ?>
                     } else {
                         $('#bom3_q_progress_bar').removeClass('progress-bar-primary progress-bar-success active').addClass('progress-bar-danger');
                         $('#bom3_q_progress_label').html('<i class="fa fa-times-circle text-danger"></i> Upload Failed');
-                        $('#bom3_q_upload_msg').html('<span class="text-danger">' + $('<div>').text(resp && resp.message ? resp.message : 'Upload failed.').html() + '</span>');
+                        $('#bom3_q_upload_msg').html('<span class="text-danger">' + escBom3Html(resp && resp.message ? resp.message : 'Upload failed.') + '</span>');
                     }
-                    updateBom3QuerySubmitState();
+                    updateBom3QueryUiState();
                 },
                 error: function(jqXHR, textStatus) {
                     bom3QueryIsUploading = false;
@@ -2406,16 +2642,216 @@ if ($can_bom3_query_add) { ?>
                     }
                     $('#bom3_q_progress_bar').removeClass('progress-bar-primary progress-bar-success active').addClass('progress-bar-danger');
                     $('#bom3_q_progress_label').html('<i class="fa fa-times-circle text-danger"></i> Upload Error');
-                    $('#bom3_q_upload_msg').html('<span class="text-danger">' + $('<div>').text(msg).html() + '</span>');
-                    updateBom3QuerySubmitState();
+                    $('#bom3_q_upload_msg').html('<span class="text-danger">' + escBom3Html(msg) + '</span>');
+                    updateBom3QueryUiState();
                 }
             });
         });
 
+        $('#bom3_save_query_item_btn').on('click', function() {
+            $('#bom3_query_form_alert').hide().empty();
+            $('#bom3_submit_warning_bar').hide().empty();
+
+            var qType = $.trim($('#bom3_query_type').val() || '');
+            var boxNo = $.trim($('#bom3_q_opt1_box_no').val() || '');
+            var recSize = $.trim($('#bom3_q_opt1_received_size').val() || '');
+            var reqSize1 = $.trim($('#bom3_q_opt1_required_size').val() || '');
+            var boxArea = $.trim($('#bom3_q_opt2_box_no_area').val() || '');
+            var reasonReq = $.trim($('#bom3_q_opt2_reason').val() || '');
+            var reqSize2 = $.trim($('#bom3_q_opt2_required_size').val() || '');
+            var remarks = $.trim($('#bom3_query_remarks').val() || '');
+            var uploadedFile = $.trim($('#bom3_query_uploaded_file').val() || '');
+
+            if (!qType) {
+                $('#bom3_query_form_alert').text('Please select a Query Type.').show();
+                $('#bom3_query_type').trigger('focus');
+                return;
+            }
+            if (qType === 'Size Issue — Cut list Error' && (!boxNo || !recSize || !reqSize1)) {
+                $('#bom3_query_form_alert').text('Please enter Box No, Received Size, and Required Size.').show();
+                (!boxNo ? $('#bom3_q_opt1_box_no') : (!recSize ? $('#bom3_q_opt1_received_size') : $('#bom3_q_opt1_required_size'))).trigger('focus');
+                return;
+            }
+            if (qType === 'Validation Error / Additional Requirement' && (!boxArea || !reasonReq || !reqSize2)) {
+                $('#bom3_query_form_alert').text('Please enter Box No or Area, Reason of Requirement, and Required Size.').show();
+                (!boxArea ? $('#bom3_q_opt2_box_no_area') : (!reasonReq ? $('#bom3_q_opt2_reason') : $('#bom3_q_opt2_required_size'))).trigger('focus');
+                return;
+            }
+            if (!remarks) {
+                $('#bom3_query_form_alert').text('Please enter Remarks for this query.').show();
+                $('#bom3_query_remarks').trigger('focus');
+                return;
+            }
+            if (bom3QueryIsUploading || !uploadedFile) {
+                $('#bom3_query_form_alert').text('Please upload a file and wait for upload confirmation before saving this query.').show();
+                return;
+            }
+
+            var entryObj = {
+                query_type: qType,
+                box_no: qType === 'Size Issue — Cut list Error' ? boxNo : '',
+                received_size: qType === 'Size Issue — Cut list Error' ? recSize : '',
+                required_size: qType === 'Size Issue — Cut list Error' ? reqSize1 : (qType === 'Validation Error / Additional Requirement' ? reqSize2 : ''),
+                box_no_or_area: qType === 'Validation Error / Additional Requirement' ? boxArea : '',
+                reason_of_requirement: qType === 'Validation Error / Additional Requirement' ? reasonReq : '',
+                remarks: remarks,
+                uploaded_file_name: uploadedFile,
+                orig_name: (bom3CurrentUploadMeta && bom3CurrentUploadMeta.orig_name) ? bom3CurrentUploadMeta.orig_name : uploadedFile,
+                file_url: (bom3CurrentUploadMeta && bom3CurrentUploadMeta.file_url) ? bom3CurrentUploadMeta.file_url : '',
+                is_image: Boolean(bom3CurrentUploadMeta && bom3CurrentUploadMeta.is_image),
+                is_video: Boolean(bom3CurrentUploadMeta && bom3CurrentUploadMeta.is_video)
+            };
+
+            if (bom3EditingQueryIndex >= 0 && bom3EditingQueryIndex < bom3SavedQueries.length) {
+                bom3SavedQueries[bom3EditingQueryIndex] = entryObj;
+            } else {
+                bom3SavedQueries.push(entryObj);
+            }
+
+            resetBom3QueryEditor();
+            setBom3QueryEditorVisible(false);
+            renderBom3SavedQueriesList();
+        });
+
+        $(document).on('click', '.btn-bom3-edit-saved-query', function() {
+            var idx = parseInt($(this).data('idx'), 10);
+            if (isNaN(idx) || idx < 0 || idx >= bom3SavedQueries.length) return;
+            var item = bom3SavedQueries[idx];
+            resetBom3QueryEditor();
+            bom3EditingQueryIndex = idx;
+            setBom3QueryEditorVisible(true);
+
+            $('#bom3_query_editor_heading').html('<i class="fa fa-pencil text-primary"></i> Edit Saved Query #' + (idx + 1));
+            $('#bom3_query_editor_mode_badge').show();
+            $('#bom3_save_query_item_btn').html('<i class="fa fa-save"></i> Update Saved Query');
+
+            $('#bom3_query_type').val(item.query_type).trigger('change');
+            if (item.query_type === 'Size Issue — Cut list Error') {
+                $('#bom3_q_opt1_box_no').val(item.box_no || '');
+                $('#bom3_q_opt1_received_size').val(item.received_size || '');
+                $('#bom3_q_opt1_required_size').val(item.required_size || '');
+            } else if (item.query_type === 'Validation Error / Additional Requirement') {
+                $('#bom3_q_opt2_box_no_area').val(item.box_no_or_area || '');
+                $('#bom3_q_opt2_reason').val(item.reason_of_requirement || '');
+                $('#bom3_q_opt2_required_size').val(item.required_size || '');
+            }
+            $('#bom3_query_remarks').val(item.remarks || '');
+            $('#bom3_query_uploaded_file').val(item.uploaded_file_name || '');
+            bom3CurrentUploadMeta = {
+                file_name: item.uploaded_file_name,
+                orig_name: item.orig_name || item.uploaded_file_name,
+                file_url: item.file_url || '',
+                is_image: Boolean(item.is_image),
+                is_video: Boolean(item.is_video)
+            };
+
+            if (item.uploaded_file_name) {
+                $('#bom3_q_upload_progress_wrap').show();
+                $('#bom3_q_progress_bar')
+                    .removeClass('progress-bar-primary progress-bar-danger active')
+                    .addClass('progress-bar-success')
+                    .css('width', '100%').attr('aria-valuenow', 100).text('100%');
+                $('#bom3_q_progress_label').html('<i class="fa fa-check-circle text-success"></i> Existing File Attached');
+                $('#bom3_q_progress_stats').text('100% Confirmed');
+                $('#bom3_q_upload_msg').html('<span class="text-success" style="font-weight:600;"><i class="fa fa-check-circle"></i> ' + escBom3Html(item.orig_name || item.uploaded_file_name) + ' attached (select a new file above to replace).</span>');
+                var $prev = $('#bom3_q_media_preview').empty();
+                if (item.file_url) {
+                    if (item.is_video) {
+                        $prev.append($('<video controls muted>').attr('src', item.file_url).css({width:'100%', maxHeight:'180px', borderRadius:'4px', background:'#000', border:'1px solid #cbd5e1'}));
+                    } else if (item.is_image) {
+                        $prev.append($('<img>').attr('src', item.file_url).css({maxHeight:'110px', borderRadius:'4px', border:'1px solid #cbd5e1'}));
+                    } else {
+                        $prev.append($('<a target="_blank" class="btn btn-xs btn-danger">').attr('href', item.file_url).html('<i class="fa fa-file-pdf-o"></i> View Uploaded PDF'));
+                    }
+                }
+            }
+            renderBom3SavedQueriesList();
+            $('#bom3_query_type').trigger('focus');
+        });
+
+        $(document).on('click', '.btn-bom3-remove-saved-query', function() {
+            var idx = parseInt($(this).data('idx'), 10);
+            if (isNaN(idx) || idx < 0 || idx >= bom3SavedQueries.length) return;
+            bom3SavedQueries.splice(idx, 1);
+            if (bom3EditingQueryIndex === idx) {
+                resetBom3QueryEditor();
+                if (bom3SavedQueries.length > 0) {
+                    setBom3QueryEditorVisible(false);
+                }
+            } else if (bom3EditingQueryIndex > idx) {
+                bom3EditingQueryIndex -= 1;
+            }
+            if (bom3SavedQueries.length === 0 && !bom3QueryEditorOpen) {
+                resetBom3QueryEditor();
+                setBom3QueryEditorVisible(true);
+            }
+            renderBom3SavedQueriesList();
+        });
+
+        $('#bom3_confirm_keep_btn').on('click', function() {
+            bom3ForceCloseQueryModal = false;
+            $('#bom3_close_confirm_bar').hide();
+        });
+
+        $('#bom3_confirm_discard_btn').on('click', function() {
+            bom3ForceCloseQueryModal = true;
+            $('#bom3_close_confirm_bar').hide();
+            $('#bom3QueryModal').modal('hide');
+        });
+
         $('#bom3QueryForm').on('submit', function(e) {
-            if (bom3QueryIsUploading || !$('#bom3_query_uploaded_file').val()) {
+            $('#bom3_submit_warning_bar').hide().empty();
+            if (bom3QueryIsUploading) {
                 e.preventDefault();
-                alert('Please upload a file and wait for upload confirmation before submitting.');
+                $('#bom3_submit_warning_bar').text('A file upload is still in progress. Please wait for it to finish.').show();
+                return false;
+            }
+            if (bom3QueryEditorOpen && hasBom3UnsavedDraft()) {
+                e.preventDefault();
+                $('#bom3_submit_warning_bar').text('You have an unsaved query draft open below. Please click "Save Query" to include it, or "Discard Draft" before submitting.').show();
+                return false;
+            }
+            if (!bom3SavedQueries.length) {
+                e.preventDefault();
+                $('#bom3_submit_warning_bar').text('Please save at least one query using the "Save Query" button before submitting.').show();
+                return false;
+            }
+
+            var payload = $.map(bom3SavedQueries, function(q) {
+                return {
+                    query_type: q.query_type,
+                    box_no: q.box_no || '',
+                    box_no_or_area: q.box_no_or_area || '',
+                    received_size: q.received_size || '',
+                    required_size: q.required_size || '',
+                    reason_of_requirement: q.reason_of_requirement || '',
+                    remarks: q.remarks,
+                    uploaded_file_name: q.uploaded_file_name
+                };
+            });
+            $('#bom3_queries_json_input').val(JSON.stringify(payload));
+            bom3ForceCloseQueryModal = true;
+            bom3SubmittingBatch = true;
+            updateBom3QueryUiState();
+            return true;
+        });
+
+        $('#bom3QueryModal').on('hide.bs.modal', function(e) {
+            if (bom3ForceCloseQueryModal || bom3SubmittingBatch) {
+                return true;
+            }
+            if (bom3SavedQueries.length > 0 || hasBom3UnsavedDraft()) {
+                e.preventDefault();
+                var parts = [];
+                if (bom3SavedQueries.length > 0) {
+                    parts.push(bom3SavedQueries.length + ' saved quer' + (bom3SavedQueries.length === 1 ? 'y' : 'ies') + ' not submitted yet');
+                }
+                if (hasBom3UnsavedDraft()) {
+                    parts.push('an unsaved query draft in the editor');
+                }
+                $('#bom3_close_confirm_desc').text('You currently have ' + parts.join(' and ') + '. Closing this popup will discard all unsaved and unsubmitted data.');
+                $('#bom3_close_confirm_bar').show();
+                $('#bom3_confirm_keep_btn').trigger('focus');
                 return false;
             }
             return true;

@@ -882,5 +882,84 @@ export interface BOM3DispatchDataResponse {
   summary?: BOM3DispatchSummary;
 }
 
+export interface MobileDashboardRecentOnSitePurchase {
+  id: number;
+  purchase_no: string;
+  client_id: number;
+  client_sr_id: string;
+  client_name: string;
+  request_status: string;
+  status: string;
+  items_count: number;
+  created_date: string;
+}
+
+export interface MobileDashboardRecentBom3 {
+  id: number;
+  client_id: number;
+  client_sr_id: string;
+  client_name: string;
+  file_name: string;
+  no_of_box: string;
+  status: string;
+  created_at: string;
+}
+
+export interface MobileDashboardSummaryData {
+  status: boolean;
+  message?: string;
+  user_id?: number;
+  scope_label?: string;
+  permissions: {
+    can_view_clients: boolean;
+    can_view_queries: boolean;
+    can_view_onsite_purchase: boolean;
+    can_view_modular_dispatch: boolean;
+    can_view_bom3_dispatch: boolean;
+  };
+  total_clients: number;
+  queries: {
+    total: number;
+    pending: number;
+    resolved: number;
+    modular_total: number;
+    modular_pending: number;
+    modular_resolved: number;
+    bom3_total: number;
+    bom3_pending: number;
+    bom3_resolved: number;
+  };
+  on_site_purchase: {
+    total: number;
+    accepted: number;
+    pending: number;
+    rejected: number;
+    items_total: number;
+    items_pending: number;
+    items_ordered: number;
+    items_received: number;
+    items_rejected: number;
+    recent: MobileDashboardRecentOnSitePurchase[];
+  };
+  modular_dispatch: {
+    total: number;
+    pending: number;
+    accepted: number;
+    field_dispatched: number;
+    received: number;
+    rejected: number;
+  };
+  bom3_dispatch: {
+    total: number;
+    pending: number;
+    factory_dispatched: number;
+    field_dispatched: number;
+    received: number;
+    short_material: number;
+    rejected: number;
+    recent: MobileDashboardRecentBom3[];
+  };
+}
+
 
 

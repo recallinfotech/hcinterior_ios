@@ -1,5 +1,6 @@
 import { ensureFcmFormatToken } from './fcmService';
 import type { BOM3Permissions, DispatchItemPermissions, MobileTabPermissions } from '../types';
+import { getStoredAuthToken } from '../utils/sessionPersistence';
 
 export interface UserData {
   user_id: string;
@@ -104,9 +105,9 @@ export async function loginUser(
 
   const isApk = isMobileApkEnvironment();
 
-  // Try Cloud Proxy first (bypasses CORS in APKs), then Direct URL, then local proxy
+  // Connect directly to CRM domain on native mobile apps; use proxy chain on web dev preview
   const bases = isApk 
-    ? [DIRECT_URL, CLOUD_PROXY_URL] 
+    ? [DIRECT_URL] 
     : [PROXY_URL, DIRECT_URL, CLOUD_PROXY_URL];
 
   for (const base of bases) {
@@ -178,8 +179,8 @@ export async function logoutUser(
   let token = providedToken || '';
 
   // If providedToken looks like a numeric user_id, fallback to looking up stored auth_token
-  if ((!token || /^\d+$/.test(token)) && typeof localStorage !== 'undefined') {
-    const storedToken = localStorage.getItem('auth_token');
+  if (!token || /^\d+$/.test(token)) {
+    const storedToken = getStoredAuthToken();
     if (storedToken) {
       token = storedToken;
     }
@@ -238,7 +239,7 @@ export async function logoutUser(
 
   const isApk = isMobileApkEnvironment();
   const bases = isApk 
-    ? [DIRECT_URL, CLOUD_PROXY_URL] 
+    ? [DIRECT_URL] 
     : [PROXY_URL, DIRECT_URL, CLOUD_PROXY_URL];
 
   for (const base of bases) {

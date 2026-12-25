@@ -3,28 +3,6 @@
 
 <?php
 $user_type = (int)$this->session->userdata('user_type');
-$all_tabs_config = get_client_list_tabs_config();
-$allowed_tabs = array_values(array_filter($all_tabs_config, function ($t) {
-    return !empty($t['permission']);
-}));
-
-$total_tabs   = count($allowed_tabs);
-$limit        = 8;
-$visible_tabs = ($total_tabs > $limit) ? array_slice($allowed_tabs, 0, $limit) : $allowed_tabs;
-$more_tabs    = ($total_tabs > $limit) ? array_slice($allowed_tabs, $limit) : [];
-
-$active = 21;
-$is_more_active = false;
-$active_more_label = '';
-if (!empty($more_tabs)) {
-    foreach ($more_tabs as $mtab) {
-        if ($active == $mtab['active_id']) {
-            $is_more_active = true;
-            $active_more_label = $mtab['label'];
-            break;
-        }
-    }
-}
 
 $filters = $filters ?? [];
 $kpi = $kpi ?? [
@@ -98,7 +76,7 @@ $build_boq_url = function (array $overrides = []) use ($filters, $pagination) {
     $params = array_filter($params, function ($v) {
         return $v !== '' && $v !== null;
     });
-    return base_url('admin/client/boq_comparison') . (!empty($params) ? '?' . http_build_query($params) : '');
+    return base_url('admin/report/boq_comparison') . (!empty($params) ? '?' . http_build_query($params) : '');
 };
 ?>
 
@@ -229,26 +207,16 @@ $build_boq_url = function (array $overrides = []) use ($filters, $pagination) {
     <div class="col-sm-12">
         <div class="nav-tabs-custom">
             <ul class="nav nav-tabs">
-                <?php foreach ($visible_tabs as $tab): ?>
-                    <li class="<?= ($active == $tab['active_id']) ? 'active' : '' ?>">
-                        <a href="<?= $tab['url'] ?>"><?= $tab['label'] ?></a>
-                    </li>
-                <?php endforeach; ?>
-
-                <?php if (!empty($more_tabs)): ?>
-                    <li class="dropdown <?= $is_more_active ? 'active' : '' ?>">
-                        <a class="dropdown-toggle" data-toggle="dropdown" href="#" aria-expanded="false" style="font-weight: 600;">
-                            More <?= $is_more_active ? '(' . html_escape($active_more_label) . ')' : '' ?> <span class="caret"></span>
-                        </a>
-                        <ul class="dropdown-menu dropdown-menu-right" role="menu">
-                            <?php foreach ($more_tabs as $tab): ?>
-                                <li class="<?= ($active == $tab['active_id']) ? 'active' : '' ?>">
-                                    <a href="<?= $tab['url'] ?>"><?= $tab['label'] ?></a>
-                                </li>
-                            <?php endforeach; ?>
-                        </ul>
-                    </li>
-                <?php endif; ?>
+                <li>
+                    <a href="<?= base_url('admin/report/client_conversion') ?>">
+                        <i class="fa fa-exchange"></i> Client Conversion Report
+                    </a>
+                </li>
+                <li class="active">
+                    <a href="<?= base_url('admin/report/boq_comparison') ?>">
+                        <i class="fa fa-line-chart"></i> BOQ Comparison
+                    </a>
+                </li>
             </ul>
 
             <div class="tab-content bg-white" style="padding: 18px 20px;">
@@ -263,10 +231,10 @@ $build_boq_url = function (array $overrides = []) use ($filters, $pagination) {
                         </div>
                     </div>
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                        <a href="<?= base_url('admin/client/export_boq_comparison_excel' . $export_qs) ?>" class="btn btn-sm btn-success" style="font-weight:600;">
+                        <a href="<?= base_url('admin/report/export_boq_comparison_excel' . $export_qs) ?>" class="btn btn-sm btn-success" style="font-weight:600;">
                             <i class="fa fa-file-excel-o"></i> Excel Export
                         </a>
-                        <a href="<?= base_url('admin/client/export_boq_comparison_pdf' . $export_qs) ?>" target="_blank" class="btn btn-sm btn-danger" style="font-weight:600; background-color:#dc2626; border-color:#b91c1c;">
+                        <a href="<?= base_url('admin/report/export_boq_comparison_pdf' . $export_qs) ?>" target="_blank" class="btn btn-sm btn-danger" style="font-weight:600; background-color:#dc2626; border-color:#b91c1c;">
                             <i class="fa fa-file-pdf-o"></i> PDF Export
                         </a>
                     </div>
@@ -328,7 +296,7 @@ $build_boq_url = function (array $overrides = []) use ($filters, $pagination) {
 
                 <!-- FILTER BAR -->
                 <div class="boq-cmp-filter-box">
-                    <form method="get" action="<?= base_url('admin/client/boq_comparison') ?>">
+                    <form method="get" action="<?= base_url('admin/report/boq_comparison') ?>">
                         <div class="row">
                             <div class="col-md-3 col-sm-6 mb-sm">
                                 <label>Search Client</label>
@@ -385,7 +353,7 @@ $build_boq_url = function (array $overrides = []) use ($filters, $pagination) {
                                     <?php endforeach; ?>
                                 </select>
                                 <button type="submit" class="btn btn-sm btn-primary"><i class="fa fa-filter"></i> Apply</button>
-                                <a href="<?= base_url('admin/client/boq_comparison') ?>" class="btn btn-sm btn-default"><i class="fa fa-refresh"></i> Reset</a>
+                                <a href="<?= base_url('admin/report/boq_comparison') ?>" class="btn btn-sm btn-default"><i class="fa fa-refresh"></i> Reset</a>
                             </div>
                         </div>
                     </form>

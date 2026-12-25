@@ -11,6 +11,7 @@ import {
   Clock,
   Users,
   Layers,
+  LayoutDashboard,
   X,
   Package,
   Truck,
@@ -69,6 +70,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   currentUser,
   onLogout,
   onNotificationClick,
+  onMarkAttendance,
   onOpenProfile,
   clockInStatus,
   activeTab,
@@ -208,8 +210,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         }}
       >
         {/* Row 1: Top Brand & Quick Utility Actions */}
-        <div className="px-3.5 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center space-x-2 min-w-0">
+        <div className="px-2.5 sm:px-3.5 py-2 flex items-center justify-between gap-1.5 sm:gap-2">
+          <div className="flex items-center space-x-1.5 sm:space-x-2 min-w-0">
             {showBack && onBack && (
               <button
                 type="button"
@@ -217,7 +219,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   setIsMoreOpen(false);
                   onBack();
                 }}
-                className="min-w-[38px] min-h-[38px] rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 transition-colors cursor-pointer border border-zinc-800 flex items-center justify-center shrink-0"
+                className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 transition-colors cursor-pointer border border-zinc-800 flex items-center justify-center shrink-0"
                 aria-label="Go back"
               >
                 <ChevronLeft className="w-5 h-5 text-amber-400" />
@@ -227,13 +229,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <CompanyLogo className="h-8 shrink-0" variant="badge" />
 
             {title && (
-              <div className="pl-2 border-l border-zinc-800 min-w-0">
+              <div className="pl-1.5 sm:pl-2 border-l border-zinc-800 min-w-0">
                 <h1 className="text-xs font-bold text-zinc-200 tracking-tight truncate">{title}</h1>
               </div>
             )}
           </div>
 
-          <div className="flex items-center space-x-1.5 shrink-0">
+          <div className="flex items-center space-x-1 sm:space-x-1.5 shrink-0">
             {activeTab === 'dashboard' && onOpenFilter && (
               <button
                 type="button"
@@ -241,7 +243,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   setIsMoreOpen(false);
                   onOpenFilter();
                 }}
-                className="min-w-[38px] min-h-[38px] p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 transition-colors cursor-pointer border border-zinc-800 relative flex items-center justify-center"
+                className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] p-1.5 sm:p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 transition-colors cursor-pointer border border-zinc-800 relative flex items-center justify-center"
                 title="Filter Clients"
                 aria-label="Filter Clients"
               >
@@ -251,6 +253,35 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     {activeFilterCount}
                   </span>
                 )}
+              </button>
+            )}
+
+            {onMarkAttendance && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMoreOpen(false);
+                  onMarkAttendance();
+                }}
+                className={`min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] px-2 sm:px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer border relative flex items-center justify-center gap-1.5 ${
+                  activeTab === 'attendance'
+                    ? 'bg-amber-400 text-zinc-950 border-amber-300 font-extrabold shadow-xs'
+                    : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-800 font-semibold'
+                }`}
+                title="Attendance & Leaves"
+                aria-label="Attendance & Leaves"
+                aria-current={activeTab === 'attendance' ? 'page' : undefined}
+              >
+                <div className="relative shrink-0">
+                  <Clock className={`w-4 h-4 ${activeTab === 'attendance' ? 'text-zinc-950' : 'text-amber-400'}`} />
+                  {clockInStatus?.isClockedIn && activeTab !== 'attendance' && (
+                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-zinc-900" />
+                  )}
+                  {clockInStatus?.isPending && activeTab !== 'attendance' && (
+                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-zinc-900" />
+                  )}
+                </div>
+                <span className="text-[11px] hidden sm:inline">Attendance</span>
               </button>
             )}
 
@@ -298,12 +329,29 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </div>
 
-        {/* Row 2: Top Primary Navigation (Replaces Bottom Navigation completely) */}
-        <nav
-          aria-label="Primary"
-          className="px-3 pb-2 pt-0.5 flex items-center gap-1.5 border-t border-zinc-900"
-        >
-          {canViewClients && (
+        {/* Row 2: Primary Top Navigation (Dashboard, Clients, More) */}
+        {canViewClients && (
+          <nav
+            aria-label="Primary"
+            className="px-3 pb-2 pt-0.5 flex items-center gap-1.5 border-t border-zinc-900"
+          >
+            <button
+              type="button"
+              aria-current={activeTab === 'home' && !isMoreOpen ? 'page' : undefined}
+              onClick={() => {
+                setIsMoreOpen(false);
+                onChangeTab('home');
+              }}
+              className={`flex-1 min-h-[38px] px-2 rounded-lg text-[11px] flex items-center justify-center space-x-1.5 transition-colors cursor-pointer ${
+                activeTab === 'home' && !isMoreOpen
+                  ? 'bg-amber-400 text-zinc-950 font-extrabold shadow-xs'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 font-semibold'
+              }`}
+            >
+              <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Dashboard</span>
+            </button>
+
             <button
               type="button"
               aria-current={activeTab === 'dashboard' && !isMoreOpen ? 'page' : undefined}
@@ -320,48 +368,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <Users className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Clients</span>
             </button>
-          )}
 
-          <button
-            type="button"
-            aria-current={activeTab === 'attendance' && !isMoreOpen ? 'page' : undefined}
-            onClick={() => {
-              setIsMoreOpen(false);
-              onChangeTab('attendance');
-            }}
-            className={`flex-1 min-h-[38px] px-2 rounded-lg text-[11px] flex items-center justify-center space-x-1.5 transition-colors cursor-pointer relative ${
-              activeTab === 'attendance' && !isMoreOpen
-                ? 'bg-amber-400 text-zinc-950 font-extrabold shadow-xs'
-                : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 font-semibold'
-            }`}
-          >
-            <div className="relative shrink-0">
-              <Clock className="w-3.5 h-3.5 shrink-0" />
-              {clockInStatus?.isClockedIn && activeTab !== 'attendance' && (
-                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-zinc-900" />
-              )}
-            </div>
-            <span className="truncate">Attendance</span>
-          </button>
-
-          <button
-            type="button"
-            aria-current={activeTab === 'profile' && !isMoreOpen ? 'page' : undefined}
-            onClick={() => {
-              setIsMoreOpen(false);
-              onChangeTab('profile');
-            }}
-            className={`flex-1 min-h-[38px] px-2 rounded-lg text-[11px] flex items-center justify-center space-x-1.5 transition-colors cursor-pointer ${
-              activeTab === 'profile' && !isMoreOpen
-                ? 'bg-amber-400 text-zinc-950 font-extrabold shadow-xs'
-                : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 font-semibold'
-            }`}
-          >
-            <User className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Profile</span>
-          </button>
-
-          {canViewClients && (
             <button
               type="button"
               aria-expanded={isMoreOpen}
@@ -376,8 +383,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <span className="truncate">More</span>
               <ChevronDown className={`w-3 h-3 shrink-0 transition-transform ${isMoreOpen ? 'rotate-180' : ''}`} />
             </button>
-          )}
-        </nav>
+          </nav>
+        )}
 
         {/* Row 3: Dashboard Search Input matching Screenshot 1 */}
         {activeTab === 'dashboard' && onSearchChange !== undefined && (

@@ -8094,340 +8094,61 @@ class Client extends CI_Controller
 
 
     /**
-     * API: Add Dispatch Query
-     * Endpoint: POST client/add_dispatch_query
-     *
-     * Content-Type:
-     * multipart/form-data
-     *
-     * Fields:
-     * dispatch_id : required
-     * client_id   : required
-     * remarks     : required
-     * file        : optional
+     * Validate and normalize one Modular Dispatch Query payload entry for mobile API.
      */
-    public function add_dispatch_query()
+    private function _prepare_mobile_dispatch_query_entry(array $entry, $allow_direct_file = false, &$error_msg = '')
     {
-        header('Content-Type: application/json');
+        $query_type            = trim((string)($entry['query_type'] ?? ''));
+        $remarks               = trim((string)($entry['remarks'] ?? ''));
+        $box_no                = trim((string)($entry['box_no'] ?? ''));
+        $box_no_or_area        = trim((string)($entry['box_no_or_area'] ?? ''));
+        $received_size         = trim((string)($entry['received_size'] ?? ''));
+        $required_size         = trim((string)($entry['required_size'] ?? ''));
+        $reason_of_requirement = trim((string)($entry['reason_of_requirement'] ?? ''));
+        $uploaded_file_name    = trim((string)($entry['uploaded_file_name'] ?? ''));
 
-        $this->load->helper('api_helper');
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 1. VALIDATE API TOKEN
-    |--------------------------------------------------------------------------
-    */
-
-        $user = validate_api_token();
-
-        if (empty($user) || empty($user->user_id)) {
-
-            echo json_encode([
-                'status'  => false,
-                'message' => 'Invalid API token'
-            ]);
-
-            return;
-        }
-
-        $logged_user_id = (int)$user->user_id;
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 2. GET USER ROLE & DESIGNATION
-    |--------------------------------------------------------------------------
-    */
-
-        $user_info = $this->db
-            ->where('user_id', $logged_user_id)
-            ->get('tbl_users')
-            ->row();
-
-
-        $account_details = $this->db
-            ->where('user_id', $logged_user_id)
-            ->get('tbl_account_details')
-            ->row();
-
-
-        $user_type = !empty($user_info)
-            ? (int)$user_info->role_id
-            : 0;
-
-
-        $designation_id = !empty($account_details)
-            ? (int)$account_details->designations_id
-            : 0;
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 3. READ INPUT
-    |--------------------------------------------------------------------------
-    |
-    | multipart/form-data supported
-    | JSON also supported when file is not being uploaded
-    |
-    |--------------------------------------------------------------------------
-    */
-
-        $json = json_decode(
-            file_get_contents('php://input'),
-            true
-        );
-
-        if (!is_array($json)) {
-            $json = [];
-        }
-
-
-        $dispatch_id = $json['dispatch_id']
-            ?? $this->input->post('dispatch_id', true);
-
-
-        $client_id = $json['client_id']
-            ?? $this->input->post('client_id', true);
-
-
-        $query_type = $json['query_type']
-            ?? $this->input->post('query_type', true);
-
-
-        $box_no = $json['box_no']
-            ?? $this->input->post('box_no', true);
-
-
-        $box_no_or_area = $json['box_no_or_area']
-            ?? $this->input->post('box_no_or_area', true);
-
-
-        $received_size = $json['received_size']
-            ?? $this->input->post('received_size', true);
-
-
-        $required_size = $json['required_size']
-            ?? $this->input->post('required_size', true);
-
-
-        $reason_of_requirement = $json['reason_of_requirement']
-            ?? $this->input->post('reason_of_requirement', true);
-
-
-        $uploaded_file_name = $json['uploaded_file_name']
-            ?? $this->input->post('uploaded_file_name', true);
-
-
-        $remarks = $json['remarks']
-            ?? $this->input->post('remarks', true);
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 4. VALIDATION
-    |--------------------------------------------------------------------------
-    */
-
-        if (
-            empty($dispatch_id) ||
-            !is_numeric($dispatch_id)
-        ) {
-
-            echo json_encode([
-                'status'  => false,
-                'message' => 'dispatch_id is required'
-            ]);
-
-            return;
-        }
-
-
-        if (
-            empty($client_id) ||
-            !is_numeric($client_id)
-        ) {
-
-            echo json_encode([
-                'status'  => false,
-                'message' => 'client_id is required'
-            ]);
-
-            return;
-        }
-
-
-        $query_type = trim((string)($query_type ?? ''));
         $allowed_query_types = [
             'Size Issue — Cut list Error',
             'Validation Error / Additional Requirement',
             'Material missing / damaged',
             'Scratch Issue',
         ];
-
         if (!in_array($query_type, $allowed_query_types, true)) {
-
-            echo json_encode([
-                'status'  => false,
-                'message' => 'Please select a valid Query Type.'
-            ]);
-
-            return;
+            $error_msg = 'Please select a valid Query Type.';
+            return null;
+        }
+        if ($remarks === '') {
+            $error_msg = 'remarks is required';
+            return null;
         }
 
-
-        $box_no = trim((string)($box_no ?? ''));
-        $box_no_or_area = trim((string)($box_no_or_area ?? ''));
-        $received_size = trim((string)($received_size ?? ''));
-        $required_size = trim((string)($required_size ?? ''));
-        $reason_of_requirement = trim((string)($reason_of_requirement ?? ''));
-        $uploaded_file_name = trim((string)($uploaded_file_name ?? ''));
-
-        $save_box_no = null;
+        $save_box_no        = null;
         $save_received_size = null;
         $save_required_size = null;
-        $save_reason = null;
+        $save_reason        = null;
 
         if ($query_type === 'Size Issue — Cut list Error') {
             if ($box_no === '' || $received_size === '' || $required_size === '') {
-                echo json_encode([
-                    'status'  => false,
-                    'message' => 'Please fill Box No, Received Size, and Required Size.'
-                ]);
-                return;
+                $error_msg = 'Please fill Box No, Received Size, and Required Size.';
+                return null;
             }
-            $save_box_no = $box_no;
+            $save_box_no        = $box_no;
             $save_received_size = $received_size;
             $save_required_size = $required_size;
         } elseif ($query_type === 'Validation Error / Additional Requirement') {
             $area_val = $box_no_or_area !== '' ? $box_no_or_area : $box_no;
             if ($area_val === '' || $reason_of_requirement === '' || $required_size === '') {
-                echo json_encode([
-                    'status'  => false,
-                    'message' => 'Please fill Box No or Area, Reason of Requirement, and Required Size.'
-                ]);
-                return;
+                $error_msg = 'Please fill Box No or Area, Reason of Requirement, and Required Size.';
+                return null;
             }
-            $save_box_no = $area_val;
-            $save_reason = $reason_of_requirement;
+            $save_box_no        = $area_val;
+            $save_reason        = $reason_of_requirement;
             $save_required_size = $required_size;
         }
 
-
-        if (
-            $remarks === null ||
-            trim((string)$remarks) === ''
-        ) {
-
-            echo json_encode([
-                'status'  => false,
-                'message' => 'remarks is required'
-            ]);
-
-            return;
-        }
-
-
-        $dispatch_id = (int)$dispatch_id;
-        $client_id   = (int)$client_id;
-        $remarks     = trim((string)$remarks);
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 5. USER PERMISSION & CLIENT ACCESS
-    |--------------------------------------------------------------------------
-    */
-
-        $dispatch_perms = $this->_get_dispatch_item_permissions_for_user($logged_user_id);
-        if (empty($dispatch_perms['step5_query'])) {
-            echo json_encode([
-                'status'  => false,
-                'message' => 'Permission denied. You do not have Add / Raise Item Query permission.'
-            ]);
-            return;
-        }
-
-        $accessible_ids = $this->_get_dispatch_item_accessible_client_ids($logged_user_id);
-        if (is_array($accessible_ids) && !in_array((int)$client_id, $accessible_ids, true)) {
-            echo json_encode([
-                'status'  => false,
-                'message' => 'You are not assigned to this client'
-            ]);
-            return;
-        }
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 7. CHECK CLIENT EXISTS
-    |--------------------------------------------------------------------------
-    */
-
-        $client = $this->db
-            ->where('client_id', $client_id)
-            ->get('tbl_client')
-            ->row();
-
-
-        if (empty($client)) {
-
-            echo json_encode([
-                'status'  => false,
-                'message' => 'Client not found'
-            ]);
-
-            return;
-        }
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 8. CHECK DISPATCH EXISTS
-    |--------------------------------------------------------------------------
-    |
-    | Important:
-    | dispatch_id + client_id dono match hone chahiye.
-    |
-    |--------------------------------------------------------------------------
-    */
-
-        $dispatch = $this->db
-            ->where('id', $dispatch_id)
-            ->where('client_id', $client_id)
-            ->get('tbl_client_dispatch')
-            ->row();
-
-
-        if (empty($dispatch)) {
-
-            echo json_encode([
-                'status'  => false,
-                'message' => 'Dispatch not found for this client'
-            ]);
-
-            return;
-        }
-
-        if ($dispatch->status !== 'Approved' || empty($dispatch->is_recived) || (int)$dispatch->is_recived !== 1) {
-            echo json_encode([
-                'status'  => false,
-                'message' => 'Item Query can only be raised after the item is Approved, Field Dispatched, and marked Received.'
-            ]);
-            return;
-        }
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 9. FILE UPLOAD (MANDATORY: Pre-uploaded filename OR direct multipart file)
-    |--------------------------------------------------------------------------
-    */
-
-        $file_name = null;
-        $file_url  = null;
-        $upload_path = FCPATH . 'uploads/';
+        $upload_path  = FCPATH . 'uploads/';
         $allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'];
+        $file_name    = null;
 
         if ($uploaded_file_name !== '') {
             $safe_name = basename($uploaded_file_name);
@@ -8438,432 +8159,270 @@ class Client extends CI_Controller
                 is_file($upload_path . $safe_name)
             ) {
                 $file_name = $safe_name;
-                $file_url  = 'https://crm.hcinterior.in/uploads/' . rawurlencode($file_name);
             }
         }
 
-        if (
-            empty($file_name) &&
-            isset($_FILES['file']) &&
-            !empty($_FILES['file']['name'])
-        ) {
+        $uploaded_directly = false;
+        if ($allow_direct_file && empty($file_name) && isset($_FILES['file']) && !empty($_FILES['file']['name'])) {
             $upload_err = '';
             $uploaded = $this->_upload_dispatch_query_file('file', $upload_err);
             if (!empty($uploaded['file_name'])) {
                 $file_name = $uploaded['file_name'];
-                $file_url  = $uploaded['file_url'];
+                $uploaded_directly = true;
             } else {
-                echo json_encode([
-                    'status'  => false,
-                    'message' => $upload_err !== '' ? $upload_err : 'File upload failed',
-                ]);
-                return;
+                $error_msg = $upload_err !== '' ? $upload_err : 'File upload failed';
+                return null;
             }
         }
 
         if (empty($file_name)) {
+            $error_msg = 'Upload File is mandatory. Please upload an image, video, or PDF and wait for upload to complete.';
+            return null;
+        }
+
+        return [
+            'row' => [
+                'query_type'            => $query_type,
+                'box_no'                => $save_box_no,
+                'received_size'         => $save_received_size,
+                'required_size'         => $save_required_size,
+                'reason_of_requirement' => $save_reason,
+                'remarks'               => $remarks,
+                'file_name'             => $file_name,
+            ],
+            'uploaded_directly' => $uploaded_directly,
+        ];
+    }
+
+    /**
+     * API: Add One or Multiple Dispatch Queries (Batch)
+     * Endpoint: POST client/add_dispatch_query
+     */
+    public function add_dispatch_query()
+    {
+        header('Content-Type: application/json');
+        $this->load->helper('api_helper');
+
+        $user = validate_api_token();
+        if (empty($user) || empty($user->user_id)) {
             echo json_encode([
                 'status'  => false,
-                'message' => 'Upload File is mandatory. Please upload an image, video, or PDF and wait for upload to complete.'
+                'message' => 'Invalid API token',
             ]);
             return;
         }
 
+        $logged_user_id = (int)$user->user_id;
+        $account_details = $this->db->where('user_id', $logged_user_id)->get('tbl_account_details')->row();
 
-        /*
-    |--------------------------------------------------------------------------
-    | 10. PREPARE INSERT DATA
-    |--------------------------------------------------------------------------
-    */
+        $json = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($json)) {
+            $json = [];
+        }
+
+        $dispatch_id = $json['dispatch_id'] ?? $this->input->post('dispatch_id', true);
+        $client_id   = $json['client_id'] ?? $this->input->post('client_id', true);
+
+        if (empty($dispatch_id) || !is_numeric($dispatch_id)) {
+            echo json_encode(['status' => false, 'message' => 'dispatch_id is required']);
+            return;
+        }
+        if (empty($client_id) || !is_numeric($client_id)) {
+            echo json_encode(['status' => false, 'message' => 'client_id is required']);
+            return;
+        }
+
+        $dispatch_id = (int)$dispatch_id;
+        $client_id   = (int)$client_id;
+
+        $dispatch_perms = $this->_get_dispatch_item_permissions_for_user($logged_user_id);
+        if (empty($dispatch_perms['step5_query'])) {
+            echo json_encode([
+                'status'  => false,
+                'message' => 'Permission denied. You do not have Add / Raise Item Query permission.',
+            ]);
+            return;
+        }
+
+        $accessible_ids = $this->_get_dispatch_item_accessible_client_ids($logged_user_id);
+        if (is_array($accessible_ids) && !in_array($client_id, $accessible_ids, true)) {
+            echo json_encode([
+                'status'  => false,
+                'message' => 'You are not assigned to this client',
+            ]);
+            return;
+        }
+
+        $client = $this->db->where('client_id', $client_id)->get('tbl_client')->row();
+        if (empty($client)) {
+            echo json_encode(['status' => false, 'message' => 'Client not found']);
+            return;
+        }
+
+        $dispatch = $this->db->where('id', $dispatch_id)->where('client_id', $client_id)->get('tbl_client_dispatch')->row();
+        if (empty($dispatch)) {
+            echo json_encode(['status' => false, 'message' => 'Dispatch not found for this client']);
+            return;
+        }
+        if ($dispatch->status !== 'Approved' || empty($dispatch->is_recived) || (int)$dispatch->is_recived !== 1) {
+            echo json_encode([
+                'status'  => false,
+                'message' => 'Item Query can only be raised after the item is Approved, Field Dispatched, and marked Received.',
+            ]);
+            return;
+        }
+
+        $raw_queries = $json['queries'] ?? null;
+        if (!is_array($raw_queries)) {
+            $posted_qjson = trim((string)$this->input->post('queries_json', false));
+            if ($posted_qjson !== '') {
+                $raw_queries = json_decode($posted_qjson, true);
+            }
+        }
+
+        $prepared_rows = [];
+        $direct_uploaded_file = null;
+
+        if (is_array($raw_queries)) {
+            if (empty($raw_queries)) {
+                echo json_encode(['status' => false, 'message' => 'Please add and save at least one valid query before submitting.']);
+                return;
+            }
+            foreach ($raw_queries as $idx => $entry) {
+                if (!is_array($entry)) {
+                    echo json_encode(['status' => false, 'message' => 'Invalid query entry #' . ($idx + 1) . '.']);
+                    return;
+                }
+                $err = '';
+                $clean = $this->_prepare_mobile_dispatch_query_entry($entry, false, $err);
+                if (empty($clean)) {
+                    echo json_encode(['status' => false, 'message' => 'Query #' . ($idx + 1) . ': ' . $err]);
+                    return;
+                }
+                $prepared_rows[] = $clean['row'];
+            }
+        } else {
+            $single_entry = [
+                'query_type'            => $json['query_type'] ?? $this->input->post('query_type', true),
+                'remarks'               => $json['remarks'] ?? $this->input->post('remarks', true),
+                'box_no'                => $json['box_no'] ?? $this->input->post('box_no', true),
+                'box_no_or_area'        => $json['box_no_or_area'] ?? $this->input->post('box_no_or_area', true),
+                'received_size'         => $json['received_size'] ?? $this->input->post('received_size', true),
+                'required_size'         => $json['required_size'] ?? $this->input->post('required_size', true),
+                'reason_of_requirement' => $json['reason_of_requirement'] ?? $this->input->post('reason_of_requirement', true),
+                'uploaded_file_name'    => $json['uploaded_file_name'] ?? $this->input->post('uploaded_file_name', true),
+            ];
+            $err = '';
+            $clean = $this->_prepare_mobile_dispatch_query_entry($single_entry, true, $err);
+            if (empty($clean)) {
+                echo json_encode(['status' => false, 'message' => $err]);
+                return;
+            }
+            $prepared_rows[] = $clean['row'];
+            if (!empty($clean['uploaded_directly'])) {
+                $direct_uploaded_file = $clean['row']['file_name'];
+            }
+        }
 
         $this->_ensure_dispatch_query_columns();
 
-        $current_date =
-            date('Y-m-d H:i:s');
+        $current_date     = date('Y-m-d H:i:s');
+        $uploaded_by_name = !empty($account_details->fullname) ? $account_details->fullname : '-';
+        $inserted_items   = [];
 
+        $this->db->trans_start();
+        foreach ($prepared_rows as $row_data) {
+            $insert_data = array_merge($row_data, [
+                'client_id'    => $client_id,
+                'dispatch_id'  => $dispatch_id,
+                'status'       => 'Pending',
+                'uploaded_by'  => $logged_user_id,
+                'created_date' => $current_date,
+                'updated_date' => $current_date,
+            ]);
+            $this->db->insert('tbl_client_dispatch_item_query', $insert_data);
+            $qid = (int)$this->db->insert_id();
+            $inserted_items[] = [
+                'id'                    => $qid,
+                'dispatch_id'           => $dispatch_id,
+                'client_id'             => $client_id,
+                'client_sr_id'          => $client->client_sr_id ?? '-',
+                'client_name'           => $client->name ?? '-',
+                'query_type'            => $row_data['query_type'],
+                'box_no'                => $row_data['box_no'] ?? '',
+                'received_size'         => $row_data['received_size'] ?? '',
+                'required_size'         => $row_data['required_size'] ?? '',
+                'reason_of_requirement' => $row_data['reason_of_requirement'] ?? '',
+                'remarks'               => $row_data['remarks'],
+                'status'                => 'Pending',
+                'file_name'             => $row_data['file_name'],
+                'file_url'              => 'https://crm.hcinterior.in/uploads/' . rawurlencode($row_data['file_name']),
+                'uploaded_by'           => $logged_user_id,
+                'uploaded_by_name'      => $uploaded_by_name,
+                'created_date'          => $current_date,
+            ];
+        }
+        $this->db->trans_complete();
 
-        $insert_data = [
-
-            'client_id' =>
-            $client_id,
-
-            'dispatch_id' =>
-            $dispatch_id,
-
-            'query_type' =>
-            $query_type,
-
-            'box_no' =>
-            $save_box_no,
-
-            'received_size' =>
-            $save_received_size,
-
-            'required_size' =>
-            $save_required_size,
-
-            'reason_of_requirement' =>
-            $save_reason,
-
-            'remarks' =>
-            $remarks,
-
-            'status' =>
-            'Pending',
-
-            'file_name' =>
-            $file_name,
-
-            'uploaded_by' =>
-            $logged_user_id,
-
-            'created_date' =>
-            $current_date,
-
-            'updated_date' =>
-            $current_date
-        ];
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 11. INSERT DISPATCH QUERY
-    |--------------------------------------------------------------------------
-    */
-
-        $save = $this->db->insert(
-            'tbl_client_dispatch_item_query',
-            $insert_data
-        );
-
-
-        if (!$save) {
-
-            /*
-        | Database insert failed.
-        | Uploaded file ko remove kar do to avoid orphan file.
-        */
-
-            if (
-                !empty($file_name) &&
-                file_exists($upload_path . $file_name)
-            ) {
-
-                @unlink(
-                    $upload_path . $file_name
-                );
+        if ($this->db->trans_status() === FALSE || empty($inserted_items)) {
+            if (!empty($direct_uploaded_file) && file_exists(FCPATH . 'uploads/' . $direct_uploaded_file)) {
+                @unlink(FCPATH . 'uploads/' . $direct_uploaded_file);
             }
-
-
             echo json_encode([
                 'status'  => false,
                 'message' => 'Unable to save dispatch query',
-                'error'   => $this->db->error()
+                'error'   => $this->db->error(),
             ]);
-
             return;
         }
 
-
-        /*
-    |--------------------------------------------------------------------------
-    | 12. GET INSERTED ID
-    |--------------------------------------------------------------------------
-    */
-
-        $query_id =
-            (int)$this->db->insert_id();
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 13. SEND NOTIFICATIONS
-    |--------------------------------------------------------------------------
-    */
-
+        $inserted_count       = count($inserted_items);
         $notification_sent_to = [];
-
-
-        /*
-    | Get Client Team Members
-    */
-
-        $team_members =
-            get_client_team_members(
-                $client_id
-            );
-
-
-        /*
-    | Only these profiles receive notification
-    */
-
-        $allowed_roles = [
-            'Designer',
-            'Project Coordinator',
-            'Factory Production Team'
-        ];
-
+        $team_members         = get_client_team_members($client_id);
+        $allowed_roles        = ['Designer', 'Project Coordinator', 'Factory Production Team'];
 
         if (!empty($team_members)) {
+            $clientName       = !empty($client->name) ? $client->name : 'N/A';
+            $dispatchFileName = !empty($dispatch->lot_type) ? $dispatch->lot_type : (!empty($dispatch->file_name) ? $dispatch->file_name : 'Dispatch');
+            $types_summary    = implode(', ', array_unique(array_column($prepared_rows, 'query_type')));
+            $message          = ($inserted_count > 1)
+                ? ($inserted_count . ' Queries [' . $types_summary . '] for ' . $clientName . ' (' . $dispatchFileName . ') have been raised')
+                : ('[' . $types_summary . '] Query for ' . $clientName . ' (' . $dispatchFileName . ') has been raised');
 
             foreach ($team_members as $member) {
-
-
-                /*
-            | Team Member Profile
-            */
-
-                $role =
-                    $member->member_profile ?? '';
-
-
-                $notify_user_id =
-                    isset($member->user_id)
-                    ? (int)$member->user_id
-                    : 0;
-
-
-                /*
-            |--------------------------------------------------------------------------
-            | CHECK ALLOWED ROLE
-            |--------------------------------------------------------------------------
-            */
-
-                if (
-                    !in_array(
-                        $role,
-                        $allowed_roles,
-                        true
-                    )
-                ) {
-
+                $role           = $member->member_profile ?? '';
+                $notify_user_id = isset($member->user_id) ? (int)$member->user_id : 0;
+                if (!in_array($role, $allowed_roles, true) || $notify_user_id <= 0 || $notify_user_id === $logged_user_id) {
                     continue;
                 }
-
-
-                /*
-            |--------------------------------------------------------------------------
-            | INVALID USER
-            |--------------------------------------------------------------------------
-            */
-
-                if ($notify_user_id <= 0) {
-
+                if (in_array($notify_user_id, $notification_sent_to, true)) {
                     continue;
                 }
-
-
-                /*
-            |--------------------------------------------------------------------------
-            | DON'T NOTIFY CURRENT USER
-            |--------------------------------------------------------------------------
-            */
-
-                if (
-                    $notify_user_id ===
-                    $logged_user_id
-                ) {
-
-                    continue;
-                }
-
-
-                /*
-            |--------------------------------------------------------------------------
-            | AVOID DUPLICATE NOTIFICATIONS
-            |--------------------------------------------------------------------------
-            */
-
-                if (
-                    in_array(
-                        $notify_user_id,
-                        $notification_sent_to,
-                        true
-                    )
-                ) {
-
-                    continue;
-                }
-
-
-                /*
-            |--------------------------------------------------------------------------
-            | CLIENT NAME
-            |--------------------------------------------------------------------------
-            */
-
-                $clientName =
-                    !empty($client->name)
-                    ? $client->name
-                    : 'N/A';
-
-
-                /*
-            |--------------------------------------------------------------------------
-            | DISPATCH FILE NAME
-            |--------------------------------------------------------------------------
-            */
-
-                $dispatchFileName =
-                    !empty($dispatch->file_name)
-                    ? $dispatch->file_name
-                    : 'Dispatch';
-
-
-                /*
-            |--------------------------------------------------------------------------
-            | NOTIFICATION MESSAGE
-            |--------------------------------------------------------------------------
-            */
-
-                $message =
-                    'Query for ' .
-                    $clientName .
-                    ' (' .
-                    $dispatchFileName .
-                    ') has been raised';
-
-
-                /*
-            |--------------------------------------------------------------------------
-            | ADD NOTIFICATION
-            |--------------------------------------------------------------------------
-            */
-
                 add_notification([
-
-                    'to_user_id' =>
-                    $notify_user_id,
-
-                    'from_user_id' =>
-                    $logged_user_id,
-
-                    'description' =>
-                    $message,
-
-                    'link' =>
-                    'admin/client/details/' .
-                        $client_id .
-                        '/purchase_request',
-
-                    'value' =>
-                    $message
+                    'to_user_id'   => $notify_user_id,
+                    'from_user_id' => $logged_user_id,
+                    'description'  => $message,
+                    'link'         => 'admin/client/details/' . $client_id . '/dispatch',
+                    'value'        => $message,
                 ]);
-
-
-                /*
-            |--------------------------------------------------------------------------
-            | SHOW / PUSH NOTIFICATION
-            |--------------------------------------------------------------------------
-            */
-
-                show_notification([
-                    $notify_user_id
-                ]);
-
-
-                /*
-            | Mark Notification Sent
-            */
-
-                $notification_sent_to[] =
-                    $notify_user_id;
+                show_notification([$notify_user_id]);
+                $notification_sent_to[] = $notify_user_id;
             }
         }
 
-
-        /*
-    |--------------------------------------------------------------------------
-    | 14. GET USER NAME
-    |--------------------------------------------------------------------------
-    */
-
-        $uploaded_by_name =
-            !empty($account_details->fullname)
-            ? $account_details->fullname
-            : '-';
-
-
-        /*
-    |--------------------------------------------------------------------------
-    | 15. FINAL SUCCESS RESPONSE
-    |--------------------------------------------------------------------------
-    */
+        if ($inserted_count === 1) {
+            $inserted_items[0]['notification_sent_to'] = $notification_sent_to;
+        }
 
         echo json_encode([
-
-            'status' =>
-            true,
-
-            'message' =>
-            'Dispatch query added successfully',
-
-            'data' => [
-
-                'id' =>
-                $query_id,
-
-                'dispatch_id' =>
-                $dispatch_id,
-
-                'client_id' =>
-                $client_id,
-
-                'client_sr_id' =>
-                $client->client_sr_id ?? '-',
-
-                'client_name' =>
-                $client->name ?? '-',
-
-                'query_type' =>
-                $query_type,
-
-                'box_no' =>
-                $save_box_no ?? '',
-
-                'received_size' =>
-                $save_received_size ?? '',
-
-                'required_size' =>
-                $save_required_size ?? '',
-
-                'reason_of_requirement' =>
-                $save_reason ?? '',
-
-                'remarks' =>
-                $remarks,
-
-                /*
-            | File name saved in DB
-            */
-
-                'file_name' =>
-                $file_name,
-
-                /*
-            | Full URL for Mobile App
-            */
-
-                'file_url' =>
-                $file_url,
-
-                'uploaded_by' =>
-                $logged_user_id,
-
-                'uploaded_by_name' =>
-                $uploaded_by_name,
-
-                'created_date' =>
-                $current_date,
-
-                'notification_sent_to' =>
-                $notification_sent_to
-            ]
+            'status'               => true,
+            'inserted_count'       => $inserted_count,
+            'message'              => $inserted_count > 1 ? ($inserted_count . ' Dispatch queries added successfully') : 'Dispatch query added successfully',
+            'data'                 => $inserted_count === 1 ? $inserted_items[0] : $inserted_items,
+            'items'                => $inserted_items,
+            'notification_sent_to' => $notification_sent_to,
         ]);
     }
-
-
 
     /**
      * API: BOM / Checklist List
@@ -12481,13 +12040,33 @@ class Client extends CI_Controller
             $json = [];
         }
 
+        $user_id        = (int)$user->user_id;
         $client_id      = $json['client_id'] ?? $this->input->get_post('client_id', true);
         $request_status = $json['request_status'] ?? $this->input->get_post('request_status', true);
         $page           = (int)($json['page'] ?? $this->input->get_post('page', true) ?? 1);
         $limit          = (int)($json['limit'] ?? $this->input->get_post('limit', true) ?? 20);
+        if ($page < 1) $page = 1;
+        if ($limit < 1) $limit = 20;
         $offset         = ($page - 1) * $limit;
 
+        $scope = $this->_get_user_dashboard_client_scope($user_id);
+        if (empty($scope['client_access'])) {
+            echo json_encode([
+                'status'        => true,
+                'message'       => 'On site purchase access disabled',
+                'total_records' => 0,
+                'page'          => $page,
+                'limit'         => $limit,
+                'data'          => [],
+            ]);
+            return;
+        }
+
         $this->db->from('tbl_client_on_site_purchase');
+        if (empty($scope['all_clients'])) {
+            $scoped_ids = !empty($scope['client_ids']) ? $scope['client_ids'] : [0];
+            $this->db->where_in('client_id', $scoped_ids);
+        }
         if (!empty($client_id)) {
             $this->db->where('client_id', (int)$client_id);
         }
@@ -16063,6 +15642,425 @@ class Client extends CI_Controller
     }
 
     /**
+     * Resolve strict user-specific client visibility scope matching clientList().
+     */
+    private function _get_user_dashboard_client_scope($user_id)
+    {
+        $user_id = (int)$user_id;
+        $this->load->helper('permission_helper');
+
+        $user_info = $this->db->select('role_id, client_access')->where('user_id', $user_id)->get('tbl_users')->row();
+        $acc_row   = $this->db->select('designations_id, user_region, client_access')->where('user_id', $user_id)->get('tbl_account_details')->row();
+
+        $role_id        = !empty($user_info) ? (int)$user_info->role_id : 0;
+        $designation_id = !empty($acc_row) ? (int)$acc_row->designations_id : 0;
+
+        $client_access = 1;
+        if (isset($acc_row->client_access)) {
+            $client_access = (int)$acc_row->client_access;
+        } elseif (isset($user_info->client_access)) {
+            $client_access = (int)$user_info->client_access;
+        }
+
+        if ($client_access === 0 && $role_id !== 1) {
+            return [
+                'client_access' => false,
+                'all_clients'   => false,
+                'scope_label'   => 'Disabled',
+                'client_ids'    => [],
+            ];
+        }
+
+        $has_all_client_perm    = check_permission('all_client_list', $user_id);
+        $has_region_client_perm = check_permission('region_wise_client', $user_id);
+        $has_only_assigned_perm = check_permission('only_assigned_client', $user_id);
+
+        $all_client_designations = [45, 39, 76, 71, 72, 77, 128];
+
+        if ($role_id === 1 || $has_all_client_perm) {
+            return [
+                'client_access' => true,
+                'all_clients'   => true,
+                'scope_label'   => 'All Clients',
+                'client_ids'    => null,
+            ];
+        }
+
+        if ($has_region_client_perm) {
+            $region_str = !empty($acc_row->user_region) ? trim((string)$acc_row->user_region) : '';
+            $u_regs = array_values(array_filter(array_map('trim', explode(',', $region_str))));
+            $region_ids = [];
+            if (!empty($u_regs)) {
+                $r_leads = $this->db->select('leads_id')->where_in('region', $u_regs)->get('tbl_leads')->result_array();
+                $r_lids = !empty($r_leads) ? array_column($r_leads, 'leads_id') : [];
+                $this->db->select('client_id');
+                $this->db->group_start();
+                if (!empty($r_lids)) {
+                    $this->db->where_in('leads_id', $r_lids);
+                    $this->db->or_group_start();
+                        $this->db->group_start();
+                            $this->db->where('leads_id IS NULL', null, false);
+                            $this->db->or_where('leads_id', 0);
+                        $this->db->group_end();
+                        $this->db->where_in('lead_region', $u_regs);
+                    $this->db->group_end();
+                } else {
+                    $this->db->group_start();
+                        $this->db->where('leads_id IS NULL', null, false);
+                        $this->db->or_where('leads_id', 0);
+                    $this->db->group_end();
+                    $this->db->where_in('lead_region', $u_regs);
+                }
+                $this->db->group_end();
+                $r_clients = $this->db->get('tbl_client')->result_array();
+                $region_ids = !empty($r_clients) ? array_values(array_unique(array_map('intval', array_column($r_clients, 'client_id')))) : [];
+            }
+            return [
+                'client_access' => true,
+                'all_clients'   => false,
+                'scope_label'   => 'Region Clients',
+                'client_ids'    => $region_ids,
+            ];
+        }
+
+        if (!$has_only_assigned_perm && in_array($designation_id, $all_client_designations, true)) {
+            return [
+                'client_access' => true,
+                'all_clients'   => true,
+                'scope_label'   => 'All Clients',
+                'client_ids'    => null,
+            ];
+        }
+
+        $assign_rows = $this->db->select('client_id')
+            ->from('tbl_client_assign_team')
+            ->where('user_id', $user_id)
+            ->get()
+            ->result_array();
+        $assigned_ids = [];
+        foreach ($assign_rows as $ar) {
+            if (!empty($ar['client_id'])) {
+                $assigned_ids[] = (int)$ar['client_id'];
+            }
+        }
+        $assigned_ids = array_values(array_unique($assigned_ids));
+
+        if (!empty($assigned_ids)) {
+            $valid_rows = $this->db->select('client_id')->from('tbl_client')->where_in('client_id', $assigned_ids)->get()->result_array();
+            $assigned_ids = array_values(array_unique(array_map('intval', array_column($valid_rows, 'client_id'))));
+        }
+
+        return [
+            'client_access' => true,
+            'all_clients'   => false,
+            'scope_label'   => 'Assigned Clients',
+            'client_ids'    => $assigned_ids,
+        ];
+    }
+
+    /**
+     * API: Logged-in user scoped Mobile Dashboard Summary
+     * Endpoint: GET/POST mobileapi/Client/dashboard_summary
+     */
+    public function dashboard_summary()
+    {
+        header('Content-Type: application/json');
+        $this->load->helper('api_helper');
+        $this->load->helper('permission_helper');
+
+        $user = validate_api_token();
+        if (empty($user) || empty($user->user_id)) {
+            $this->output->set_status_header(401);
+            echo json_encode(['status' => false, 'message' => 'Invalid API token']);
+            return;
+        }
+        $user_id = (int)$user->user_id;
+
+        $scope          = $this->_get_user_dashboard_client_scope($user_id);
+        $tab_perms      = get_mobile_tab_permissions($user_id);
+        $dispatch_perms = $this->_get_dispatch_item_permissions_for_user($user_id);
+        $bom3_perms     = $this->_get_bom3_permissions_for_user($user_id);
+
+        $is_admin = !empty($tab_perms['is_admin']);
+        $can_clients   = !empty($scope['client_access']);
+        $can_modular   = $can_clients && (!empty($tab_perms['dispatch']) || !empty($dispatch_perms['has_any_mobile_step']));
+        $can_bom3      = $can_clients && (!empty($tab_perms['bom3_dispatch']) || !empty($bom3_perms['has_any_mobile_step']));
+        $can_onsite    = $can_clients && !empty($tab_perms['onsite_purchase']);
+        $can_queries   = $can_clients && (
+            $is_admin ||
+            !empty($dispatch_perms['step5_query']) ||
+            !empty($dispatch_perms['step6_resolve_query']) ||
+            !empty($bom3_perms['step6_query']) ||
+            !empty($bom3_perms['step7_resolve_query']) ||
+            $can_modular ||
+            $can_bom3
+        );
+
+        // Determine per-module accessible client sets (never leaks other users' data)
+        $client_ids_base   = $scope['all_clients'] ? null : (!empty($scope['client_ids']) ? $scope['client_ids'] : [0]);
+        $dispatch_scope    = $this->_get_dispatch_item_accessible_client_ids($user_id);
+        $bom3_scope        = $this->_get_bom3_accessible_client_ids($user_id);
+
+        // If user is restricted by base clientList scope AND lacks explicit all_client_list / admin / special designation,
+        // keep dispatch/bom3 module counts intersected unless they hold a cross-client factory/coordinator role without only_assigned_client.
+        $dispatch_ids_filter = ($dispatch_scope === null) ? null : (!empty($dispatch_scope) ? $dispatch_scope : [0]);
+        $bom3_ids_filter     = ($bom3_scope === null) ? null : (!empty($bom3_scope) ? $bom3_scope : [0]);
+
+        // 1. Total Clients
+        $total_clients = 0;
+        if ($can_clients) {
+            if ($scope['all_clients']) {
+                $total_clients = (int)$this->db->count_all('tbl_client');
+            } else {
+                $total_clients = count($scope['client_ids']);
+            }
+        }
+
+        // 2. Total Queries (Modular + BOM 3)
+        $queries_summary = [
+            'total'            => 0,
+            'pending'          => 0,
+            'resolved'         => 0,
+            'modular_total'    => 0,
+            'modular_pending'  => 0,
+            'modular_resolved' => 0,
+            'bom3_total'       => 0,
+            'bom3_pending'     => 0,
+            'bom3_resolved'    => 0,
+        ];
+
+        if ($can_queries && ($can_modular || $is_admin || !empty($dispatch_perms['step5_query']) || !empty($dispatch_perms['step6_resolve_query'])) && $this->db->table_exists('tbl_client_dispatch_item_query')) {
+            $this->db->select("COUNT(*) AS total_cnt, SUM(CASE WHEN LOWER(COALESCE(status,'Pending')) = 'resolved' THEN 1 ELSE 0 END) AS resolved_cnt", false)
+                ->from('tbl_client_dispatch_item_query');
+            if ($dispatch_ids_filter !== null) {
+                $this->db->where_in('client_id', $dispatch_ids_filter);
+            }
+            $mq = $this->db->get()->row();
+            if ($mq) {
+                $mTotal = (int)$mq->total_cnt;
+                $mRes   = (int)$mq->resolved_cnt;
+                $queries_summary['modular_total']    = $mTotal;
+                $queries_summary['modular_resolved'] = $mRes;
+                $queries_summary['modular_pending']  = max(0, $mTotal - $mRes);
+            }
+        }
+
+        if ($can_queries && ($can_bom3 || $is_admin || !empty($bom3_perms['step6_query']) || !empty($bom3_perms['step7_resolve_query'])) && $this->db->table_exists('tbl_bom3_dispatch_item_query')) {
+            $this->db->select("COUNT(*) AS total_cnt, SUM(CASE WHEN LOWER(COALESCE(status,'Pending')) = 'resolved' THEN 1 ELSE 0 END) AS resolved_cnt", false)
+                ->from('tbl_bom3_dispatch_item_query');
+            if ($bom3_ids_filter !== null) {
+                $this->db->where_in('client_id', $bom3_ids_filter);
+            }
+            $bq = $this->db->get()->row();
+            if ($bq) {
+                $bTotal = (int)$bq->total_cnt;
+                $bRes   = (int)$bq->resolved_cnt;
+                $queries_summary['bom3_total']    = $bTotal;
+                $queries_summary['bom3_resolved'] = $bRes;
+                $queries_summary['bom3_pending']  = max(0, $bTotal - $bRes);
+            }
+        }
+
+        $queries_summary['total']    = $queries_summary['modular_total'] + $queries_summary['bom3_total'];
+        $queries_summary['pending']  = $queries_summary['modular_pending'] + $queries_summary['bom3_pending'];
+        $queries_summary['resolved'] = $queries_summary['modular_resolved'] + $queries_summary['bom3_resolved'];
+
+        // 3 & 5. On Site Purchase Requests (Accepted / Pending + Recent Req list)
+        $onsite_summary = [
+            'total'          => 0,
+            'accepted'       => 0,
+            'pending'        => 0,
+            'rejected'       => 0,
+            'items_total'    => 0,
+            'items_pending'  => 0,
+            'items_ordered'  => 0,
+            'items_received' => 0,
+            'items_rejected' => 0,
+            'recent'         => [],
+        ];
+
+        if ($can_onsite && $this->db->table_exists('tbl_client_on_site_purchase')) {
+            $this->db->select("
+                COUNT(*) AS total_cnt,
+                SUM(CASE WHEN COALESCE(NULLIF(request_status,''), '') IN ('Accepted','Completed','Partial') OR (COALESCE(NULLIF(request_status,''), '') = '' AND status IN ('Approved','Recieved','Received','Partially Received')) THEN 1 ELSE 0 END) AS accepted_cnt,
+                SUM(CASE WHEN COALESCE(NULLIF(request_status,''), '') IN ('Rejected') OR (COALESCE(NULLIF(request_status,''), '') = '' AND status IN ('Reject','Rejected')) THEN 1 ELSE 0 END) AS rejected_cnt
+            ", false)->from('tbl_client_on_site_purchase');
+            if ($client_ids_base !== null) {
+                $this->db->where_in('client_id', $client_ids_base);
+            }
+            $osp = $this->db->get()->row();
+            if ($osp) {
+                $oTot = (int)$osp->total_cnt;
+                $oAcc = (int)$osp->accepted_cnt;
+                $oRej = (int)$osp->rejected_cnt;
+                $onsite_summary['total']    = $oTot;
+                $onsite_summary['accepted'] = $oAcc;
+                $onsite_summary['rejected'] = $oRej;
+                $onsite_summary['pending']  = max(0, $oTot - $oAcc - $oRej);
+            }
+
+            if ($this->db->table_exists('tbl_client_on_site_purchase_request')) {
+                $this->db->select("
+                    COUNT(*) AS it_total,
+                    SUM(CASE WHEN LOWER(COALESCE(r.status,'Pending')) = 'pending' THEN 1 ELSE 0 END) AS it_pending,
+                    SUM(CASE WHEN LOWER(COALESCE(r.status,'')) = 'ordered' THEN 1 ELSE 0 END) AS it_ordered,
+                    SUM(CASE WHEN LOWER(COALESCE(r.status,'')) IN ('recieved','received') THEN 1 ELSE 0 END) AS it_received,
+                    SUM(CASE WHEN LOWER(COALESCE(r.status,'')) IN ('reject','rejected') THEN 1 ELSE 0 END) AS it_rejected
+                ", false)
+                    ->from('tbl_client_on_site_purchase_request r')
+                    ->join('tbl_client_on_site_purchase p', 'p.id = r.purchase_id', 'inner');
+                if ($client_ids_base !== null) {
+                    $this->db->where_in('p.client_id', $client_ids_base);
+                }
+                $ir = $this->db->get()->row();
+                if ($ir) {
+                    $onsite_summary['items_total']    = (int)$ir->it_total;
+                    $onsite_summary['items_pending']  = (int)$ir->it_pending;
+                    $onsite_summary['items_ordered']  = (int)$ir->it_ordered;
+                    $onsite_summary['items_received'] = (int)$ir->it_received;
+                    $onsite_summary['items_rejected'] = (int)$ir->it_rejected;
+                }
+            }
+
+            $this->db->select('p.id, p.purchase_no, p.client_id, p.request_status, p.status, p.remark, p.created_date, c.name AS client_name, c.client_sr_id')
+                ->from('tbl_client_on_site_purchase p')
+                ->join('tbl_client c', 'c.client_id = p.client_id', 'left');
+            if ($client_ids_base !== null) {
+                $this->db->where_in('p.client_id', $client_ids_base);
+            }
+            $recent_osp = $this->db->order_by('p.id', 'DESC')->limit(5)->get()->result();
+            foreach ($recent_osp as $ro) {
+                $items_cnt = (int)$this->db->where('purchase_id', (int)$ro->id)->count_all_results('tbl_client_on_site_purchase_request');
+                $curr_req = !empty($ro->request_status)
+                    ? $ro->request_status
+                    : (($ro->status === 'Approved') ? 'Accepted' : (($ro->status === 'Reject' || $ro->status === 'Rejected') ? 'Rejected' : (($ro->status === 'Recieved' || $ro->status === 'Received') ? 'Completed' : 'Pending')));
+                $onsite_summary['recent'][] = [
+                    'id'             => (int)$ro->id,
+                    'purchase_no'    => !empty($ro->purchase_no) ? $ro->purchase_no : ('OSPR-' . sprintf('%04d', (int)$ro->id)),
+                    'client_id'      => (int)$ro->client_id,
+                    'client_sr_id'   => $ro->client_sr_id ?: ('HC' . (int)$ro->client_id),
+                    'client_name'    => $ro->client_name ?: 'Client',
+                    'request_status' => $curr_req,
+                    'status'         => $ro->status ?: 'Pending',
+                    'items_count'    => $items_cnt,
+                    'created_date'   => $ro->created_date ?: '',
+                ];
+            }
+        }
+
+        // 4. Modular Dispatch (Pending & Accepted + progress status)
+        $modular_summary = [
+            'total'            => 0,
+            'pending'          => 0,
+            'accepted'         => 0,
+            'field_dispatched' => 0,
+            'received'         => 0,
+            'rejected'         => 0,
+        ];
+
+        if ($can_modular && $this->db->table_exists('tbl_client_dispatch')) {
+            $this->db->select("
+                COUNT(*) AS total_cnt,
+                SUM(CASE WHEN status = 'Approved' THEN 1 ELSE 0 END) AS accepted_cnt,
+                SUM(CASE WHEN status IN ('Reject','Rejected') THEN 1 ELSE 0 END) AS rejected_cnt,
+                SUM(CASE WHEN status = 'Approved' AND COALESCE(field_dispatch_status,'Pending') = 'Field Dispatched' THEN 1 ELSE 0 END) AS field_cnt,
+                SUM(CASE WHEN status = 'Approved' AND COALESCE(is_recived,'0') = '1' THEN 1 ELSE 0 END) AS received_cnt
+            ", false)->from('tbl_client_dispatch');
+            if ($dispatch_ids_filter !== null) {
+                $this->db->where_in('client_id', $dispatch_ids_filter);
+            }
+            $md = $this->db->get()->row();
+            if ($md) {
+                $mTot = (int)$md->total_cnt;
+                $mAcc = (int)$md->accepted_cnt;
+                $mRej = (int)$md->rejected_cnt;
+                $modular_summary['total']            = $mTot;
+                $modular_summary['accepted']         = $mAcc;
+                $modular_summary['rejected']         = $mRej;
+                $modular_summary['pending']          = max(0, $mTot - $mAcc - $mRej);
+                $modular_summary['field_dispatched'] = (int)$md->field_cnt;
+                $modular_summary['received']         = (int)$md->received_cnt;
+            }
+        }
+
+        // 6. BOM 3 Dispatch with status
+        $bom3_summary = [
+            'total'              => 0,
+            'pending'            => 0,
+            'factory_dispatched' => 0,
+            'field_dispatched'   => 0,
+            'received'           => 0,
+            'short_material'     => 0,
+            'rejected'           => 0,
+            'recent'             => [],
+        ];
+
+        if ($can_bom3 && $this->db->table_exists('tbl_bom3_dispatch')) {
+            $this->db->select("
+                COUNT(*) AS total_cnt,
+                SUM(CASE WHEN COALESCE(status,'Pending') = 'Pending' OR status = '' THEN 1 ELSE 0 END) AS pending_cnt,
+                SUM(CASE WHEN status = 'Factory Dispatched' THEN 1 ELSE 0 END) AS factory_cnt,
+                SUM(CASE WHEN status = 'Field Dispatched' THEN 1 ELSE 0 END) AS field_cnt,
+                SUM(CASE WHEN status = 'Received' THEN 1 ELSE 0 END) AS received_cnt,
+                SUM(CASE WHEN status IN ('Short Material Request','Pendency Reported') THEN 1 ELSE 0 END) AS short_cnt,
+                SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) AS rejected_cnt
+            ", false)->from('tbl_bom3_dispatch');
+            if ($bom3_ids_filter !== null) {
+                $this->db->where_in('client_id', $bom3_ids_filter);
+            }
+            $b3 = $this->db->get()->row();
+            if ($b3) {
+                $bom3_summary['total']              = (int)$b3->total_cnt;
+                $bom3_summary['pending']            = (int)$b3->pending_cnt;
+                $bom3_summary['factory_dispatched'] = (int)$b3->factory_cnt;
+                $bom3_summary['field_dispatched']   = (int)$b3->field_cnt;
+                $bom3_summary['received']           = (int)$b3->received_cnt;
+                $bom3_summary['short_material']     = (int)$b3->short_cnt;
+                $bom3_summary['rejected']           = (int)$b3->rejected_cnt;
+            }
+
+            $this->db->select('b.id, b.client_id, b.file_name, b.no_of_box, b.status, b.created_at, c.name AS client_name, c.client_sr_id')
+                ->from('tbl_bom3_dispatch b')
+                ->join('tbl_client c', 'c.client_id = b.client_id', 'left');
+            if ($bom3_ids_filter !== null) {
+                $this->db->where_in('b.client_id', $bom3_ids_filter);
+            }
+            $recent_b3 = $this->db->order_by('b.id', 'DESC')->limit(5)->get()->result();
+            foreach ($recent_b3 as $rb) {
+                $bom3_summary['recent'][] = [
+                    'id'           => (int)$rb->id,
+                    'client_id'    => (int)$rb->client_id,
+                    'client_sr_id' => $rb->client_sr_id ?: ('HC' . (int)$rb->client_id),
+                    'client_name'  => $rb->client_name ?: 'Client',
+                    'file_name'    => $rb->file_name ?: ('BOM 3 #' . (int)$rb->id),
+                    'no_of_box'    => $rb->no_of_box ?: '-',
+                    'status'       => $this->_normalize_bom3_status($rb->status),
+                    'created_at'   => $rb->created_at ?: '',
+                ];
+            }
+        }
+
+        echo json_encode([
+            'status'      => true,
+            'message'     => 'Dashboard summary loaded successfully.',
+            'user_id'     => $user_id,
+            'scope_label' => $scope['scope_label'],
+            'permissions' => [
+                'can_view_clients'          => $can_clients,
+                'can_view_queries'          => $can_queries,
+                'can_view_onsite_purchase'  => $can_onsite,
+                'can_view_modular_dispatch' => $can_modular,
+                'can_view_bom3_dispatch'    => $can_bom3,
+            ],
+            'total_clients'    => $total_clients,
+            'queries'          => $queries_summary,
+            'on_site_purchase' => $onsite_summary,
+            'modular_dispatch' => $modular_summary,
+            'bom3_dispatch'    => $bom3_summary,
+        ]);
+    }
+
+    /**
      * Format stored BOM 3 media JSON into URL-enriched array.
      */
     private function _format_bom3_media_list($raw_json)
@@ -17261,7 +17259,97 @@ class Client extends CI_Controller
     }
 
     /**
-     * API: Raise structured BOM 3 Item Query with mandatory file proof
+     * Validate and normalize one BOM 3 Query payload entry for mobile API.
+     */
+    private function _prepare_mobile_bom3_query_entry(array $entry, $allow_direct_file = false, &$error_msg = '')
+    {
+        $query_type         = trim((string)($entry['query_type'] ?? ''));
+        $remarks            = trim((string)($entry['remarks'] ?? ''));
+        $box_no             = trim((string)($entry['box_no'] ?? ''));
+        $box_no_or_area     = trim((string)($entry['box_no_or_area'] ?? ''));
+        $received_size      = trim((string)($entry['received_size'] ?? ''));
+        $required_size      = trim((string)($entry['required_size'] ?? ''));
+        $reason_req         = trim((string)($entry['reason_of_requirement'] ?? ''));
+        $uploaded_file_name = trim((string)($entry['uploaded_file_name'] ?? ''));
+
+        $allowed_types = [
+            'Size Issue — Cut list Error',
+            'Validation Error / Additional Requirement',
+            'Material missing / damaged',
+            'Scratch Issue',
+        ];
+        if (!in_array($query_type, $allowed_types, true)) {
+            $error_msg = 'Please select a valid Query Type.';
+            return null;
+        }
+        if ($remarks === '') {
+            $error_msg = 'Please enter Remarks.';
+            return null;
+        }
+
+        $save_box_no        = null;
+        $save_received_size = null;
+        $save_required_size = null;
+        $save_reason        = null;
+
+        if ($query_type === 'Size Issue — Cut list Error') {
+            if ($box_no === '' || $received_size === '' || $required_size === '') {
+                $error_msg = 'Please enter Box No, Received Size, and Required Size.';
+                return null;
+            }
+            $save_box_no        = $box_no;
+            $save_received_size = $received_size;
+            $save_required_size = $required_size;
+        } elseif ($query_type === 'Validation Error / Additional Requirement') {
+            if ($box_no_or_area === '' || $reason_req === '' || $required_size === '') {
+                $error_msg = 'Please enter Box No or Area, Reason of Requirement, and Required Size.';
+                return null;
+            }
+            $save_box_no        = $box_no_or_area;
+            $save_reason        = $reason_req;
+            $save_required_size = $required_size;
+        }
+
+        $allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'];
+        $file_name = null;
+
+        if ($uploaded_file_name !== '') {
+            $safe_name = basename($uploaded_file_name);
+            $ext = strtolower(pathinfo($safe_name, PATHINFO_EXTENSION));
+            if (preg_match('/^[a-zA-Z0-9_\.\-]+$/', $safe_name) && in_array($ext, $allowed_exts, true) && is_file(FCPATH . 'uploads/' . $safe_name)) {
+                $file_name = $safe_name;
+            }
+        }
+
+        if ($allow_direct_file && empty($file_name) && !empty($_FILES['file']['name'])) {
+            $upload_err = '';
+            $uploaded = $this->_upload_dispatch_query_file('file', $upload_err);
+            if (!empty($uploaded['file_name'])) {
+                $file_name = $uploaded['file_name'];
+            } else {
+                $error_msg = $upload_err !== '' ? $upload_err : 'File upload failed.';
+                return null;
+            }
+        }
+
+        if (empty($file_name)) {
+            $error_msg = 'File upload is mandatory. Please upload an image, video, or PDF before submitting.';
+            return null;
+        }
+
+        return [
+            'query_type'            => $query_type,
+            'box_no'                => $save_box_no,
+            'received_size'         => $save_received_size,
+            'required_size'         => $save_required_size,
+            'reason_of_requirement' => $save_reason,
+            'remarks'               => $remarks,
+            'file_name'             => $file_name,
+        ];
+    }
+
+    /**
+     * API: Raise one or multiple structured BOM 3 Item Queries with mandatory file proof
      * Endpoint: POST mobileapi/Client/bom3_add_query
      */
     public function bom3_add_query()
@@ -17290,16 +17378,8 @@ class Client extends CI_Controller
             $json = [];
         }
 
-        $dispatch_id        = (int)($json['bom3_dispatch_id'] ?? $json['dispatch_id'] ?? $this->input->post('bom3_dispatch_id', true) ?? $this->input->post('dispatch_id', true));
-        $client_id          = (int)($json['client_id'] ?? $this->input->post('client_id', true));
-        $query_type         = trim((string)($json['query_type'] ?? $this->input->post('query_type', true)));
-        $remarks            = trim((string)($json['remarks'] ?? $this->input->post('remarks', true)));
-        $box_no             = trim((string)($json['box_no'] ?? $this->input->post('box_no', true)));
-        $box_no_or_area     = trim((string)($json['box_no_or_area'] ?? $this->input->post('box_no_or_area', true)));
-        $received_size      = trim((string)($json['received_size'] ?? $this->input->post('received_size', true)));
-        $required_size      = trim((string)($json['required_size'] ?? $this->input->post('required_size', true)));
-        $reason_req         = trim((string)($json['reason_of_requirement'] ?? $this->input->post('reason_of_requirement', true)));
-        $uploaded_file_name = trim((string)($json['uploaded_file_name'] ?? $this->input->post('uploaded_file_name', true)));
+        $dispatch_id = (int)($json['bom3_dispatch_id'] ?? $json['dispatch_id'] ?? $this->input->post('bom3_dispatch_id', true) ?? $this->input->post('dispatch_id', true));
+        $client_id   = (int)($json['client_id'] ?? $this->input->post('client_id', true));
 
         if ($dispatch_id <= 0 || $client_id <= 0) {
             echo json_encode(['status' => false, 'message' => 'Invalid bom3_dispatch_id or client_id.']);
@@ -17321,111 +17401,116 @@ class Client extends CI_Controller
             return;
         }
 
-        $allowed_types = [
-            'Size Issue — Cut list Error',
-            'Validation Error / Additional Requirement',
-            'Material missing / damaged',
-            'Scratch Issue',
-        ];
-        if (!in_array($query_type, $allowed_types, true)) {
-            echo json_encode(['status' => false, 'message' => 'Please select a valid Query Type.']);
-            return;
-        }
-        if ($remarks === '') {
-            echo json_encode(['status' => false, 'message' => 'Please enter Remarks.']);
-            return;
+        $raw_queries = $json['queries'] ?? null;
+        if (!is_array($raw_queries)) {
+            $posted_qjson = trim((string)$this->input->post('queries_json', false));
+            if ($posted_qjson !== '') {
+                $raw_queries = json_decode($posted_qjson, true);
+            }
         }
 
-        $save_box_no        = null;
-        $save_received_size = null;
-        $save_required_size = null;
-        $save_reason        = null;
-
-        if ($query_type === 'Size Issue — Cut list Error') {
-            if ($box_no === '' || $received_size === '' || $required_size === '') {
-                echo json_encode(['status' => false, 'message' => 'Please enter Box No, Received Size, and Required Size.']);
+        $prepared_rows = [];
+        if (is_array($raw_queries)) {
+            if (empty($raw_queries)) {
+                echo json_encode(['status' => false, 'message' => 'Please add and save at least one valid query before submitting.']);
                 return;
             }
-            $save_box_no        = $box_no;
-            $save_received_size = $received_size;
-            $save_required_size = $required_size;
-        } elseif ($query_type === 'Validation Error / Additional Requirement') {
-            if ($box_no_or_area === '' || $reason_req === '' || $required_size === '') {
-                echo json_encode(['status' => false, 'message' => 'Please enter Box No or Area, Reason of Requirement, and Required Size.']);
+            foreach ($raw_queries as $idx => $entry) {
+                if (!is_array($entry)) {
+                    echo json_encode(['status' => false, 'message' => 'Invalid query entry #' . ($idx + 1) . '.']);
+                    return;
+                }
+                $err = '';
+                $clean = $this->_prepare_mobile_bom3_query_entry($entry, false, $err);
+                if (empty($clean)) {
+                    echo json_encode(['status' => false, 'message' => 'Query #' . ($idx + 1) . ': ' . $err]);
+                    return;
+                }
+                $prepared_rows[] = $clean;
+            }
+        } else {
+            $single_entry = [
+                'query_type'            => $json['query_type'] ?? $this->input->post('query_type', true),
+                'remarks'               => $json['remarks'] ?? $this->input->post('remarks', true),
+                'box_no'                => $json['box_no'] ?? $this->input->post('box_no', true),
+                'box_no_or_area'        => $json['box_no_or_area'] ?? $this->input->post('box_no_or_area', true),
+                'received_size'         => $json['received_size'] ?? $this->input->post('received_size', true),
+                'required_size'         => $json['required_size'] ?? $this->input->post('required_size', true),
+                'reason_of_requirement' => $json['reason_of_requirement'] ?? $this->input->post('reason_of_requirement', true),
+                'uploaded_file_name'    => $json['uploaded_file_name'] ?? $this->input->post('uploaded_file_name', true),
+            ];
+            $err = '';
+            $clean = $this->_prepare_mobile_bom3_query_entry($single_entry, true, $err);
+            if (empty($clean)) {
+                echo json_encode(['status' => false, 'message' => $err]);
                 return;
             }
-            $save_box_no        = $box_no_or_area;
-            $save_reason        = $reason_req;
-            $save_required_size = $required_size;
-        }
-
-        $allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'];
-        $file_name = null;
-
-        if ($uploaded_file_name !== '') {
-            $safe_name = basename($uploaded_file_name);
-            $ext = strtolower(pathinfo($safe_name, PATHINFO_EXTENSION));
-            if (preg_match('/^[a-zA-Z0-9_\.\-]+$/', $safe_name) && in_array($ext, $allowed_exts, true) && is_file(FCPATH . 'uploads/' . $safe_name)) {
-                $file_name = $safe_name;
-            }
-        }
-
-        if (empty($file_name) && !empty($_FILES['file']['name'])) {
-            $error_msg = '';
-            $uploaded = $this->_upload_dispatch_query_file('file', $error_msg);
-            if (!empty($uploaded['file_name'])) {
-                $file_name = $uploaded['file_name'];
-            } else {
-                echo json_encode(['status' => false, 'message' => $error_msg !== '' ? $error_msg : 'File upload failed.']);
-                return;
-            }
-        }
-
-        if (empty($file_name)) {
-            echo json_encode(['status' => false, 'message' => 'File upload is mandatory. Please upload an image, video, or PDF before submitting.']);
-            return;
+            $prepared_rows[] = $clean;
         }
 
         $now = date('Y-m-d H:i:s');
-        $insert_data = [
-            'bom3_dispatch_id'      => $dispatch_id,
-            'client_id'             => $client_id,
-            'query_type'            => $query_type,
-            'box_no'                => $save_box_no,
-            'received_size'         => $save_received_size,
-            'required_size'         => $save_required_size,
-            'reason_of_requirement' => $save_reason,
-            'remarks'               => $remarks,
-            'file_name'             => $file_name,
-            'uploaded_by'           => $logged_user_id,
-            'status'                => 'Pending',
-            'created_date'          => $now,
-            'updated_date'          => $now,
-        ];
-        $save = $this->db->insert('tbl_bom3_dispatch_item_query', $insert_data);
-        if (!$save) {
-            echo json_encode(['status' => false, 'message' => 'Failed to save BOM 3 query.']);
-            return;
-        }
-
-        $new_query_id = (int)$this->db->insert_id();
+        $inserted_items = [];
         $uploader_acc = $this->db->select('fullname')->where('user_id', $logged_user_id)->get('tbl_account_details')->row();
         $uploader_name = !empty($uploader_acc->fullname) ? $uploader_acc->fullname : 'Staff';
 
+        $this->db->trans_start();
+        foreach ($prepared_rows as $row_data) {
+            $insert_data = array_merge($row_data, [
+                'bom3_dispatch_id' => $dispatch_id,
+                'client_id'        => $client_id,
+                'uploaded_by'      => $logged_user_id,
+                'status'           => 'Pending',
+                'created_date'     => $now,
+                'updated_date'     => $now,
+            ]);
+            $this->db->insert('tbl_bom3_dispatch_item_query', $insert_data);
+            $new_id = (int)$this->db->insert_id();
+            $ext = strtolower(pathinfo($row_data['file_name'], PATHINFO_EXTENSION));
+            $inserted_items[] = [
+                'id'                    => $new_id,
+                'bom3_dispatch_id'      => $dispatch_id,
+                'client_id'             => $client_id,
+                'query_type'            => $row_data['query_type'],
+                'box_no'                => $row_data['box_no'],
+                'received_size'         => $row_data['received_size'],
+                'required_size'         => $row_data['required_size'],
+                'reason_of_requirement' => $row_data['reason_of_requirement'],
+                'remarks'               => $row_data['remarks'],
+                'file_name'             => $row_data['file_name'],
+                'file_url'              => base_url('uploads/' . $row_data['file_name']),
+                'is_image'              => in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true),
+                'is_video'              => in_array($ext, ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'], true),
+                'status'                => 'Pending',
+                'uploaded_by'           => $logged_user_id,
+                'uploaded_by_name'      => $uploader_name,
+                'created_date'          => $now,
+            ];
+        }
+        $this->db->trans_complete();
+
+        if ($this->db->trans_status() === FALSE || empty($inserted_items)) {
+            echo json_encode(['status' => false, 'message' => 'Failed to save BOM 3 queries.']);
+            return;
+        }
+
+        $inserted_count = count($inserted_items);
         if (function_exists('add_notification') && function_exists('show_notification') && function_exists('get_client_team_members')) {
             $team_members = get_client_team_members($client_id);
             if (!empty($team_members)) {
-                $client = $this->db->select('name')->where('client_id', $client_id)->get('tbl_client')->row();
-                $clientName = $client->name ?? 'N/A';
-                $msg = '[' . $query_type . '] BOM 3 Query for ' . $clientName . ' (' . ($dispatch_row->file_name ?? 'BOM 3 File') . ') has been raised';
+                $client_row = $this->db->select('name')->where('client_id', $client_id)->get('tbl_client')->row();
+                $clientName = $client_row->name ?? 'Client';
+                $types_summary = implode(', ', array_unique(array_column($prepared_rows, 'query_type')));
+                $message = ($inserted_count > 1)
+                    ? ($inserted_count . ' BOM 3 Queries [' . $types_summary . '] for ' . $clientName . ' (' . ($dispatch_row->file_name ?? 'BOM 3 File') . ') have been raised')
+                    : ('[' . $types_summary . '] BOM 3 Query for ' . $clientName . ' (' . ($dispatch_row->file_name ?? 'BOM 3 File') . ') has been raised');
                 foreach ($team_members as $member) {
                     if (in_array($member->member_profile, ['Project Coordinator', 'PM', 'Operation Manager'], true) && (int)$member->user_id !== $logged_user_id) {
                         add_notification([
                             'to_user_id'   => (int)$member->user_id,
                             'from_user_id' => $logged_user_id,
-                            'description'  => $msg,
+                            'description'  => $message,
                             'link'         => 'admin/client/details/' . $client_id . '/bom3_dispatch',
-                            'value'        => $msg,
+                            'value'        => $message,
                         ]);
                         show_notification([(int)$member->user_id]);
                     }
@@ -17434,31 +17519,11 @@ class Client extends CI_Controller
         }
 
         echo json_encode([
-            'status'  => true,
-            'message' => 'BOM 3 Query added successfully.',
-            'query'   => [
-                'id'                    => $new_query_id,
-                'bom3_dispatch_id'      => $dispatch_id,
-                'client_id'             => $client_id,
-                'query_type'            => $query_type,
-                'box_no'                => $save_box_no ?? '',
-                'received_size'         => $save_received_size ?? '',
-                'required_size'         => $save_required_size ?? '',
-                'reason_of_requirement' => $save_reason ?? '',
-                'remarks'               => $remarks,
-                'status'                => 'Pending',
-                'resolve_remarks'       => '',
-                'resolve_media'         => [],
-                'resolved_by'           => null,
-                'resolved_by_name'      => '',
-                'resolved_at'           => null,
-                'uploaded_by'           => $logged_user_id,
-                'uploaded_by_name'      => $uploader_name,
-                'file_name'             => $file_name,
-                'file_url'              => 'https://crm.hcinterior.in/uploads/' . rawurlencode(basename($file_name)),
-                'created_date'          => $now,
-                'updated_date'          => $now,
-            ],
+            'status'         => true,
+            'inserted_count' => $inserted_count,
+            'message'        => $inserted_count > 1 ? ($inserted_count . ' BOM 3 Queries raised successfully.') : 'BOM 3 Query raised successfully.',
+            'data'           => $inserted_count === 1 ? $inserted_items[0] : $inserted_items,
+            'items'          => $inserted_items,
         ]);
     }
 

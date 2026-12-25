@@ -1,5 +1,6 @@
-import { ClientProject, PhaseType, QCDesignItem, EscalationItem, EscalationComment, FinalValidationItem, OnSitePurchaseItem, OnSitePurchaseRequestItem, OnSitePurchaseLineItem, OnSitePurchasePhoto, OnSitePurchaseFormRow, PurchaseItemCategory, PurchaseItemBrand, PurchaseItemCategoryResponse, PurchaseItemBrandResponse, LooseFurnitureItem, DispatchItem, DispatchItemPermissions, DispatchQuery, BOMRecord, ApiBoqItem, ApiBoqListResponse, ApiExecutionTask, ApiExecutionTimelineResponse, ApiUpdateTimelineTaskPayload, ApiUpdateTimelineResponse, LatestBoqForJobOrderResponse, CreateJobOrderResponse, ClientJobOrdersResponse, AppJobOrder, BoqItemForJobOrder, BOM3MediaFile, BOM3DispatchDataResponse, MOMItem, CivilDrawing } from '../types';
+import { ClientProject, PhaseType, QCDesignItem, EscalationItem, EscalationComment, FinalValidationItem, OnSitePurchaseItem, OnSitePurchaseRequestItem, OnSitePurchaseLineItem, OnSitePurchasePhoto, OnSitePurchaseFormRow, PurchaseItemCategory, PurchaseItemBrand, PurchaseItemCategoryResponse, PurchaseItemBrandResponse, LooseFurnitureItem, DispatchItem, DispatchItemPermissions, DispatchQuery, BOMRecord, ApiBoqItem, ApiBoqListResponse, ApiExecutionTask, ApiExecutionTimelineResponse, ApiUpdateTimelineTaskPayload, ApiUpdateTimelineResponse, LatestBoqForJobOrderResponse, CreateJobOrderResponse, ClientJobOrdersResponse, AppJobOrder, BoqItemForJobOrder, BOM3MediaFile, BOM3DispatchDataResponse, MOMItem, CivilDrawing, MobileDashboardSummaryData } from '../types';
 import { isMobileApkEnvironment } from './authApi';
+import { getStoredAuthToken } from '../utils/sessionPersistence';
 
 export interface ApiAssignedTeamMember {
   role: string;
@@ -135,20 +136,10 @@ export function mapApiClientToClientProject(item: ApiClientItem): ClientProject 
   };
 }
 
-let lastSessionExpiredNotificationTime = 0;
-
 export function notifySessionExpired(message?: string) {
-  const now = Date.now();
-  if (now - lastSessionExpiredNotificationTime < 2500) {
-    return;
-  }
-  lastSessionExpiredNotificationTime = now;
-
-  if (typeof window !== 'undefined') {
-    const event = new CustomEvent('auth:session_expired', {
-      detail: { message: message || 'Session expired or logged in from another device. Please log in again.' }
-    });
-    window.dispatchEvent(event);
+  // Auto-logout disabled: users stay logged in across iOS/Android until explicit logout.
+  if (message) {
+    console.warn('Auth notice (non-fatal, staying logged in):', message);
   }
 }
 
@@ -175,8 +166,7 @@ export function checkAndNotifyTokenError(data: any): boolean {
   const isFail = data.status === false || data.status === 401 || data.code === 401 || data.success === false;
 
   if (isFail && msg && isTokenError(msg)) {
-    console.warn('Authentication/Token error detected from API:', msg);
-    notifySessionExpired(msg);
+    console.warn('Authentication/Token notice from API (keeping local session active):', msg);
     return true;
   }
   return false;
@@ -184,8 +174,7 @@ export function checkAndNotifyTokenError(data: any): boolean {
 
 async function safeParseJson<T>(res: Response): Promise<T | null> {
   if (res.status === 401) {
-    console.warn('HTTP 401 Unauthorized');
-    notifySessionExpired('Session expired or logged in from another device (HTTP 401)');
+    console.warn('HTTP 401 Unauthorized (keeping local session active)');
     return null;
   }
   try {
@@ -210,8 +199,8 @@ export function getEffectiveTokenAndUserId(providedToken?: string): { token: str
   let token = providedToken || '';
   let userId = '';
 
-  if (!token && typeof localStorage !== 'undefined') {
-    token = localStorage.getItem('auth_token') || '';
+  if (!token) {
+    token = getStoredAuthToken();
   }
 
   if (typeof localStorage !== 'undefined') {
@@ -270,11 +259,11 @@ async function fetchCrmEndpoint<T>(
   }
 
   const isApk = isMobileApkEnvironment();
-  const urls = isApk ? [directUrl, proxyUrl] : [proxyUrl, directUrl];
+  const urls = isApk ? [directUrl] : [proxyUrl, directUrl];
 
   for (const url of urls) {
     if (!url) continue;
-    if (typeof localStorage !== 'undefined' && !localStorage.getItem('auth_token')) return null;
+    if (!token && !getStoredAuthToken()) return null;
 
     // 1. Try JSON Body
     try {
@@ -363,12 +352,12 @@ export async function fetchClientList(
   }
 
   const isApk = isMobileApkEnvironment();
-  const targetUrls = isApk ? [DIRECT_URL, CLOUD_PROXY_URL] : [PROXY_URL, DIRECT_URL, CLOUD_PROXY_URL];
+  const targetUrls = isApk ? [DIRECT_URL] : [PROXY_URL, DIRECT_URL, CLOUD_PROXY_URL];
 
   for (const url of targetUrls) {
     if (!url) continue;
-    if (typeof localStorage !== 'undefined' && !localStorage.getItem('auth_token')) {
-      return { status: false, message: 'Session expired', data: [] };
+    if (!token && !getStoredAuthToken()) {
+      return { status: false, message: 'Authentication required', data: [] };
     }
 
     // 1. Try JSON Body
@@ -2536,6 +2525,23 @@ export interface AddDispatchQueryPayload {
   file?: File | null;
 }
 
+export interface BOM3QueryBatchItemPayload {
+  queryType: string;
+  boxNo?: string;
+  boxNoOrArea?: string;
+  receivedSize?: string;
+  requiredSize?: string;
+  reasonOfRequirement?: string;
+  remarks: string;
+  uploadedFileName: string;
+}
+
+export interface SubmitBOM3QueriesBatchPayload {
+  dispatchId: number | string;
+  clientId: number | string;
+  queries: BOM3QueryBatchItemPayload[];
+}
+
 function _uploadSingleQueryFileWithProgress(
   token: string,
   file: File,
@@ -2749,6 +2755,72 @@ export async function addDispatchQuery(
   );
 }
 
+export async function submitDispatchQueriesBatch(
+  token: string,
+  payload: SubmitBOM3QueriesBatchPayload
+): Promise<{ status: boolean; message: string; inserted_count?: number; items?: any[]; data?: any }> {
+  const { token: effectiveToken, userId } = getEffectiveTokenAndUserId(token);
+
+  const normalizedQueries = payload.queries.map((q) => ({
+    query_type: q.queryType || '',
+    box_no: q.boxNo || '',
+    box_no_or_area: q.boxNoOrArea || '',
+    received_size: q.receivedSize || '',
+    required_size: q.requiredSize || '',
+    reason_of_requirement: q.reasonOfRequirement || '',
+    remarks: q.remarks || '',
+    uploaded_file_name: q.uploadedFileName || '',
+  }));
+
+  const buildFormData = () => {
+    const formData = new FormData();
+    if (effectiveToken) formData.append('token', effectiveToken);
+    if (userId) formData.append('user_id', userId);
+    formData.append('dispatch_id', String(payload.dispatchId));
+    formData.append('client_id', String(payload.clientId));
+    formData.append('queries_json', JSON.stringify(normalizedQueries));
+    return formData;
+  };
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (effectiveToken) {
+    headers['Authorization'] = effectiveToken.startsWith('Bearer ') ? effectiveToken : `Bearer ${effectiveToken}`;
+    headers['token'] = effectiveToken;
+    headers['X-Api-Token'] = effectiveToken;
+  }
+
+  const urls = isMobileApkEnvironment()
+    ? [ADD_DISPATCH_QUERY_DIRECT_URL, ADD_DISPATCH_QUERY_PROXY_URL]
+    : [ADD_DISPATCH_QUERY_PROXY_URL, ADD_DISPATCH_QUERY_DIRECT_URL];
+
+  for (let i = 0; i < urls.length; i++) {
+    try {
+      const res = await fetch(urls[i], {
+        method: 'POST',
+        headers,
+        body: buildFormData(),
+      });
+      const parsed = await safeParseJson<any>(res);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          status: Boolean(parsed.status),
+          message: parsed.message || (parsed.status ? 'Dispatch queries added successfully.' : 'Failed to submit dispatch queries.'),
+          inserted_count: parsed.inserted_count,
+          items: Array.isArray(parsed.items) ? parsed.items : undefined,
+          data: parsed.data,
+        };
+      }
+      if (res.status !== 404 && i === urls.length - 1) {
+        return { status: false, message: `Server returned HTTP ${res.status}` };
+      }
+    } catch (e) {
+      console.warn(`POST ${urls[i]} failed:`, e);
+    }
+  }
+
+  return { status: false, message: 'Failed to submit dispatch queries.' };
+}
+
 export function uploadBOM3QueryMediaWithProgress(
   token: string,
   file: File,
@@ -2784,6 +2856,71 @@ export async function submitBOM3Query(
     message: res?.message || (res?.status ? 'BOM 3 Query added successfully.' : 'Failed to submit BOM 3 query.'),
     query: res?.query,
   };
+}
+
+export async function submitBOM3QueriesBatch(
+  token: string,
+  payload: SubmitBOM3QueriesBatchPayload
+): Promise<{ status: boolean; message: string; inserted_count?: number; items?: any[] }> {
+  const { token: effectiveToken, userId } = getEffectiveTokenAndUserId(token);
+
+  const normalizedQueries = payload.queries.map((q) => ({
+    query_type: q.queryType || '',
+    box_no: q.boxNo || '',
+    box_no_or_area: q.boxNoOrArea || '',
+    received_size: q.receivedSize || '',
+    required_size: q.requiredSize || '',
+    reason_of_requirement: q.reasonOfRequirement || '',
+    remarks: q.remarks || '',
+    uploaded_file_name: q.uploadedFileName || '',
+  }));
+
+  const buildFormData = () => {
+    const formData = new FormData();
+    if (effectiveToken) formData.append('token', effectiveToken);
+    if (userId) formData.append('user_id', userId);
+    formData.append('bom3_dispatch_id', String(payload.dispatchId));
+    formData.append('client_id', String(payload.clientId));
+    formData.append('queries_json', JSON.stringify(normalizedQueries));
+    return formData;
+  };
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (effectiveToken) {
+    headers['Authorization'] = effectiveToken.startsWith('Bearer ') ? effectiveToken : `Bearer ${effectiveToken}`;
+    headers['token'] = effectiveToken;
+    headers['X-Api-Token'] = effectiveToken;
+  }
+
+  const urls = isMobileApkEnvironment()
+    ? [BOM3_ADD_QUERY_DIRECT, BOM3_ADD_QUERY_PROXY]
+    : [BOM3_ADD_QUERY_PROXY, BOM3_ADD_QUERY_DIRECT];
+
+  for (let i = 0; i < urls.length; i++) {
+    try {
+      const res = await fetch(urls[i], {
+        method: 'POST',
+        headers,
+        body: buildFormData(),
+      });
+      const parsed = await safeParseJson<any>(res);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          status: Boolean(parsed.status),
+          message: parsed.message || (parsed.status ? 'BOM 3 Queries submitted successfully.' : 'Failed to submit BOM 3 queries.'),
+          inserted_count: parsed.inserted_count,
+          items: Array.isArray(parsed.items) ? parsed.items : undefined,
+        };
+      }
+      if (res.status !== 404 && i === urls.length - 1) {
+        return { status: false, message: `Server returned HTTP ${res.status}` };
+      }
+    } catch (e) {
+      console.warn(`POST ${urls[i]} failed:`, e);
+    }
+  }
+
+  return { status: false, message: 'Failed to submit BOM 3 queries.' };
 }
 
 export function uploadBOM3QueryResolveMediaWithProgress(
@@ -3704,6 +3841,24 @@ export async function fetchCivilDrawingList(
   });
 
   return { status: true, message: res.message, canEdit: Boolean(res.can_edit), items };
+}
+
+const MOBILE_DASHBOARD_SUMMARY_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/dashboard_summary';
+const MOBILE_DASHBOARD_SUMMARY_PROXY = '/crm-api/mobileapi/Client/dashboard_summary';
+
+export async function fetchMobileDashboardSummary(
+  token: string
+): Promise<MobileDashboardSummaryData | null> {
+  const res = await fetchCrmEndpoint<MobileDashboardSummaryData>(
+    MOBILE_DASHBOARD_SUMMARY_DIRECT,
+    MOBILE_DASHBOARD_SUMMARY_PROXY,
+    token,
+    {}
+  );
+  if (!res || !res.status) {
+    return null;
+  }
+  return res;
 }
 
 

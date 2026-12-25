@@ -5668,7 +5668,6 @@ if (!function_exists('get_client_list_tabs_config')) {
             ['active_id' => 14, 'label' => lang('Loose Furniture List'),          'url' => base_url('admin/client/loose_furniture_list'),   'permission' => ($user_type == 1 || $can('tab_loose_furniture_list'))],
             ['active_id' => 15, 'label' => 'Monthly Payment Plan',                'url' => base_url('admin/client/monthly_payment_plan'),   'permission' => ($user_type == 1 || $can('tab_monthly_payment_plan'))],
             ['active_id' => 16, 'label' => 'Payment Section',                     'url' => base_url('admin/client/payment_section'),        'permission' => ($user_type == 1 || $can('tab_payment_section'))],
-            ['active_id' => 21, 'label' => 'BOQ Comparison',                      'url' => base_url('admin/client/boq_comparison'),         'permission' => ($user_type == 1)],
         ];
     }
 }
@@ -6492,5 +6491,53 @@ if (!function_exists('get_clients_assigned_pm_supervisor_map')) {
             ];
         }
         return $result;
+    }
+}
+
+if (!function_exists('get_crm_canonical_regions')) {
+    /**
+     * Canonical CRM operational regions used across dropdown filters & assignments.
+     */
+    function get_crm_canonical_regions()
+    {
+        return ['Faridabad', 'Gurugram', 'Noida'];
+    }
+}
+
+if (!function_exists('normalize_crm_region')) {
+    /**
+     * Map spelling variants (e.g. Gurgaon -> Gurugram) to canonical region names, or return '' if non-canonical.
+     */
+    function normalize_crm_region($raw_region)
+    {
+        $clean = strtolower(trim((string)$raw_region));
+        if ($clean === '') {
+            return '';
+        }
+        $map = [
+            'noida'     => 'Noida',
+            'faridabad' => 'Faridabad',
+            'gurugram'  => 'Gurugram',
+            'gurgaon'   => 'Gurugram',
+        ];
+        return $map[$clean] ?? '';
+    }
+}
+
+if (!function_exists('get_crm_region_sql_aliases')) {
+    /**
+     * Return raw DB variants matching a canonical region so SQL filters match legacy spelling too.
+     */
+    function get_crm_region_sql_aliases($region)
+    {
+        $canon = normalize_crm_region($region);
+        if ($canon === 'Gurugram') {
+            return ['Gurugram', 'Gurgaon', 'gurgaon'];
+        }
+        if ($canon !== '') {
+            return [$canon];
+        }
+        $raw = trim((string)$region);
+        return $raw !== '' ? [$raw] : [];
     }
 }

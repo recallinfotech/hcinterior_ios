@@ -22,7 +22,7 @@ import {
 import type { UserData } from '../services/authApi';
 import { canAccessMobileTab } from '../utils/tabPermissions';
 
-export type TabType = 'dashboard' | 'attendance' | 'profile' | 'escalation' | 'checklist' | 'dispatch' | 'jobOrders';
+export type TabType = 'home' | 'dashboard' | 'attendance' | 'profile' | 'escalation' | 'checklist' | 'dispatch' | 'jobOrders';
 
 interface BottomNavProps {
   activeTab: string;

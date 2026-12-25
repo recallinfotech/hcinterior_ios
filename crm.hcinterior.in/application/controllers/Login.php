@@ -489,8 +489,10 @@ public function mobile_login()
     // App access permission check bypassed: All active users can access the Operation app
     $user_app_access = !empty($details->app_access) ? strtolower(trim($details->app_access)) : 'operation';
 
-    // Generate API token
+    // Generate API token (persistent multi-device token)
+    $this->load->helper('api_helper');
     $token = bin2hex(random_bytes(32));
+    register_user_api_token($user->user_id, $token, $device_type);
 
     // Update login + FCM token
     $update_data = [
@@ -629,8 +631,10 @@ public function mobile_login()
     $this->db->where('user_id', $user->user_id);
     $details = $this->db->get('tbl_account_details')->row();
 
-    // Generate API token
+    // Generate API token (persistent multi-device token)
+    $this->load->helper('api_helper');
     $token = bin2hex(random_bytes(32));
+    register_user_api_token($user->user_id, $token, $device_type);
 
     // Update login + FCM token
     $update_data = [
@@ -692,8 +696,11 @@ public function mobile_logout()
     $lng = $this->input->get_post('longitude', true) ?: ($raw_data['longitude'] ?? null);
     $location = $this->input->get_post('location', true) ?: ($raw_data['location'] ?? null);
 
+    $submitted_token = extract_request_api_token();
+    if (!empty($submitted_token)) {
+        revoke_api_token($user->user_id, $submitted_token);
+    }
     $update_user = [
-        'api_token'        => NULL,
         'fcm_token'        => NULL,
         'last_logout_time' => date('Y-m-d H:i:s')
     ];

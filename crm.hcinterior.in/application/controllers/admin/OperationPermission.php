@@ -67,7 +67,8 @@ class OperationPermission extends Admin_Controller
             'dispatch_item_field_check'     => 'Dispatch Item - Step 3: Field Dispatcher Check',
             'dispatch_item_status'          => 'Dispatch Item - Step 4: Dispatch Status (Item Received)',
             'dispatch_item_query_add'       => 'Dispatch Item - Step 5: Add / Raise Item Query',
-            'dispatch_item_query_resolve'   => 'Dispatch Item - Step 6: Resolve Item Query'
+            'dispatch_item_query_resolve'   => 'Dispatch Item - Step 6: Resolve Item Query',
+            'report_client_conversion'      => 'Reports - Client Conversion (User & Team Wise)'
         ];
         $seed_pc_keys = ['client_update_status', 'client_payment_plan'];
         $sync_name_keys = [
@@ -390,6 +391,13 @@ class OperationPermission extends Admin_Controller
                     'lead_payment_approve_reject',
                 ],
             ],
+            'reports_section' => [
+                'label' => '12. Reports & Analytics',
+                'icon'  => 'fa-bar-chart',
+                'keys'  => [
+                    'report_client_conversion',
+                ],
+            ],
         ];
 
         $by_key = [];
@@ -427,7 +435,7 @@ class OperationPermission extends Admin_Controller
         if (!empty($other)) {
             $groups[] = [
                 'key'         => 'other',
-                'label'       => '12. Other Permissions',
+                'label'       => '13. Other Permissions',
                 'icon'        => 'fa-cog',
                 'permissions' => $other,
             ];

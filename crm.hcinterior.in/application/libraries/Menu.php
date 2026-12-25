@@ -145,6 +145,46 @@ class Menu
             }
         }
 
+        // Dedicated Reports section (Admin always sees all; permitted roles can view Client Conversion Report)
+        $can_view_conversion_report = ($user_type == 1 || (function_exists('check_permission') && check_permission('report_client_conversion')));
+        $can_view_boq_comparison    = ($user_type == 1);
+        if ($can_view_conversion_report || $can_view_boq_comparison) {
+            $reports_items = [
+                [
+                    'menu_id' => '90042',
+                    'label'   => 'Reports',
+                    'link'    => '#',
+                    'icon'    => 'fa fa-bar-chart',
+                    'parent'  => '0',
+                    'sort'    => '14',
+                    'time'    => '2026-12-26 02:30:00',
+                ],
+            ];
+            if ($can_view_conversion_report) {
+                $reports_items[] = [
+                    'menu_id' => '90043',
+                    'label'   => 'Client Conversion Report',
+                    'link'    => 'admin/report/client_conversion',
+                    'icon'    => 'fa fa-exchange',
+                    'parent'  => '90042',
+                    'sort'    => '1',
+                    'time'    => '2026-12-26 02:30:01',
+                ];
+            }
+            if ($can_view_boq_comparison) {
+                $reports_items[] = [
+                    'menu_id' => '90044',
+                    'label'   => 'BOQ Comparison',
+                    'link'    => 'admin/report/boq_comparison',
+                    'icon'    => 'fa fa-line-chart',
+                    'parent'  => '90042',
+                    'sort'    => '2',
+                    'time'    => '2026-12-26 02:30:02',
+                ];
+            }
+            $user_menu = array_merge($user_menu, json_decode(json_encode($reports_items)));
+        }
+
         $user_menu = apply_filters('sidebar_menu', $user_menu);
 
         // Admin-only guard for Proposal Discount Settings
@@ -254,6 +294,21 @@ class Menu
     public function active_menu_id($id)
     {
         $CI = &get_instance();
+        $curUri = trim((string)$CI->uri->uri_string(), '/');
+        if ($id == '90042' && (
+            strpos($curUri, 'admin/report/client_conversion') === 0 ||
+            strpos($curUri, 'admin/report/boq_comparison') === 0 ||
+            strpos($curUri, 'admin/client/boq_comparison') === 0
+        )) {
+            return TRUE;
+        }
+        if ($id == '90043' && strpos($curUri, 'admin/report/client_conversion') === 0) {
+            return TRUE;
+        }
+        if ($id == '90044' && (strpos($curUri, 'admin/report/boq_comparison') === 0 || strpos($curUri, 'admin/client/boq_comparison') === 0)) {
+            return TRUE;
+        }
+
         $activeId = $CI->session->userdata('menu_active_id');
         if (!empty($activeId)) {
             foreach ($activeId as $v_activeId) {

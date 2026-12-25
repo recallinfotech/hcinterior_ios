@@ -4,6 +4,7 @@ import { CompanyLogo } from './CompanyLogo';
 import { Capacitor } from '@capacitor/core';
 import { loginUser, UserData } from '../services/authApi';
 import { getDynamicFcmToken } from '../services/fcmService';
+import { persistSession } from '../utils/sessionPersistence';
 
 interface LoginPageProps {
   onLoginSuccess: (userData: UserData, token: string) => void;
@@ -51,8 +52,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           (res.data as any)?.user_id ||
           'authenticated_session';
 
-        localStorage.setItem('auth_token', String(extractedToken));
-        localStorage.setItem('user_data', JSON.stringify(res.data));
+        persistSession(String(extractedToken), res.data);
 
         setSuccessMsg(res.message || 'Login successful!');
         setTimeout(() => {

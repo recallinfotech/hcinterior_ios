@@ -24,8 +24,11 @@ import {
   Video,
   Upload,
   AlertCircle,
+  AlertTriangle,
   Eye,
+  Pencil,
   Plus,
+  Save,
   Send,
   Paperclip,
   Check,
@@ -33,6 +36,8 @@ import {
   ChevronUp,
   Filter,
   ShieldCheck,
+  Trash2,
+  X,
   XCircle,
   Lock,
   Camera,
@@ -44,6 +49,7 @@ import {
   submitDispatchItemApprove,
   submitDispatchItemFieldCheck,
   submitDispatchItemReceivedStatus,
+  submitDispatchQueriesBatch,
   submitDispatchQueryResolve,
   uploadDispatchItemStepMediaWithProgress,
   uploadDispatchQueryMediaWithProgress,
@@ -451,7 +457,22 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
     new Set()
   );
 
-  // Modal 1: Add Query Modal
+  // Expanded dispatch card IDs (all cards collapsed by default on mobile)
+  const [expandedCardIds, setExpandedCardIds] = useState<Set<string | number>>(new Set());
+
+  const toggleCardExpand = (itemId: string | number) => {
+    setExpandedCardIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
+  };
+
+  // Modal 1: Add Query Modal (Batch multi-query + Unsaved Close Guard)
   const [queryModalItem, setQueryModalItem] = useState<DispatchItem | null>(null);
   const [queryType, setQueryType] = useState('');
   const [boxNo, setBoxNo] = useState('');
@@ -470,11 +491,31 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
   const [uploadError, setUploadError] = useState('');
   const [uploadedMedia, setUploadedMedia] = useState<UploadDispatchQueryMediaResult | null>(null);
   const [queryFormError, setQueryFormError] = useState('');
+  const [dqBatchWarning, setDqBatchWarning] = useState('');
   const [isSubmittingQuery, setIsSubmittingQuery] = useState(false);
+  const [dqSavedQueries, setDqSavedQueries] = useState<Array<{
+    queryType: string;
+    boxNo: string;
+    boxNoOrArea: string;
+    receivedSize: string;
+    requiredSize: string;
+    reasonOfRequirement: string;
+    remarks: string;
+    uploadedFileName: string;
+    origName: string;
+    fileUrl: string;
+    isImage?: boolean;
+    isVideo?: boolean;
+  }>>([]);
+  const [dqEditingIndex, setDqEditingIndex] = useState<number | null>(null);
+  const [dqEditorOpen, setDqEditorOpen] = useState<boolean>(true);
+  const [dqShowCloseConfirm, setDqShowCloseConfirm] = useState<boolean>(false);
 
   const uploadAbortRef = useRef<AbortController | null>(null);
   const queryDialogRef = useRef<HTMLDialogElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dqKeepEditingBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dqTypeSelectRef = useRef<HTMLSelectElement | null>(null);
 
   // Media preview modal (video / image)
   const [previewMedia, setPreviewMedia] = useState<{
@@ -525,6 +566,7 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
       uploadAbortRef.current.abort();
       uploadAbortRef.current = null;
     }
+    setDqEditingIndex(null);
     setQueryType('');
     setBoxNo('');
     setReceivedSize('');
@@ -542,19 +584,190 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
     setUploadError('');
     setUploadedMedia(null);
     setQueryFormError('');
+    setDqBatchWarning('');
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
+  const hasUnsavedDqDraft = () => {
+    if (!dqEditorOpen) return false;
+    return Boolean(
+      uploadState === 'uploading' ||
+      queryType.trim() ||
+      boxNo.trim() ||
+      receivedSize.trim() ||
+      requiredSize.trim() ||
+      boxNoOrArea.trim() ||
+      reasonOfRequirement.trim() ||
+      queryRemark.trim() ||
+      uploadedMedia?.file_name
+    );
+  };
+
   const openAddQueryModal = (item: DispatchItem) => {
     resetQueryFormState();
+    setDqSavedQueries([]);
+    setDqEditorOpen(true);
+    setDqShowCloseConfirm(false);
     setQueryModalItem(item);
   };
 
-  const closeAddQueryModal = () => {
+  const forceCloseAddQueryModal = () => {
     resetQueryFormState();
+    setDqSavedQueries([]);
+    setDqEditorOpen(true);
+    setDqShowCloseConfirm(false);
     setQueryModalItem(null);
+  };
+
+  const requestCloseAddQueryModal = () => {
+    if (isSubmittingQuery) return;
+    if (dqSavedQueries.length > 0 || hasUnsavedDqDraft()) {
+      setDqShowCloseConfirm(true);
+      requestAnimationFrame(() => dqKeepEditingBtnRef.current?.focus());
+      return;
+    }
+    forceCloseAddQueryModal();
+  };
+
+  const handleAddNewDqClick = () => {
+    setDqShowCloseConfirm(false);
+    setDqBatchWarning('');
+    if (dqEditorOpen && hasUnsavedDqDraft()) {
+      setQueryFormError('Please click "Save Query" or "Discard Draft" on the current query before adding another query.');
+      return;
+    }
+    resetQueryFormState();
+    setDqEditorOpen(true);
+    requestAnimationFrame(() => dqTypeSelectRef.current?.focus());
+  };
+
+  const handleDiscardDqDraft = () => {
+    resetQueryFormState();
+    if (dqSavedQueries.length > 0) {
+      setDqEditorOpen(false);
+    } else {
+      setDqEditorOpen(true);
+    }
+  };
+
+  const handleSaveDqEntry = () => {
+    setQueryFormError('');
+    setDqBatchWarning('');
+
+    if (!DISPATCH_QUERY_TYPES.includes(queryType as any)) {
+      setQueryFormError('Please select a Query Type.');
+      dqTypeSelectRef.current?.focus();
+      return;
+    }
+    if (queryType === 'Size Issue — Cut list Error') {
+      if (!boxNo.trim() || !receivedSize.trim() || !requiredSize.trim()) {
+        setQueryFormError('Please fill Box No, Received Size, and Required Size.');
+        return;
+      }
+    } else if (queryType === 'Validation Error / Additional Requirement') {
+      if (!boxNoOrArea.trim() || !reasonOfRequirement.trim() || !requiredSize.trim()) {
+        setQueryFormError('Please fill Box No or Area, Reason of Requirement, and Required Size.');
+        return;
+      }
+    }
+    if (!queryRemark.trim()) {
+      setQueryFormError('Please enter Remarks.');
+      return;
+    }
+    if (uploadState === 'uploading') {
+      setQueryFormError('Please wait for the file upload to complete before saving.');
+      return;
+    }
+    if (uploadState !== 'done' || !uploadedMedia?.file_name) {
+      setQueryFormError('Upload File is mandatory. Please select an image, video, or PDF and wait until upload finishes.');
+      return;
+    }
+
+    const entry = {
+      queryType,
+      boxNo: queryType === 'Size Issue — Cut list Error' ? boxNo.trim() : '',
+      boxNoOrArea: queryType === 'Validation Error / Additional Requirement' ? boxNoOrArea.trim() : '',
+      receivedSize: queryType === 'Size Issue — Cut list Error' ? receivedSize.trim() : '',
+      requiredSize:
+        queryType === 'Size Issue — Cut list Error' || queryType === 'Validation Error / Additional Requirement'
+          ? requiredSize.trim()
+          : '',
+      reasonOfRequirement: queryType === 'Validation Error / Additional Requirement' ? reasonOfRequirement.trim() : '',
+      remarks: queryRemark.trim(),
+      uploadedFileName: uploadedMedia.file_name,
+      origName: uploadedMedia.orig_name || selectedFile?.name || uploadedMedia.file_name,
+      fileUrl: uploadedMedia.file_url || localPreviewUrl || '',
+      isImage: uploadedMedia.is_image,
+      isVideo: uploadedMedia.is_video,
+    };
+
+    setDqSavedQueries((prev) => {
+      if (dqEditingIndex !== null && dqEditingIndex >= 0 && dqEditingIndex < prev.length) {
+        return prev.map((existing, i) => (i === dqEditingIndex ? entry : existing));
+      }
+      return [...prev, entry];
+    });
+
+    resetQueryFormState();
+    setDqEditorOpen(false);
+  };
+
+  const handleEditDqSaved = (idx: number) => {
+    const item = dqSavedQueries[idx];
+    if (!item) return;
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+    }
+    setDqShowCloseConfirm(false);
+    setDqBatchWarning('');
+    setQueryFormError('');
+    setDqEditingIndex(idx);
+    setDqEditorOpen(true);
+    setQueryType(item.queryType);
+    setBoxNo(item.boxNo);
+    setBoxNoOrArea(item.boxNoOrArea);
+    setReceivedSize(item.receivedSize);
+    setRequiredSize(item.requiredSize);
+    setReasonOfRequirement(item.reasonOfRequirement);
+    setQueryRemark(item.remarks);
+    setSelectedFile(null);
+    setLocalPreviewUrl(item.fileUrl || '');
+    setUploadedMedia({
+      status: true,
+      file_name: item.uploadedFileName,
+      orig_name: item.origName,
+      file_url: item.fileUrl,
+      is_image: item.isImage,
+      is_video: item.isVideo,
+      message: 'Uploaded',
+    });
+    setUploadState('done');
+    setUploadProgress(100);
+    setUploadStatusText(`Attached (${item.origName || item.uploadedFileName})`);
+    setUploadError('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    requestAnimationFrame(() => dqTypeSelectRef.current?.focus());
+  };
+
+  const handleRemoveDqSaved = (idx: number) => {
+    setDqSavedQueries((prev) => {
+      const next = prev.filter((_, i) => i !== idx);
+      if (dqEditingIndex === idx) {
+        resetQueryFormState();
+        setDqEditorOpen(next.length === 0);
+      } else if (dqEditingIndex !== null && dqEditingIndex > idx) {
+        setDqEditingIndex(dqEditingIndex - 1);
+      }
+      if (next.length === 0) {
+        setDqEditorOpen(true);
+      }
+      return next;
+    });
   };
 
   const handleQueryTypeChange = (nextType: string) => {
@@ -652,7 +865,7 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
     startMediaUpload(file, queryModalItem);
   };
 
-  const isQueryFormReady = useMemo(() => {
+  const isQueryEntryReady = useMemo(() => {
     if (isSubmittingQuery || uploadState === 'uploading') return false;
     if (!DISPATCH_QUERY_TYPES.includes(queryType as any)) return false;
     if (queryType === 'Size Issue — Cut list Error') {
@@ -842,42 +1055,22 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
     });
   };
 
-  // Add dispatch query submit
+  // Add dispatch queries batch submit
   const handleQuerySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!queryModalItem) return;
 
-    setQueryFormError('');
-
-    if (!DISPATCH_QUERY_TYPES.includes(queryType as any)) {
-      setQueryFormError('Please select a Query Type.');
-      return;
-    }
-
-    if (queryType === 'Size Issue — Cut list Error') {
-      if (!boxNo.trim() || !receivedSize.trim() || !requiredSize.trim()) {
-        setQueryFormError('Please fill Box No, Received Size, and Required Size.');
-        return;
-      }
-    } else if (queryType === 'Validation Error / Additional Requirement') {
-      if (!boxNoOrArea.trim() || !reasonOfRequirement.trim() || !requiredSize.trim()) {
-        setQueryFormError('Please fill Box No or Area, Reason of Requirement, and Required Size.');
-        return;
-      }
-    }
-
-    if (!queryRemark.trim()) {
-      setQueryFormError('Please enter Remarks.');
-      return;
-    }
-
+    setDqBatchWarning('');
     if (uploadState === 'uploading') {
-      setQueryFormError('Please wait for the file upload to complete before submitting.');
+      setDqBatchWarning('A file upload is still in progress. Please wait for it to finish.');
       return;
     }
-
-    if (uploadState !== 'done' || !uploadedMedia?.file_name) {
-      setQueryFormError('Upload File is mandatory. Please select an image, video, or PDF and wait until upload finishes.');
+    if (dqEditorOpen && hasUnsavedDqDraft()) {
+      setDqBatchWarning('You have an unsaved query draft open below. Please click "Save Query" to include it, or "Discard Draft" before submitting.');
+      return;
+    }
+    if (dqSavedQueries.length === 0) {
+      setDqBatchWarning('Please save at least one query using the "Save Query" button before submitting.');
       return;
     }
 
@@ -886,68 +1079,69 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
 
     setIsSubmittingQuery(true);
     try {
-      const res = await addDispatchQuery(authToken, {
+      const res = await submitDispatchQueriesBatch(authToken, {
         dispatchId,
         clientId,
-        queryType,
-        boxNo: boxNo.trim(),
-        boxNoOrArea: boxNoOrArea.trim(),
-        receivedSize: receivedSize.trim(),
-        requiredSize: requiredSize.trim(),
-        reasonOfRequirement: reasonOfRequirement.trim(),
-        remarks: queryRemark.trim(),
-        uploadedFileName: uploadedMedia.file_name,
+        queries: dqSavedQueries.map((q) => ({
+          queryType: q.queryType,
+          boxNo: q.boxNo || undefined,
+          boxNoOrArea: q.boxNoOrArea || undefined,
+          receivedSize: q.receivedSize || undefined,
+          requiredSize: q.requiredSize || undefined,
+          reasonOfRequirement: q.reasonOfRequirement || undefined,
+          remarks: q.remarks,
+          uploadedFileName: q.uploadedFileName,
+        })),
       });
 
       if (res && res.status) {
-        showToast?.('Dispatch query added successfully!');
-        const fallbackBoxNo =
-          queryType === 'Size Issue — Cut list Error'
-            ? boxNo.trim()
-            : queryType === 'Validation Error / Additional Requirement'
-              ? boxNoOrArea.trim()
-              : '';
-        const newQueryData: DispatchQuery = res.data
-          ? {
-              id: res.data.id || Math.random(),
-              dispatch_id: res.data.dispatch_id || dispatchId,
-              client_id: res.data.client_id || clientId,
-              query_type: res.data.query_type || queryType,
-              box_no: res.data.box_no || fallbackBoxNo,
-              received_size: res.data.received_size || (queryType === 'Size Issue — Cut list Error' ? receivedSize.trim() : ''),
-              required_size: res.data.required_size || requiredSize.trim(),
-              reason_of_requirement:
-                res.data.reason_of_requirement ||
-                (queryType === 'Validation Error / Additional Requirement' ? reasonOfRequirement.trim() : ''),
-              remarks: res.data.remarks || queryRemark.trim(),
-              uploaded_by: res.data.uploaded_by,
-              uploaded_by_name: res.data.uploaded_by_name || 'Me',
-              file_name: res.data.file_name || uploadedMedia.file_name || selectedFile?.name || '',
-              file_url: res.data.file_url || uploadedMedia.file_url || '',
-              created_date: res.data.created_date || new Date().toISOString().slice(0, 19).replace('T', ' '),
-            }
-          : {
-              id: Math.random(),
-              dispatch_id: dispatchId,
-              client_id: clientId,
-              query_type: queryType,
-              box_no: fallbackBoxNo,
-              received_size: queryType === 'Size Issue — Cut list Error' ? receivedSize.trim() : '',
-              required_size: requiredSize.trim(),
-              reason_of_requirement:
-                queryType === 'Validation Error / Additional Requirement' ? reasonOfRequirement.trim() : '',
-              remarks: queryRemark.trim(),
-              uploaded_by_name: 'Me',
-              file_name: uploadedMedia.file_name || selectedFile?.name || '',
-              file_url: uploadedMedia.file_url || '',
-              created_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
-            };
+        showToast?.(res.message || 'Dispatch queries added successfully!');
+        const returnedList: any[] = Array.isArray(res.items)
+          ? res.items
+          : Array.isArray(res.data)
+            ? res.data
+            : res.data
+              ? [res.data]
+              : [];
 
-        // Update local item queries list immediately
+        const newQueryEntries: DispatchQuery[] =
+          returnedList.length > 0
+            ? returnedList.map((r) => ({
+                id: r.id || Math.random(),
+                dispatch_id: r.dispatch_id || dispatchId,
+                client_id: r.client_id || clientId,
+                query_type: r.query_type || '',
+                box_no: r.box_no || '',
+                received_size: r.received_size || '',
+                required_size: r.required_size || '',
+                reason_of_requirement: r.reason_of_requirement || '',
+                remarks: r.remarks || '',
+                uploaded_by: r.uploaded_by,
+                uploaded_by_name: r.uploaded_by_name || 'Me',
+                file_name: r.file_name || '',
+                file_url: r.file_url || '',
+                created_date: r.created_date || new Date().toISOString().slice(0, 19).replace('T', ' '),
+              }))
+            : dqSavedQueries.map((q) => ({
+                id: Math.random(),
+                dispatch_id: dispatchId,
+                client_id: clientId,
+                query_type: q.queryType,
+                box_no: q.boxNo || q.boxNoOrArea || '',
+                received_size: q.receivedSize || '',
+                required_size: q.requiredSize || '',
+                reason_of_requirement: q.reasonOfRequirement || '',
+                remarks: q.remarks,
+                uploaded_by_name: 'Me',
+                file_name: q.uploadedFileName,
+                file_url: q.fileUrl || '',
+                created_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
+              }));
+
         setItems((prev) =>
           prev.map((i) => {
             if (i.id === dispatchId) {
-              const updatedQueries = [newQueryData, ...(i.queries || [])];
+              const updatedQueries = [...newQueryEntries, ...(i.queries || [])];
               return {
                 ...i,
                 queries: updatedQueries,
@@ -958,21 +1152,18 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
           })
         );
 
-        // Expand queries for this item so user sees their new query
         setExpandedQueriesItemIds((prev) => new Set(prev).add(dispatchId));
+        forceCloseAddQueryModal();
 
-        closeAddQueryModal();
-
-        // Optionally refresh in background
         if (onRefresh) {
           onRefresh();
         }
       } else {
-        setQueryFormError(res?.message || 'Failed to add dispatch query. Please try again.');
+        setDqBatchWarning(res?.message || 'Failed to add dispatch queries. Please try again.');
       }
     } catch (err: any) {
-      console.error('Add dispatch query error:', err);
-      setQueryFormError('Error submitting query: ' + (err?.message || 'Network error'));
+      console.error('Add dispatch queries error:', err);
+      setDqBatchWarning('Error submitting queries: ' + (err?.message || 'Network error'));
     } finally {
       setIsSubmittingQuery(false);
     }
@@ -1558,7 +1749,27 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
             )}
           </div>
         ) : (
-          currentPaginatedItems.map((item) => {
+          <>
+          {currentPaginatedItems.length > 1 && (
+            <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
+              <span>{currentPaginatedItems.length} items &mdash; tap any card to expand</span>
+              {(() => {
+                const allOpen = currentPaginatedItems.every((it) => expandedCardIds.has(it.id));
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedCardIds(allOpen ? new Set() : new Set(currentPaginatedItems.map((it) => it.id)))
+                    }
+                    className="font-bold text-sky-600 hover:text-sky-800 cursor-pointer"
+                  >
+                    {allOpen ? 'Collapse All' : 'Expand All'}
+                  </button>
+                );
+              })()}
+            </div>
+          )}
+          {currentPaginatedItems.map((item) => {
             const hasUploadFiles = Array.isArray(item.upload_file) && item.upload_file.length > 0;
             const primaryUploadFile = hasUploadFiles ? item.upload_file![0] : item.imageUrl;
             const statusLower = (item.status || '').toLowerCase();
@@ -1570,7 +1781,12 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
             const isReceivedDone = Number(item.is_recived) === 1;
             const queryList = item.queries || [];
             const queryCount = item.total_queries ?? queryList.length;
-            const isQueriesExpanded = expandedQueriesItemIds.has(item.id) || activeStepTab === 'step6';
+            const isCardExpanded = expandedCardIds.has(item.id);
+            const isQueriesExpanded =
+              expandedQueriesItemIds.has(item.id) ||
+              activeStepTab === 'step6' ||
+              activeStepTab === 'step5' ||
+              activeStepTab === 'overview';
             const canRaiseQueryOnItem = isApproved && isReceivedDone;
 
             const renderProofStrip = (title: string, mediaList?: BOM3MediaFile[], tone: 'emerald' | 'sky' | 'amber' = 'emerald') => {
@@ -1617,74 +1833,43 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
             return (
               <div
                 key={item.id}
-                className="bg-slate-50 rounded-xl p-4 border border-slate-200 hover:border-sky-300 transition-all space-y-3 text-xs text-slate-800 shadow-2xs"
+                className="bg-slate-50 rounded-xl border border-slate-200 hover:border-sky-300 transition-all text-xs text-slate-800 shadow-2xs overflow-hidden"
               >
-                {/* Header: Client info, Status, & Queries Badge */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start space-x-3 min-w-0 flex-1">
-                    <div className="w-12 h-12 rounded-lg overflow-hidden border border-slate-300 shrink-0 bg-white shadow-2xs flex items-center justify-center">
+                {/* Accordion Trigger Header: Client info, Status, Query Count & Chevron */}
+                <button
+                  type="button"
+                  aria-expanded={isCardExpanded}
+                  onClick={() => toggleCardExpand(item.id)}
+                  className="w-full p-3.5 text-left flex items-center justify-between gap-2.5 hover:bg-white/70 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center space-x-2.5 min-w-0 flex-1">
+                    <div className="w-10 h-10 rounded-lg overflow-hidden border border-slate-300 shrink-0 bg-white shadow-2xs flex items-center justify-center">
                       {primaryUploadFile ? (
                         getMediaKind(primaryUploadFile) === 'video' ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewMedia({
-                                url: primaryUploadFile,
-                                fileName: item.itemName || 'Dispatch Video',
-                                kind: 'video',
-                              })
-                            }
-                            className="w-full h-full flex items-center justify-center bg-purple-100 text-purple-700 hover:bg-purple-200 cursor-pointer"
-                            title="Play Dispatch Video"
-                          >
-                            <Video className="w-5 h-5" />
-                          </button>
+                          <div className="w-full h-full flex items-center justify-center bg-purple-100 text-purple-700">
+                            <Video className="w-4 h-4" />
+                          </div>
                         ) : getMediaKind(primaryUploadFile) === 'pdf' ? (
-                          <button
-                            type="button"
-                            onClick={() => openUrl(primaryUploadFile)}
-                            className="w-full h-full flex items-center justify-center bg-sky-50 text-sky-600 hover:bg-sky-100 cursor-pointer"
-                            title="Open Attachment"
-                          >
-                            <FileText className="w-5 h-5" />
-                          </button>
+                          <div className="w-full h-full flex items-center justify-center bg-sky-50 text-sky-600">
+                            <FileText className="w-4 h-4" />
+                          </div>
                         ) : (
                           <img
                             src={primaryUploadFile}
                             alt={item.itemName}
-                            className="w-full h-full object-cover cursor-pointer"
-                            onClick={() =>
-                              setPreviewMedia({
-                                url: primaryUploadFile,
-                                fileName: item.itemName || 'Dispatch Image',
-                                kind: 'image',
-                              })
-                            }
+                            className="w-full h-full object-cover"
                             onError={(e) => {
                               (e.target as HTMLElement).style.display = 'none';
                             }}
                           />
                         )
                       ) : (
-                        <ImageIcon className="w-5 h-5 text-slate-400" />
+                        <ImageIcon className="w-4 h-4 text-slate-400" />
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-                        Client
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                        <span className="font-extrabold text-sky-700 text-sm break-words leading-snug">
-                          {item.clientName}
-                        </span>
-                        <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-700 shrink-0">
-                          {item.clientId && item.clientId !== 'N/A' ? item.clientId : (item.client_id ? `HC${item.client_id}` : '-')}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                        <h4 className="font-bold text-slate-900 text-xs break-words">
-                          {item.itemName}
-                        </h4>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-slate-900 text-xs break-words">{item.itemName}</span>
                         {item.modular_type && (
                           <span
                             className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border ${
@@ -1697,7 +1882,70 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="mt-1.5 space-y-0.5 text-[11px]">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="font-bold text-sky-700 truncate">{item.clientName}</span>
+                        <span className="inline-flex items-center rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-700 shrink-0">
+                          {item.clientId && item.clientId !== 'N/A' ? item.clientId : (item.client_id ? `HC${item.client_id}` : '-')}
+                        </span>
+                        {queryCount > 0 && (
+                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                            {queryCount} {queryCount === 1 ? 'Query' : 'Queries'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-col items-end space-y-1">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-white text-[10px] font-extrabold uppercase shadow-xs flex items-center space-x-1 ${
+                          statusLower === 'approved'
+                            ? 'bg-emerald-600'
+                            : statusLower === 'reject'
+                              ? 'bg-red-600'
+                              : 'bg-amber-500'
+                        }`}
+                      >
+                        {statusLower === 'approved' ? (
+                          <CheckCircle2 className="w-3 h-3" />
+                        ) : statusLower === 'reject' ? (
+                          <XCircle className="w-3 h-3" />
+                        ) : (
+                          <Clock className="w-3 h-3" />
+                        )}
+                        <span>
+                          {statusLower === 'approved'
+                            ? 'Accepted'
+                            : statusLower === 'reject'
+                              ? 'Rejected'
+                              : item.status || 'Pending'}
+                        </span>
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                          isReceivedDone
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : isFieldChecked
+                              ? 'bg-sky-50 text-sky-700 border-sky-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {isReceivedDone ? 'Received' : isFieldChecked ? 'Field Dispatched' : 'Not Received'}
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                        isCardExpanded ? 'rotate-180 text-slate-700' : ''
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {isCardExpanded && (
+                  <div className="px-4 pb-4 pt-3 border-t border-slate-200/80 space-y-3 bg-white/50">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5 text-[11px]">
                         <p className="text-slate-700 flex items-start gap-1">
                           <User className="w-3 h-3 text-sky-600 shrink-0 mt-0.5" />
                           <span>
@@ -1711,70 +1959,19 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                           </span>
                         </p>
                       </div>
-                    </div>
-                  </div>
 
-                  <div className="flex flex-col items-end space-y-1 shrink-0">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-md text-white text-[10px] font-extrabold uppercase shadow-xs flex items-center space-x-1 ${
-                        statusLower === 'approved'
-                          ? 'bg-emerald-600'
-                          : statusLower === 'reject'
-                            ? 'bg-red-600'
-                            : 'bg-amber-500'
-                      }`}
-                    >
-                      {statusLower === 'approved' ? (
-                        <CheckCircle2 className="w-3 h-3" />
-                      ) : statusLower === 'reject' ? (
-                        <XCircle className="w-3 h-3" />
-                      ) : (
-                        <Clock className="w-3 h-3" />
+                      {queryCount > 0 && (effectivePerms.step5_query || effectivePerms.step6_resolve_query) && (
+                        <button
+                          type="button"
+                          onClick={() => toggleQueries(item.id)}
+                          className="text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full flex items-center space-x-1 transition-colors cursor-pointer"
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          <span>{queryCount} {queryCount === 1 ? 'Query' : 'Queries'}</span>
+                          {isQueriesExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                        </button>
                       )}
-                      <span>
-                        {statusLower === 'approved'
-                          ? 'Accepted'
-                          : statusLower === 'reject'
-                            ? 'Rejected'
-                            : item.status || 'Pending'}
-                      </span>
-                    </span>
-
-                    {isApproved && (
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center space-x-1 border ${
-                          isFieldChecked
-                            ? 'bg-sky-100 text-sky-800 border-sky-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200'
-                        }`}
-                      >
-                        <Truck className="w-3 h-3" />
-                        <span>{isFieldChecked ? 'Field Dispatched' : 'Field Check Pending'}</span>
-                      </span>
-                    )}
-
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                        isReceivedDone
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-slate-100 text-slate-600 border-slate-200'
-                      }`}
-                    >
-                      {isReceivedDone ? `Received${item.recived_date ? ` (${item.recived_date.slice(0, 10)})` : ''}` : 'Not Received'}
-                    </span>
-
-                    {queryCount > 0 && (effectivePerms.step5_query || effectivePerms.step6_resolve_query) && (
-                      <button
-                        onClick={() => toggleQueries(item.id)}
-                        className="text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full flex items-center space-x-1 transition-colors cursor-pointer"
-                      >
-                        <MessageSquare className="w-3 h-3" />
-                        <span>{queryCount} {queryCount === 1 ? 'Query' : 'Queries'}</span>
-                        {isQueriesExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                      </button>
-                    )}
-                  </div>
-                </div>
+                    </div>
 
                 {/* Details Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs pt-2.5 border-t border-slate-200/80">
@@ -1859,8 +2056,7 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                         const isQueryResolved = (q.status || 'Pending') === 'Resolved';
                         const canShowResolveBtn =
                           !isQueryResolved &&
-                          Boolean(effectivePerms.step6_resolve_query) &&
-                          (activeStepTab === 'step6' || activeStepTab === 'overview');
+                          Boolean(effectivePerms.step6_resolve_query);
 
                         return (
                           <div
@@ -2144,8 +2340,8 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {/* Step 2: Accept / Reject Button (Locked after Accept or Reject) */}
-                    {effectivePerms.step2_approve && (activeStepTab === 'step2' || activeStepTab === 'overview') && (
+                    {/* Step 2: Accept / Reject Button (shown inside expanded card whenever actionable, or always on Step 2 / Overview) */}
+                    {effectivePerms.step2_approve && (!isStep2Done || activeStepTab === 'step2' || activeStepTab === 'overview') && (
                       <button
                         type="button"
                         disabled={isStep2Done}
@@ -2159,8 +2355,8 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                       </button>
                     )}
 
-                    {/* Step 3: Field Dispatcher Check Button (Locked once Field Dispatched) */}
-                    {effectivePerms.step3_field_check && (activeStepTab === 'step3' || activeStepTab === 'overview') && (
+                    {/* Step 3: Field Dispatcher Check Button (shown inside expanded card whenever actionable, or always on Step 3 / Overview) */}
+                    {effectivePerms.step3_field_check && ((isApproved && !isFieldChecked) || activeStepTab === 'step3' || activeStepTab === 'overview') && (
                       isApproved ? (
                         isFieldChecked ? (
                           <span className="px-2.5 py-1.5 bg-sky-50 text-sky-700 border border-sky-200 rounded-lg text-[11px] font-bold flex items-center space-x-1">
@@ -2184,8 +2380,8 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                       )
                     )}
 
-                    {/* Step 4: Dispatch Status Button (Locked once Received) */}
-                    {effectivePerms.step4_status && (activeStepTab === 'step4' || activeStepTab === 'overview') && (
+                    {/* Step 4: Dispatch Status Button (shown inside expanded card whenever actionable, or always on Step 4 / Overview) */}
+                    {effectivePerms.step4_status && ((isApproved && isFieldChecked && !isReceivedDone) || activeStepTab === 'step4' || activeStepTab === 'overview') && (
                       isApproved && isFieldChecked ? (
                         isReceivedDone ? (
                           <button
@@ -2216,8 +2412,8 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                       )
                     )}
 
-                    {/* Step 5: Add Query Button (Requires Step 4 Approved + Received) */}
-                    {effectivePerms.step5_query && (activeStepTab === 'step5' || activeStepTab === 'overview') && (
+                    {/* Step 5: Add Query Button (always shown inside expanded card when permitted & ready, plus status chip on Step 5 / Overview) */}
+                    {effectivePerms.step5_query && (canRaiseQueryOnItem || activeStepTab === 'step5' || activeStepTab === 'overview') && (
                       canRaiseQueryOnItem ? (
                         <button
                           type="button"
@@ -2237,9 +2433,12 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                     )}
                   </div>
                 </div>
+                  </div>
+                )}
               </div>
             );
-          })
+          })}
+          </>
         )}
       </div>
 
@@ -2334,369 +2533,567 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
       <dialog
         ref={queryDialogRef}
         aria-labelledby="add-dispatch-query-title"
+        {...({ closedby: 'closerequest' } as any)}
         onCancel={(e) => {
           e.preventDefault();
-          closeAddQueryModal();
+          requestCloseAddQueryModal();
         }}
-        className="m-auto p-0 rounded-xl max-w-md w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
+        onClick={(e) => {
+          const dialog = queryDialogRef.current;
+          if (!dialog || e.target !== dialog) return;
+          const rect = dialog.getBoundingClientRect();
+          const inside =
+            rect.top <= e.clientY &&
+            e.clientY <= rect.top + rect.height &&
+            rect.left <= e.clientX &&
+            e.clientX <= rect.left + rect.width;
+          if (!inside) {
+            requestCloseAddQueryModal();
+          }
+        }}
+        className="m-auto p-0 rounded-xl max-w-lg w-[calc(100%-1.5rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
       >
         {queryModalItem && (
-          <div className="max-h-[90dvh] flex flex-col">
-            {/* Red Title Banner matching web design */}
+          <form onSubmit={handleQuerySubmit} noValidate className="max-h-[90dvh] flex flex-col">
+            {/* Red Title Banner */}
             <div className="bg-red-500 px-4 py-3 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center space-x-2">
                 <MessageSquare className="w-4 h-4" />
                 <h1 id="add-dispatch-query-title" className="text-sm font-bold tracking-wide">
-                  Add Item Query
+                  Add Item Queries (Batch)
                 </h1>
               </div>
               <button
                 type="button"
-                onClick={closeAddQueryModal}
+                disabled={isSubmittingQuery}
+                onClick={requestCloseAddQueryModal}
                 aria-label="Close Add Item Query modal"
-                className="text-white/85 hover:text-white cursor-pointer font-bold text-base px-1"
+                className="text-white/90 hover:text-white cursor-pointer rounded-md p-1 hover:bg-white/10"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleQuerySubmit} className="p-4 space-y-3.5 text-xs overflow-y-auto">
-              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-0.5">
-                <div className="text-[10px] text-slate-400 uppercase font-bold">Dispatch Item Details</div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-bold text-slate-800">{queryModalItem.itemName}</span>
-                  {queryModalItem.modular_type && (
-                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${queryModalItem.modular_type === 'Full' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
-                      {queryModalItem.modular_type}
-                    </span>
-                  )}
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  Client: <span className="font-semibold text-slate-700">{queryModalItem.clientName}</span> ({queryModalItem.clientId}) | Dispatch ID: #{queryModalItem.id}
-                </div>
-              </div>
-
-              {queryFormError && (
-                <div
-                  role="alert"
-                  className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 flex items-start space-x-2 text-[11px] font-medium"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
-                  <span>{queryFormError}</span>
-                </div>
-              )}
-
-              {/* Dropdown ABOVE Remarks */}
-              <div>
-                <label htmlFor="dq-query-type" className="block text-slate-700 font-bold mb-1">
-                  Query Type <span className="text-red-500" aria-hidden="true">*</span>
-                </label>
-                <select
-                  id="dq-query-type"
-                  name="query_type"
-                  value={queryType}
-                  onChange={(e) => handleQueryTypeChange(e.target.value)}
-                  required
-                  autoFocus
-                  className="w-full min-h-[42px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-red-500 cursor-pointer"
-                >
-                  <option value="">-- Select Query Type --</option>
-                  {DISPATCH_QUERY_TYPES.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Conditional Fields for Option 1 */}
-              {queryType === 'Size Issue — Cut list Error' && (
-                <div className="bg-amber-50/70 border border-amber-200 rounded-lg p-3 space-y-2.5">
+            {dqShowCloseConfirm && (
+              <div
+                role="alertdialog"
+                aria-labelledby="dq-close-confirm-title"
+                className="border-b-2 border-orange-400 bg-orange-50 px-4 py-3 text-xs shrink-0 space-y-2"
+              >
+                <div className="flex items-start gap-2 text-orange-900">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-orange-600" />
                   <div>
-                    <label htmlFor="dq-box-no" className="block text-slate-700 font-bold mb-1">
-                      Box No <span className="text-red-500" aria-hidden="true">*</span>
-                    </label>
-                    <input
-                      id="dq-box-no"
-                      type="text"
-                      name="box_no"
-                      value={boxNo}
-                      onChange={(e) => {
-                        setBoxNo(e.target.value);
-                        setQueryFormError('');
-                      }}
-                      placeholder="Enter Box No"
-                      required
-                      className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label htmlFor="dq-received-size" className="block text-slate-700 font-bold mb-1">
-                        Received Size <span className="text-red-500" aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id="dq-received-size"
-                        type="text"
-                        name="received_size"
-                        value={receivedSize}
-                        onChange={(e) => {
-                          setReceivedSize(e.target.value);
-                          setQueryFormError('');
-                        }}
-                        placeholder="e.g. 600x450 mm"
-                        required
-                        className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
-                      />
+                    <div id="dq-close-confirm-title" className="font-bold">
+                      Are you sure you want to discard and close?
                     </div>
-                    <div>
-                      <label htmlFor="dq-required-size-opt1" className="block text-slate-700 font-bold mb-1">
-                        Required Size <span className="text-red-500" aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id="dq-required-size-opt1"
-                        type="text"
-                        name="required_size"
-                        value={requiredSize}
-                        onChange={(e) => {
-                          setRequiredSize(e.target.value);
-                          setQueryFormError('');
-                        }}
-                        placeholder="e.g. 650x450 mm"
-                        required
-                        className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
-                      />
-                    </div>
+                    <p className="mt-0.5 text-[11px] text-orange-800">
+                      You have{' '}
+                      {[
+                        dqSavedQueries.length > 0
+                          ? `${dqSavedQueries.length} saved quer${dqSavedQueries.length === 1 ? 'y' : 'ies'} not submitted yet`
+                          : '',
+                        hasUnsavedDqDraft() ? 'an unsaved query draft in the editor' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' and ')}
+                      . Closing now will lose all unsaved and unsubmitted data.
+                    </p>
                   </div>
                 </div>
-              )}
+                <div className="flex justify-end gap-2">
+                  <button
+                    ref={dqKeepEditingBtnRef}
+                    type="button"
+                    onClick={() => setDqShowCloseConfirm(false)}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Keep Editing
+                  </button>
+                  <button
+                    type="button"
+                    onClick={forceCloseAddQueryModal}
+                    className="rounded-lg bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-red-700 cursor-pointer"
+                  >
+                    Yes, Discard &amp; Close
+                  </button>
+                </div>
+              </div>
+            )}
 
-              {/* Conditional Fields for Option 2 */}
-              {queryType === 'Validation Error / Additional Requirement' && (
-                <div className="bg-sky-50/70 border border-sky-200 rounded-lg p-3 space-y-2.5">
-                  <div>
-                    <label htmlFor="dq-box-no-area" className="block text-slate-700 font-bold mb-1">
-                      Box No or Area <span className="text-red-500" aria-hidden="true">*</span>
-                    </label>
-                    <input
-                      id="dq-box-no-area"
-                      type="text"
-                      name="box_no_or_area"
-                      value={boxNoOrArea}
-                      onChange={(e) => {
-                        setBoxNoOrArea(e.target.value);
-                        setQueryFormError('');
-                      }}
-                      placeholder="Enter Box No or Area (e.g. Kitchen Tall Unit)"
-                      required
-                      className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
-                    />
+            <div className="p-4 space-y-3 text-xs overflow-y-auto flex-1">
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 flex items-center justify-between gap-2">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-[10px] text-slate-400 uppercase font-bold">Dispatch Item Details</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold text-slate-800 truncate">{queryModalItem.itemName}</span>
+                    {queryModalItem.modular_type && (
+                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${queryModalItem.modular_type === 'Full' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
+                        {queryModalItem.modular_type}
+                      </span>
+                    )}
                   </div>
-                  <div>
-                    <label htmlFor="dq-reason" className="block text-slate-700 font-bold mb-1">
-                      Reason of Requirement <span className="text-red-500" aria-hidden="true">*</span>
-                    </label>
-                    <input
-                      id="dq-reason"
-                      type="text"
-                      name="reason_of_requirement"
-                      value={reasonOfRequirement}
-                      onChange={(e) => {
-                        setReasonOfRequirement(e.target.value);
-                        setQueryFormError('');
-                      }}
-                      placeholder="Enter reason of requirement"
-                      required
-                      className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="dq-required-size-opt2" className="block text-slate-700 font-bold mb-1">
-                      Required Size <span className="text-red-500" aria-hidden="true">*</span>
-                    </label>
-                    <input
-                      id="dq-required-size-opt2"
-                      type="text"
-                      name="required_size"
-                      value={requiredSize}
-                      onChange={(e) => {
-                        setRequiredSize(e.target.value);
-                        setQueryFormError('');
-                      }}
-                      placeholder="Enter required size"
-                      required
-                      className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
-                    />
+                  <div className="text-[11px] text-slate-500">
+                    Client: <span className="font-semibold text-slate-700">{queryModalItem.clientName}</span> ({queryModalItem.clientId}) | ID: #{queryModalItem.id}
                   </div>
                 </div>
-              )}
-
-              {/* Remarks */}
-              <div>
-                <label htmlFor="dq-remarks" className="block text-slate-700 font-bold mb-1">
-                  Remarks <span className="text-red-500" aria-hidden="true">*</span>
-                </label>
-                <textarea
-                  id="dq-remarks"
-                  name="remarks"
-                  rows={3}
-                  value={queryRemark}
-                  onChange={(e) => {
-                    setQueryRemark(e.target.value);
-                    setQueryFormError('');
-                  }}
-                  className="w-full bg-white border border-slate-300 rounded-md p-2.5 text-xs text-slate-800 focus:outline-none focus:border-red-500 shadow-2xs resize-y"
-                  placeholder="Enter dispatch query remarks..."
-                  required
-                />
+                <button
+                  type="button"
+                  onClick={handleAddNewDqClick}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add New Query</span>
+                </button>
               </div>
 
-              {/* Mandatory Upload File (Image, Video, PDF) with Live Processing Progress Bar */}
-              <div>
-                <label htmlFor="dq-file-upload" className="block text-slate-700 font-bold mb-1">
-                  Upload File <span className="text-red-500" aria-hidden="true">*</span>
-                  <span className="text-slate-400 font-normal ml-1">(Image, Video, or PDF — Mandatory)</span>
-                </label>
-                <div className="border border-slate-300 rounded-lg p-2.5 bg-slate-50/60 space-y-2.5">
-                  <div className="flex items-center gap-2">
-                    <input
-                      ref={fileInputRef}
-                      id="dq-file-upload"
-                      type="file"
-                      accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp"
-                      onChange={handleQueryFileChange}
-                      className="block w-full text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-red-700 hover:file:bg-red-100 cursor-pointer"
-                    />
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                    Saved Queries Ready to Submit ({dqSavedQueries.length})
+                  </span>
+                </div>
+                {dqSavedQueries.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-center text-[11px] text-slate-500">
+                    No queries saved yet. Fill the query form below and click <strong>Save Query</strong>.
                   </div>
-
-                  {/* Live Upload Progress Bar & Processing Status */}
-                  {uploadState !== 'idle' && (
-                    <div
-                      role="status"
-                      aria-live="polite"
-                      className={`rounded-md border p-2.5 space-y-1.5 ${
-                        uploadState === 'done'
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                          : uploadState === 'error'
-                            ? 'bg-red-50 border-red-200 text-red-700'
-                            : 'bg-sky-50 border-sky-200 text-sky-800'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
-                        <span className="flex items-center space-x-1.5 truncate">
-                          {uploadState === 'uploading' && (
-                            <Upload className="w-3.5 h-3.5 animate-pulse text-sky-600 shrink-0" />
-                          )}
-                          {uploadState === 'done' && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          )}
-                          {uploadState === 'error' && (
-                            <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                          )}
-                          <span className="truncate">
-                            {uploadState === 'error' ? uploadError : uploadStatusText}
+                ) : (
+                  <div className="space-y-2">
+                    {dqSavedQueries.map((item, idx) => (
+                      <div
+                        key={`dq-saved-${idx}`}
+                        className={`rounded-xl border p-2.5 space-y-1 ${
+                          dqEditingIndex === idx ? 'border-indigo-400 bg-indigo-50/50' : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-bold text-slate-900">
+                            #{idx + 1} — {item.queryType}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleEditDqSaved(idx)}
+                              aria-label={`Edit query ${idx + 1}`}
+                              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveDqSaved(idx)}
+                              aria-label={`Remove query ${idx + 1}`}
+                              className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100 inline-flex items-center cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        {item.queryType === 'Size Issue — Cut list Error' && (
+                          <div className="flex flex-wrap gap-1.5 text-[10px]">
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">Box: {item.boxNo}</span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">Rec: {item.receivedSize}</span>
+                            <span className="rounded bg-sky-100 px-1.5 py-0.5 font-semibold text-sky-800">Req: {item.requiredSize}</span>
+                          </div>
+                        )}
+                        {item.queryType === 'Validation Error / Additional Requirement' && (
+                          <div className="flex flex-wrap gap-1.5 text-[10px]">
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">Box/Area: {item.boxNoOrArea}</span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">Reason: {item.reasonOfRequirement}</span>
+                            <span className="rounded bg-sky-100 px-1.5 py-0.5 font-semibold text-sky-800">Req: {item.requiredSize}</span>
+                          </div>
+                        )}
+                        <div className="text-[11px] text-slate-600 break-words">
+                          <span className="font-semibold text-slate-700">Remark:</span> {item.remarks}
+                        </div>
+                        {item.fileUrl ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewMedia({
+                                url: item.fileUrl,
+                                fileName: item.origName,
+                                kind: item.isVideo ? 'video' : item.isImage ? 'image' : getMediaKind(item.origName || item.fileUrl),
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>{item.origName || item.uploadedFileName}</span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>{item.origName || item.uploadedFileName}</span>
                           </span>
-                        </span>
-                        {uploadState === 'uploading' && (
-                          <span className="font-mono shrink-0">{uploadProgress}%</span>
                         )}
                       </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-                      {uploadState === 'uploading' && (
-                        <div className="space-y-1">
-                          <progress
-                            value={uploadProgress}
-                            max={100}
-                            aria-label="Upload processing progress"
-                            className="w-full h-2 accent-sky-600 rounded overflow-hidden"
+              {dqBatchWarning && (
+                <div
+                  role="alert"
+                  className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 flex items-start space-x-2 text-[11px] font-semibold"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                  <span>{dqBatchWarning}</span>
+                </div>
+              )}
+
+              {dqEditorOpen && (
+                <div className="rounded-xl border border-slate-300 bg-white p-3 space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="font-bold text-slate-800">
+                      {dqEditingIndex !== null
+                        ? `Edit Saved Query #${dqEditingIndex + 1}`
+                        : `Query Entry #${dqSavedQueries.length + 1}`}
+                    </span>
+                    {dqEditingIndex !== null && (
+                      <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                        Editing
+                      </span>
+                    )}
+                  </div>
+
+                  {queryFormError && (
+                    <div
+                      role="alert"
+                      className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 flex items-start space-x-2 text-[11px] font-medium"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                      <span>{queryFormError}</span>
+                    </div>
+                  )}
+
+                  {/* Dropdown ABOVE Remarks */}
+                  <div>
+                    <label htmlFor="dq-query-type" className="block text-slate-700 font-bold mb-1">
+                      Query Type <span className="text-red-500" aria-hidden="true">*</span>
+                    </label>
+                    <select
+                      ref={dqTypeSelectRef}
+                      id="dq-query-type"
+                      name="query_type"
+                      value={queryType}
+                      onChange={(e) => handleQueryTypeChange(e.target.value)}
+                      autoFocus
+                      className="w-full min-h-[42px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-red-500 cursor-pointer"
+                    >
+                      <option value="">-- Select Query Type --</option>
+                      {DISPATCH_QUERY_TYPES.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Conditional Fields for Option 1 */}
+                  {queryType === 'Size Issue — Cut list Error' && (
+                    <div className="bg-amber-50/70 border border-amber-200 rounded-lg p-3 space-y-2.5">
+                      <div>
+                        <label htmlFor="dq-box-no" className="block text-slate-700 font-bold mb-1">
+                          Box No <span className="text-red-500" aria-hidden="true">*</span>
+                        </label>
+                        <input
+                          id="dq-box-no"
+                          type="text"
+                          name="box_no"
+                          value={boxNo}
+                          onChange={(e) => {
+                            setBoxNo(e.target.value);
+                            setQueryFormError('');
+                          }}
+                          placeholder="Enter Box No"
+                          className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label htmlFor="dq-received-size" className="block text-slate-700 font-bold mb-1">
+                            Received Size <span className="text-red-500" aria-hidden="true">*</span>
+                          </label>
+                          <input
+                            id="dq-received-size"
+                            type="text"
+                            name="received_size"
+                            value={receivedSize}
+                            onChange={(e) => {
+                              setReceivedSize(e.target.value);
+                              setQueryFormError('');
+                            }}
+                            placeholder="e.g. 600x450 mm"
+                            className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
                           />
-                          {uploadTotalBytes > 0 && (
-                            <div className="text-[10px] text-sky-700 flex justify-between">
-                              <span>{formatBytes(uploadLoadedBytes)} uploaded</span>
-                              <span>Total: {formatBytes(uploadTotalBytes)}</span>
+                        </div>
+                        <div>
+                          <label htmlFor="dq-required-size-opt1" className="block text-slate-700 font-bold mb-1">
+                            Required Size <span className="text-red-500" aria-hidden="true">*</span>
+                          </label>
+                          <input
+                            id="dq-required-size-opt1"
+                            type="text"
+                            name="required_size"
+                            value={requiredSize}
+                            onChange={(e) => {
+                              setRequiredSize(e.target.value);
+                              setQueryFormError('');
+                            }}
+                            placeholder="e.g. 650x450 mm"
+                            className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Conditional Fields for Option 2 */}
+                  {queryType === 'Validation Error / Additional Requirement' && (
+                    <div className="bg-sky-50/70 border border-sky-200 rounded-lg p-3 space-y-2.5">
+                      <div>
+                        <label htmlFor="dq-box-no-area" className="block text-slate-700 font-bold mb-1">
+                          Box No or Area <span className="text-red-500" aria-hidden="true">*</span>
+                        </label>
+                        <input
+                          id="dq-box-no-area"
+                          type="text"
+                          name="box_no_or_area"
+                          value={boxNoOrArea}
+                          onChange={(e) => {
+                            setBoxNoOrArea(e.target.value);
+                            setQueryFormError('');
+                          }}
+                          placeholder="Enter Box No or Area (e.g. Kitchen Tall Unit)"
+                          className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="dq-reason" className="block text-slate-700 font-bold mb-1">
+                          Reason of Requirement <span className="text-red-500" aria-hidden="true">*</span>
+                        </label>
+                        <input
+                          id="dq-reason"
+                          type="text"
+                          name="reason_of_requirement"
+                          value={reasonOfRequirement}
+                          onChange={(e) => {
+                            setReasonOfRequirement(e.target.value);
+                            setQueryFormError('');
+                          }}
+                          placeholder="Enter reason of requirement"
+                          className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="dq-required-size-opt2" className="block text-slate-700 font-bold mb-1">
+                          Required Size <span className="text-red-500" aria-hidden="true">*</span>
+                        </label>
+                        <input
+                          id="dq-required-size-opt2"
+                          type="text"
+                          name="required_size"
+                          value={requiredSize}
+                          onChange={(e) => {
+                            setRequiredSize(e.target.value);
+                            setQueryFormError('');
+                          }}
+                          placeholder="Enter required size"
+                          className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Remarks */}
+                  <div>
+                    <label htmlFor="dq-remarks" className="block text-slate-700 font-bold mb-1">
+                      Remarks <span className="text-red-500" aria-hidden="true">*</span>
+                    </label>
+                    <textarea
+                      id="dq-remarks"
+                      name="remarks"
+                      rows={2}
+                      value={queryRemark}
+                      onChange={(e) => {
+                        setQueryRemark(e.target.value);
+                        setQueryFormError('');
+                      }}
+                      className="w-full bg-white border border-slate-300 rounded-md p-2.5 text-xs text-slate-800 focus:outline-none focus:border-red-500 shadow-2xs resize-y"
+                      placeholder="Enter dispatch query remarks..."
+                    />
+                  </div>
+
+                  {/* Mandatory Upload File (Image, Video, PDF) with Live Processing Progress Bar */}
+                  <div>
+                    <label htmlFor="dq-file-upload" className="block text-slate-700 font-bold mb-1">
+                      Upload File <span className="text-red-500" aria-hidden="true">*</span>
+                      <span className="text-slate-400 font-normal ml-1">(Image, Video, or PDF — Mandatory)</span>
+                    </label>
+                    <div className="border border-slate-300 rounded-lg p-2.5 bg-slate-50/60 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          ref={fileInputRef}
+                          id="dq-file-upload"
+                          type="file"
+                          accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp"
+                          onChange={handleQueryFileChange}
+                          className="block w-full text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-red-700 hover:file:bg-red-100 cursor-pointer"
+                        />
+                      </div>
+
+                      {/* Live Upload Progress Bar & Processing Status */}
+                      {uploadState !== 'idle' && (
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          className={`rounded-md border p-2.5 space-y-1.5 ${
+                            uploadState === 'done'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : uploadState === 'error'
+                                ? 'bg-red-50 border-red-200 text-red-700'
+                                : 'bg-sky-50 border-sky-200 text-sky-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                            <span className="flex items-center space-x-1.5 truncate">
+                              {uploadState === 'uploading' && (
+                                <Upload className="w-3.5 h-3.5 animate-pulse text-sky-600 shrink-0" />
+                              )}
+                              {uploadState === 'done' && (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              )}
+                              {uploadState === 'error' && (
+                                <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                              )}
+                              <span className="truncate">
+                                {uploadState === 'error' ? uploadError : uploadStatusText}
+                              </span>
+                            </span>
+                            {uploadState === 'uploading' && (
+                              <span className="font-mono shrink-0">{uploadProgress}%</span>
+                            )}
+                          </div>
+
+                          {uploadState === 'uploading' && (
+                            <div className="space-y-1">
+                              <progress
+                                value={uploadProgress}
+                                max={100}
+                                aria-label="Upload processing progress"
+                                className="w-full h-2 accent-sky-600 rounded overflow-hidden"
+                              />
+                              {uploadTotalBytes > 0 && (
+                                <div className="text-[10px] text-sky-700 flex justify-between">
+                                  <span>{formatBytes(uploadLoadedBytes)} uploaded</span>
+                                  <span>Total: {formatBytes(uploadTotalBytes)}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {uploadState === 'error' && selectedFile && queryModalItem && (
+                            <button
+                              type="button"
+                              onClick={() => startMediaUpload(selectedFile, queryModalItem)}
+                              className="text-[11px] font-bold text-red-700 underline hover:text-red-900 cursor-pointer"
+                            >
+                              Retry Upload
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Selected / Uploaded Media Preview */}
+                      {(selectedFile || uploadedMedia?.file_url) && localPreviewUrl && uploadState !== 'error' && (
+                        <div className="bg-white border border-slate-200 rounded-md p-2 space-y-1.5">
+                          {getMediaKind(selectedFile?.name || uploadedMedia?.orig_name || localPreviewUrl) === 'video' ? (
+                            <video
+                              src={localPreviewUrl}
+                              controls
+                              playsInline
+                              preload="metadata"
+                              className="w-full max-h-44 rounded bg-black object-contain"
+                            />
+                          ) : getMediaKind(selectedFile?.name || uploadedMedia?.orig_name || localPreviewUrl) === 'image' ? (
+                            <img
+                              src={localPreviewUrl}
+                              alt={selectedFile?.name || uploadedMedia?.orig_name || 'Uploaded media'}
+                              className="w-full max-h-40 rounded object-contain bg-slate-50"
+                            />
+                          ) : (
+                            <div className="flex items-center space-x-2 text-[11px] text-slate-700 py-1 px-1.5">
+                              <FileText className="w-4 h-4 text-red-500 shrink-0" />
+                              <span className="truncate font-semibold">{selectedFile?.name || uploadedMedia?.orig_name || 'Document'}</span>
                             </div>
                           )}
                         </div>
                       )}
-
-                      {uploadState === 'error' && selectedFile && queryModalItem && (
-                        <button
-                          type="button"
-                          onClick={() => startMediaUpload(selectedFile, queryModalItem)}
-                          className="text-[11px] font-bold text-red-700 underline hover:text-red-900 cursor-pointer"
-                        >
-                          Retry Upload
-                        </button>
-                      )}
                     </div>
-                  )}
+                  </div>
 
-                  {/* Selected / Uploaded Media Preview */}
-                  {selectedFile && localPreviewUrl && uploadState !== 'error' && (
-                    <div className="bg-white border border-slate-200 rounded-md p-2 space-y-1.5">
-                      {getMediaKind(selectedFile.name) === 'video' ? (
-                        <video
-                          src={localPreviewUrl}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          className="w-full max-h-44 rounded bg-black object-contain"
-                        />
-                      ) : getMediaKind(selectedFile.name) === 'image' ? (
-                        <img
-                          src={localPreviewUrl}
-                          alt={selectedFile.name}
-                          className="w-full max-h-40 rounded object-contain bg-slate-50"
-                        />
-                      ) : (
-                        <div className="flex items-center space-x-2 text-[11px] text-slate-700 py-1 px-1.5">
-                          <FileText className="w-4 h-4 text-red-500 shrink-0" />
-                          <span className="truncate font-semibold">{selectedFile.name}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={handleDiscardDqDraft}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Discard Draft
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploadState !== 'done' || !uploadedMedia?.file_name || !queryType}
+                      onClick={handleSaveDqEntry}
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{dqEditingIndex !== null ? 'Update Saved Query' : 'Save Query'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
+            </div>
 
-              <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-slate-100">
-                <span className="text-[10px] text-slate-500">
-                  {uploadState === 'uploading'
-                    ? 'Uploading file — Submit enables once finished.'
-                    : !isQueryFormReady
-                      ? 'Complete required fields & upload file to submit.'
-                      : 'Ready to submit.'}
-                </span>
+            <div className="px-4 py-3 flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 shrink-0">
+              <span className="text-[10px] text-slate-500">
+                {uploadState === 'uploading'
+                  ? 'Upload in progress...'
+                  : !isQueryEntryReady && dqSavedQueries.length === 0
+                    ? 'Fill query, upload file, and click Save Query.'
+                    : `${dqSavedQueries.length} quer${dqSavedQueries.length === 1 ? 'y' : 'ies'} ready.`}
+              </span>
 
-                <div className="flex items-center justify-end space-x-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={closeAddQueryModal}
-                    className="px-4 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs hover:bg-slate-50 transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!isQueryFormReady}
-                    className="px-5 py-2 bg-red-500 hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded text-xs transition-colors shadow-sm cursor-pointer flex items-center space-x-1.5"
-                  >
-                    {isSubmittingQuery ? (
-                      <>
-                        <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                        <span>Submitting...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Send className="w-3.5 h-3.5" />
-                        <span>Submit Query</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+              <div className="flex items-center justify-end space-x-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isSubmittingQuery}
+                  onClick={requestCloseAddQueryModal}
+                  className="px-4 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded-lg text-xs hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingQuery || dqSavedQueries.length === 0 || uploadState === 'uploading'}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold rounded-lg text-xs transition-colors shadow-sm cursor-pointer flex items-center space-x-1.5"
+                >
+                  {isSubmittingQuery ? (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Submitting...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Submit All Queries ({dqSavedQueries.length})</span>
+                    </>
+                  )}
+                </button>
               </div>
-            </form>
-          </div>
+            </div>
+          </form>
         )}
       </dialog>
 

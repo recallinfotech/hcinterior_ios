@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   ExternalLink,
   FileCheck2,
@@ -14,8 +15,10 @@ import {
   MapPin,
   MessageSquare,
   Package,
+  Pencil,
   Plus,
   RefreshCw,
+  Save,
   Search,
   ShieldCheck,
   Trash2,
@@ -42,6 +45,7 @@ import {
   submitBOM3FactoryVerify,
   submitBOM3FieldDispatch,
   submitBOM3MarkReceived,
+  submitBOM3QueriesBatch,
   submitBOM3Query,
   submitBOM3QueryResolve,
   submitBOM3ReportPendency,
@@ -249,6 +253,38 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
   const [step5Filter, setStep5Filter] = useState<'all' | 'Pending' | 'Resolved'>('all');
   const [step7Filter, setStep7Filter] = useState<'all' | 'Pending' | 'Resolved'>('all');
 
+  // Collapsible card state (all collapsed by default for fast mobile scanning)
+  const [expandedDispatchIds, setExpandedDispatchIds] = useState<Set<number>>(new Set());
+  const [expandedPendencyIds, setExpandedPendencyIds] = useState<Set<number>>(new Set());
+  const [expandedResolveQueryIds, setExpandedResolveQueryIds] = useState<Set<number>>(new Set());
+
+  const toggleDispatchExpand = (id: number) => {
+    setExpandedDispatchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const togglePendencyExpand = (id: number) => {
+    setExpandedPendencyIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleResolveQueryExpand = (id: number) => {
+    setExpandedResolveQueryIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   // Preview Modal
   const previewTitleId = useId();
   const [previewMedia, setPreviewMedia] = useState<{
@@ -291,9 +327,11 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
     { item_name: '', qty: '' },
   ]);
 
-  // Step 6: Raise BOM 3 Query Modal
+  // Step 6: Raise BOM 3 Query Modal (Batch multi-query + Unsaved Close Guard)
   const queryTitleId = useId();
   const queryUploadAbortRef = useRef<AbortController | null>(null);
+  const qKeepEditingBtnRef = useRef<HTMLButtonElement | null>(null);
+  const qTypeSelectRef = useRef<HTMLSelectElement | null>(null);
   const [queryTarget, setQueryTarget] = useState<BOM3DispatchRecord | null>(null);
   const [qType, setQType] = useState<string>('');
   const [qBoxNo, setQBoxNo] = useState<string>('');
@@ -303,6 +341,7 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
   const [qReason, setQReason] = useState<string>('');
   const [qRemarks, setQRemarks] = useState<string>('');
   const [qFormError, setQFormError] = useState<string>('');
+  const [qBatchWarning, setQBatchWarning] = useState<string>('');
   const [qUploadState, setQUploadState] = useState<'idle' | 'uploading' | 'done' | 'error'>('idle');
   const [qUploadProgress, setQUploadProgress] = useState<number>(0);
   const [qUploadMeta, setQUploadMeta] = useState<string>('');
@@ -314,6 +353,25 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
     is_image?: boolean;
     is_video?: boolean;
   } | null>(null);
+  const [savedQueries, setSavedQueries] = useState<Array<{
+    queryType: string;
+    boxNo: string;
+    boxNoOrArea: string;
+    receivedSize: string;
+    requiredSize: string;
+    reasonOfRequirement: string;
+    remarks: string;
+    uploadedFile: {
+      file_name: string;
+      orig_name: string;
+      file_url: string;
+      is_image?: boolean;
+      is_video?: boolean;
+    };
+  }>>([]);
+  const [editingQueryIndex, setEditingQueryIndex] = useState<number | null>(null);
+  const [qEditorOpen, setQEditorOpen] = useState<boolean>(true);
+  const [qShowCloseConfirm, setQShowCloseConfirm] = useState<boolean>(false);
 
   // Step 7: Resolve BOM 3 Query Modal
   const resolveQTitleId = useId();
@@ -603,13 +661,13 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
     }
   };
 
-  // --- Handlers: Step 6 Raise Query ---
-  const openRaiseQueryModal = (row: BOM3DispatchRecord) => {
+  // --- Handlers: Step 6 Raise Query (Batch Multi-Query + Unsaved Close Guard) ---
+  const resetQueryEditorDraft = () => {
     if (queryUploadAbortRef.current) {
       queryUploadAbortRef.current.abort();
       queryUploadAbortRef.current = null;
     }
-    setQueryTarget(row);
+    setEditingQueryIndex(null);
     setQType('');
     setQBoxNo('');
     setQBoxNoArea('');
@@ -618,6 +676,7 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
     setQReason('');
     setQRemarks('');
     setQFormError('');
+    setQBatchWarning('');
     setQUploadState('idle');
     setQUploadProgress(0);
     setQUploadMeta('');
@@ -625,12 +684,160 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
     setQUploadedFile(null);
   };
 
-  const closeRaiseQueryModal = () => {
+  const hasUnsavedQueryDraft = () => {
+    if (!qEditorOpen) return false;
+    return Boolean(
+      qUploadState === 'uploading' ||
+      qType.trim() ||
+      qBoxNo.trim() ||
+      qBoxNoArea.trim() ||
+      qReceivedSize.trim() ||
+      qRequiredSize.trim() ||
+      qReason.trim() ||
+      qRemarks.trim() ||
+      qUploadedFile?.file_name
+    );
+  };
+
+  const openRaiseQueryModal = (row: BOM3DispatchRecord) => {
+    resetQueryEditorDraft();
+    setSavedQueries([]);
+    setQEditorOpen(true);
+    setQShowCloseConfirm(false);
+    setQueryTarget(row);
+  };
+
+  const forceCloseRaiseQueryModal = () => {
+    resetQueryEditorDraft();
+    setSavedQueries([]);
+    setQEditorOpen(true);
+    setQShowCloseConfirm(false);
+    setQueryTarget(null);
+  };
+
+  const requestCloseRaiseQueryModal = () => {
+    if (submitting) return;
+    if (savedQueries.length > 0 || hasUnsavedQueryDraft()) {
+      setQShowCloseConfirm(true);
+      requestAnimationFrame(() => qKeepEditingBtnRef.current?.focus());
+      return;
+    }
+    forceCloseRaiseQueryModal();
+  };
+
+  const handleAddNewQueryClick = () => {
+    setQShowCloseConfirm(false);
+    setQBatchWarning('');
+    if (qEditorOpen && hasUnsavedQueryDraft()) {
+      setQFormError('Please click "Save Query" or "Discard Draft" on the current query before adding another query.');
+      return;
+    }
+    resetQueryEditorDraft();
+    setQEditorOpen(true);
+    requestAnimationFrame(() => qTypeSelectRef.current?.focus());
+  };
+
+  const handleDiscardQueryDraft = () => {
+    resetQueryEditorDraft();
+    if (savedQueries.length > 0) {
+      setQEditorOpen(false);
+    } else {
+      setQEditorOpen(true);
+    }
+  };
+
+  const handleSaveQueryItem = () => {
+    setQFormError('');
+    setQBatchWarning('');
+
+    if (!qType) {
+      setQFormError('Please select a Query Type.');
+      qTypeSelectRef.current?.focus();
+      return;
+    }
+    if (qType === 'Size Issue — Cut list Error' && (!qBoxNo.trim() || !qReceivedSize.trim() || !qRequiredSize.trim())) {
+      setQFormError('Please fill Box No, Received Size, and Required Size.');
+      return;
+    }
+    if (qType === 'Validation Error / Additional Requirement' && (!qBoxNoArea.trim() || !qReason.trim() || !qRequiredSize.trim())) {
+      setQFormError('Please fill Box No or Area, Reason of Requirement, and Required Size.');
+      return;
+    }
+    if (!qRemarks.trim()) {
+      setQFormError('Please enter Remarks for this query.');
+      return;
+    }
+    if (qUploadState !== 'done' || !qUploadedFile?.file_name) {
+      setQFormError('Please upload a file and wait for upload confirmation before saving this query.');
+      return;
+    }
+
+    const item = {
+      queryType: qType,
+      boxNo: qType === 'Size Issue — Cut list Error' ? qBoxNo.trim() : '',
+      boxNoOrArea: qType === 'Validation Error / Additional Requirement' ? qBoxNoArea.trim() : '',
+      receivedSize: qType === 'Size Issue — Cut list Error' ? qReceivedSize.trim() : '',
+      requiredSize:
+        qType === 'Size Issue — Cut list Error' || qType === 'Validation Error / Additional Requirement'
+          ? qRequiredSize.trim()
+          : '',
+      reasonOfRequirement: qType === 'Validation Error / Additional Requirement' ? qReason.trim() : '',
+      remarks: qRemarks.trim(),
+      uploadedFile: { ...qUploadedFile },
+    };
+
+    setSavedQueries((prev) => {
+      if (editingQueryIndex !== null && editingQueryIndex >= 0 && editingQueryIndex < prev.length) {
+        return prev.map((existing, i) => (i === editingQueryIndex ? item : existing));
+      }
+      return [...prev, item];
+    });
+
+    resetQueryEditorDraft();
+    setQEditorOpen(false);
+  };
+
+  const handleEditSavedQuery = (idx: number) => {
+    const item = savedQueries[idx];
+    if (!item) return;
     if (queryUploadAbortRef.current) {
       queryUploadAbortRef.current.abort();
       queryUploadAbortRef.current = null;
     }
-    setQueryTarget(null);
+    setQShowCloseConfirm(false);
+    setQBatchWarning('');
+    setQFormError('');
+    setEditingQueryIndex(idx);
+    setQEditorOpen(true);
+    setQType(item.queryType);
+    setQBoxNo(item.boxNo);
+    setQBoxNoArea(item.boxNoOrArea);
+    setQReceivedSize(item.receivedSize);
+    setQRequiredSize(item.requiredSize);
+    setQReason(item.reasonOfRequirement);
+    setQRemarks(item.remarks);
+    setQUploadedFile(item.uploadedFile);
+    setQUploadState('done');
+    setQUploadProgress(100);
+    setQUploadMeta(`${item.uploadedFile.orig_name || item.uploadedFile.file_name} attached`);
+    setQUploadError('');
+    requestAnimationFrame(() => qTypeSelectRef.current?.focus());
+  };
+
+  const handleRemoveSavedQuery = (idx: number) => {
+    setSavedQueries((prev) => {
+      const next = prev.filter((_, i) => i !== idx);
+      if (editingQueryIndex === idx) {
+        resetQueryEditorDraft();
+        setQEditorOpen(next.length === 0);
+      } else if (editingQueryIndex !== null && editingQueryIndex > idx) {
+        setEditingQueryIndex(editingQueryIndex - 1);
+      }
+      if (next.length === 0) {
+        setQEditorOpen(true);
+      }
+      return next;
+    });
   };
 
   const handleBom3QueryFileSelect = async (files: FileList | null) => {
@@ -666,7 +873,7 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
     if (res.status && res.file_name) {
       setQUploadState('done');
       setQUploadProgress(100);
-      setQUploadMeta(`${res.orig_name || file.name} uploaded successfully! Now click Submit.`);
+      setQUploadMeta(`${res.orig_name || file.name} uploaded successfully! Click Save Query to add it to your batch.`);
       setQUploadedFile({
         file_name: res.file_name,
         orig_name: res.orig_name || file.name,
@@ -687,52 +894,43 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
     e.preventDefault();
     if (!queryTarget) return;
 
-    if (!qType) {
-      setQFormError('Please select a Query Type.');
+    setQBatchWarning('');
+    if (qUploadState === 'uploading') {
+      setQBatchWarning('A file upload is still in progress. Please wait for it to finish.');
       return;
     }
-    if (qType === 'Size Issue — Cut list Error' && (!qBoxNo.trim() || !qReceivedSize.trim() || !qRequiredSize.trim())) {
-      setQFormError('Please fill Box No, Received Size, and Required Size.');
+    if (qEditorOpen && hasUnsavedQueryDraft()) {
+      setQBatchWarning('You have an unsaved query draft open below. Please click "Save Query" to include it, or "Discard Draft" before submitting.');
       return;
     }
-    if (qType === 'Validation Error / Additional Requirement' && (!qBoxNoArea.trim() || !qReason.trim() || !qRequiredSize.trim())) {
-      setQFormError('Please fill Box No or Area, Reason of Requirement, and Required Size.');
-      return;
-    }
-    if (!qRemarks.trim()) {
-      setQFormError('Please enter Remarks.');
-      return;
-    }
-    if (qUploadState !== 'done' || !qUploadedFile?.file_name) {
-      setQFormError('Please upload a file and wait for upload confirmation before submitting.');
+    if (savedQueries.length === 0) {
+      setQBatchWarning('Please save at least one query using the "Save Query" button before submitting.');
       return;
     }
 
     setSubmitting(true);
-    setQFormError('');
-    const res = await submitBOM3Query(authToken, {
+    const res = await submitBOM3QueriesBatch(authToken, {
       dispatchId: queryTarget.id,
       clientId: queryTarget.client_id,
-      queryType: qType,
-      boxNo: qType === 'Size Issue — Cut list Error' ? qBoxNo.trim() : undefined,
-      boxNoOrArea: qType === 'Validation Error / Additional Requirement' ? qBoxNoArea.trim() : undefined,
-      receivedSize: qType === 'Size Issue — Cut list Error' ? qReceivedSize.trim() : undefined,
-      requiredSize:
-        qType === 'Size Issue — Cut list Error' || qType === 'Validation Error / Additional Requirement'
-          ? qRequiredSize.trim()
-          : undefined,
-      reasonOfRequirement: qType === 'Validation Error / Additional Requirement' ? qReason.trim() : undefined,
-      remarks: qRemarks.trim(),
-      uploadedFileName: qUploadedFile.file_name,
+      queries: savedQueries.map((item) => ({
+        queryType: item.queryType,
+        boxNo: item.boxNo || undefined,
+        boxNoOrArea: item.boxNoOrArea || undefined,
+        receivedSize: item.receivedSize || undefined,
+        requiredSize: item.requiredSize || undefined,
+        reasonOfRequirement: item.reasonOfRequirement || undefined,
+        remarks: item.remarks,
+        uploadedFileName: item.uploadedFile.file_name,
+      })),
     });
     setSubmitting(false);
 
     if (res.status) {
       notify(res.message);
-      closeRaiseQueryModal();
+      forceCloseRaiseQueryModal();
       loadData();
     } else {
-      setQFormError(res.message || 'Failed to submit BOM 3 query.');
+      setQBatchWarning(res.message || 'Failed to submit BOM 3 queries.');
     }
   };
 
@@ -1026,338 +1224,296 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {(activeStep === 'step6' ? step6Dispatches : dispatches).map((row) => (
-                    <div
-                      key={row.id}
-                      className={`rounded-2xl border p-4 shadow-xs transition ${
-                        row.pending_short_count > 0
-                          ? 'border-amber-300 bg-amber-50/40'
-                          : 'border-slate-200 bg-white'
-                      }`}
-                    >
-                      {/* Top Row: File Name + Client + Status */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-bold text-slate-900 break-words">{row.file_name}</span>
-                            {row.bom_file_name && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-200">
-                                <Layers size={10} />
-                                BOM 3: {row.bom_file_name}
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            <span className="text-xs font-bold text-slate-800 break-words">
-                              {row.client_name}
-                            </span>
-                            <span className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-700 shrink-0">
-                              {row.client_sr_id && row.client_sr_id !== '-' ? row.client_sr_id : `HC${row.client_id}`}
-                            </span>
-                            {row.client_region && row.client_region !== '-' && (
-                              <span className="text-[11px] font-medium text-slate-500">&bull; {row.client_region}</span>
-                            )}
-                          </div>
-                          <div className="mt-1 space-y-0.5 text-[11px]">
-                            <p className="text-slate-700 flex items-start gap-1">
-                              <User size={12} className="text-blue-600 shrink-0 mt-0.5" />
-                              <span>
-                                <span className="font-semibold">PM:</span> {row.project_manager || '-'}
-                              </span>
-                            </p>
-                            <p className="text-slate-500 flex items-start gap-1">
-                              <MapPin size={12} className="text-rose-500 shrink-0 mt-0.5" />
-                              <span className="break-words">
-                                <span className="font-semibold text-slate-600">Address:</span> {row.client_address || '-'}
-                              </span>
-                            </p>
-                          </div>
+                <div className="space-y-2.5">
+                  {(() => {
+                    const activeRows = activeStep === 'step6' ? step6Dispatches : dispatches;
+                    const allExpanded = activeRows.length > 0 && activeRows.every((r) => expandedDispatchIds.has(r.id));
+                    return (
+                      activeRows.length > 1 && (
+                        <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
+                          <span>{activeRows.length} items &mdash; tap any item to expand details</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedDispatchIds(allExpanded ? new Set() : new Set(activeRows.map((r) => r.id)))
+                            }
+                            className="font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                          >
+                            {allExpanded ? 'Collapse All' : 'Expand All'}
+                          </button>
                         </div>
-                        <span
-                          className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${getStatusBadgeStyle(row.status)}`}
+                      )
+                    );
+                  })()}
+                  {(activeStep === 'step6' ? step6Dispatches : dispatches).map((row) => {
+                    const isExpanded = expandedDispatchIds.has(row.id);
+                    const qCount = Array.isArray(row.queries) ? row.queries.length : 0;
+                    const canStep2 = Boolean(perms?.is_admin || perms?.step2_factory_verify);
+                    const canStep3 = Boolean(perms?.is_admin || perms?.step3_field_dispatch);
+                    const canStep4 = Boolean(perms?.is_admin || perms?.step4_short_material);
+                    const canStep5 = Boolean(perms?.is_admin || perms?.step5_short_material_list);
+                    const canStep6 = Boolean(perms?.is_admin || perms?.step6_query);
+                    const canStep7 = Boolean(perms?.is_admin || perms?.step7_resolve_query);
+                    const canRaiseBom3QueryNow = ['Field Dispatched', 'Received', 'Short Material Request', 'Pendency Reported'].includes(row.status);
+                    return (
+                      <div
+                        key={row.id}
+                        className={`rounded-2xl border shadow-xs transition overflow-hidden ${
+                          row.pending_short_count > 0
+                            ? 'border-amber-300 bg-amber-50/40'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => toggleDispatchExpand(row.id)}
+                          className="w-full p-3.5 text-left flex items-center justify-between gap-2.5 hover:bg-slate-50/80 transition-colors cursor-pointer"
                         >
-                          {row.status}
-                        </span>
-                      </div>
-
-                      {row.pending_short_count > 0 && (
-                        <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900">
-                          <AlertTriangle size={12} className="text-amber-700" />
-                          Short Material Warning ({row.pending_short_count} Item{row.pending_short_count > 1 ? 's' : ''} Pending)
-                        </div>
-                      )}
-
-                      {/* Key Info Grid */}
-                      <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-2.5 text-xs">
-                        <div>
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">No of Packets</span>
-                          <p className="font-bold text-slate-800">{row.no_of_box || '-'}</p>
-                        </div>
-                        <div>
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Uploaded By</span>
-                          <p className="font-semibold text-slate-800 truncate">{row.uploaded_by_name || 'CRM User'}</p>
-                          <p className="text-[10px] text-slate-400">{row.created_at || '-'}</p>
-                        </div>
-                      </div>
-
-                      {/* Attachments: Uploaded File + Bom 3 Dispatch Photos */}
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        {row.pdf_file_url && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openFilePreview({
-                                url: row.pdf_file_url!,
-                                title: `${row.file_name} (Uploaded File)`,
-                                isImage: row.pdf_is_image,
-                                ext: row.pdf_file_ext || undefined,
-                              })
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                          >
-                            {row.pdf_is_image ? <ImageIcon size={13} /> : <FileText size={13} />}
-                            <span>{row.pdf_is_image ? 'View Uploaded File' : 'Open PDF File'}</span>
-                            <ExternalLink size={11} />
-                          </button>
-                        )}
-
-                        {row.box_photos.map((photo, i) => (
-                          <button
-                            key={`${row.id}-box-${i}`}
-                            type="button"
-                            onClick={() =>
-                              openFilePreview({
-                                url: photo.url,
-                                title: `Bom 3 Dispatch ${photo.is_video ? 'Video' : 'Photo'} #${i + 1}`,
-                                isImage: photo.is_image,
-                                isVideo: photo.is_video,
-                                ext: photo.ext,
-                              })
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                          >
-                            {photo.is_video ? (
-                              <Video size={13} className="text-purple-600" />
-                            ) : (
-                              <ImageIcon size={13} className="text-slate-500" />
-                            )}
-                            <span>{photo.is_video ? 'Dispatch Video' : 'Dispatch Photo'} {i + 1}</span>
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Factory / Field / Receiving Trail */}
-                      {(row.factory_verified_by_name || row.factory_remark || row.factory_reject_media.length > 0) && (
-                        <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 text-xs">
-                          <p className="font-bold text-slate-700">
-                            Factory Verification: {row.factory_verified_by_name || '-'}
-                            {row.factory_verified_at ? ` (${row.factory_verified_at})` : ''}
-                          </p>
-                          {row.factory_remark && (
-                            <p className="mt-0.5 text-slate-600">Remark: {row.factory_remark}</p>
-                          )}
-                          {row.factory_reject_media.length > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {row.factory_reject_media.map((m, idx) => (
-                                <button
-                                  key={`${row.id}-rej-${idx}`}
-                                  type="button"
-                                  onClick={() =>
-                                    openFilePreview({
-                                      url: m.url,
-                                      title: `Rejection Proof #${idx + 1}`,
-                                      isVideo: m.is_video,
-                                      isImage: m.is_image,
-                                      ext: m.ext,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-1 text-[11px] font-bold text-purple-700"
-                                >
-                                  {m.is_video ? <Video size={12} /> : <ImageIcon size={12} />}
-                                  <span>{m.is_video ? `View Video ${idx + 1}` : `View Image ${idx + 1}`}</span>
-                                </button>
-                              ))}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-bold text-slate-900 break-words">{row.file_name}</span>
+                              {row.bom_file_name && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-200">
+                                  <Layers size={10} />
+                                  {row.bom_file_name}
+                                </span>
+                              )}
                             </div>
-                          )}
-                        </div>
-                      )}
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="font-bold text-slate-700">{row.client_name}</span>
+                              <span className="inline-flex items-center rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-700 shrink-0">
+                                {row.client_sr_id && row.client_sr_id !== '-' ? row.client_sr_id : `HC${row.client_id}`}
+                              </span>
+                              <span className="text-slate-400">&bull; Packets: {row.no_of_box || '-'}</span>
+                              {row.pending_short_count > 0 && (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                  {row.pending_short_count} Short
+                                </span>
+                              )}
+                              {(canStep6 || canStep7) && qCount > 0 && (
+                                <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
+                                  {qCount} {qCount === 1 ? 'Query' : 'Queries'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`rounded-full border px-2.5 py-1 text-[10px] font-bold ${getStatusBadgeStyle(row.status)}`}
+                            >
+                              {row.status}
+                            </span>
+                            <ChevronDown
+                              size={16}
+                              className={`text-slate-400 transition-transform duration-200 ${isExpanded ? 'rotate-180 text-slate-700' : ''}`}
+                            />
+                          </div>
+                        </button>
 
-                      {(row.field_dispatched_by_name || row.field_remark || row.field_photos.length > 0) && (
-                        <div className="mt-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-2.5 text-xs">
-                          <p className="font-bold text-indigo-900">
-                            Field Dispatch: {row.field_dispatched_by_name || '-'}
-                            {row.field_dispatched_at ? ` (${row.field_dispatched_at})` : ''}
-                          </p>
-                          {row.field_remark && (
-                            <p className="mt-0.5 text-indigo-800">Field Note: {row.field_remark}</p>
-                          )}
-                          {row.field_photos.length > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {row.field_photos.map((m, idx) => (
+                        {isExpanded && (
+                          <div className="border-t border-slate-100 p-4 pt-3">
+                            <div className="space-y-0.5 text-[11px]">
+                              {row.client_region && row.client_region !== '-' && (
+                                <p className="text-slate-500">
+                                  <span className="font-semibold text-slate-600">Region:</span> {row.client_region}
+                                </p>
+                              )}
+                              <p className="text-slate-700 flex items-start gap-1">
+                                <User size={12} className="text-blue-600 shrink-0 mt-0.5" />
+                                <span>
+                                  <span className="font-semibold">PM:</span> {row.project_manager || '-'}
+                                </span>
+                              </p>
+                              <p className="text-slate-500 flex items-start gap-1">
+                                <MapPin size={12} className="text-rose-500 shrink-0 mt-0.5" />
+                                <span className="break-words">
+                                  <span className="font-semibold text-slate-600">Address:</span> {row.client_address || '-'}
+                                </span>
+                              </p>
+                            </div>
+
+                            {row.pending_short_count > 0 && (
+                              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-100 px-2.5 py-1.5 text-[11px] font-bold text-amber-900">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <AlertTriangle size={12} className="text-amber-700" />
+                                  Short Material Warning ({row.pending_short_count} Item{row.pending_short_count > 1 ? 's' : ''} Pending)
+                                </span>
+                                {canStep5 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveStep('step5')}
+                                    className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-300 hover:bg-amber-50 cursor-pointer"
+                                  >
+                                    View Short List
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Key Info Grid */}
+                            <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-2.5 text-xs">
+                              <div>
+                                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">No of Packets</span>
+                                <p className="font-bold text-slate-800">{row.no_of_box || '-'}</p>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Uploaded By</span>
+                                <p className="font-semibold text-slate-800 truncate">{row.uploaded_by_name || 'CRM User'}</p>
+                                <p className="text-[10px] text-slate-400">{row.created_at || '-'}</p>
+                              </div>
+                            </div>
+
+                            {/* Attachments: Uploaded File + Bom 3 Dispatch Photos */}
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                              {row.pdf_file_url && (
                                 <button
-                                  key={`${row.id}-fld-${idx}`}
                                   type="button"
                                   onClick={() =>
                                     openFilePreview({
-                                      url: m.url,
-                                      title: `Field Check ${m.is_video ? 'Video' : 'Photo'} #${idx + 1}`,
-                                      isImage: m.is_image,
-                                      isVideo: m.is_video,
-                                      ext: m.ext,
+                                      url: row.pdf_file_url!,
+                                      title: `${row.file_name} (Uploaded File)`,
+                                      isImage: row.pdf_is_image,
+                                      ext: row.pdf_file_ext || undefined,
                                     })
                                   }
-                                  className="inline-flex items-center gap-1 rounded-lg bg-white border border-indigo-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-700"
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                                 >
-                                  {m.is_video ? (
-                                    <Video size={12} className="text-purple-600" />
+                                  {row.pdf_is_image ? <ImageIcon size={13} /> : <FileText size={13} />}
+                                  <span>{row.pdf_is_image ? 'View Uploaded File' : 'Open PDF File'}</span>
+                                  <ExternalLink size={11} />
+                                </button>
+                              )}
+
+                              {row.box_photos.map((photo, i) => (
+                                <button
+                                  key={`${row.id}-box-${i}`}
+                                  type="button"
+                                  onClick={() =>
+                                    openFilePreview({
+                                      url: photo.url,
+                                      title: `Bom 3 Dispatch ${photo.is_video ? 'Video' : 'Photo'} #${i + 1}`,
+                                      isImage: photo.is_image,
+                                      isVideo: photo.is_video,
+                                      ext: photo.ext,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  {photo.is_video ? (
+                                    <Video size={13} className="text-purple-600" />
                                   ) : (
-                                    <ImageIcon size={12} />
+                                    <ImageIcon size={13} className="text-slate-500" />
                                   )}
-                                  <span>{m.is_video ? 'Field Video' : 'Field Photo'} {idx + 1}</span>
+                                  <span>{photo.is_video ? 'Dispatch Video' : 'Dispatch Photo'} {i + 1}</span>
                                 </button>
                               ))}
                             </div>
-                          )}
-                        </div>
-                      )}
 
-                      {(row.received_by_name || row.received_remark) && (
-                        <div className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-2.5 text-xs">
-                          <p className="font-bold text-emerald-900">
-                            Site Receiving: {row.received_by_name || '-'}
-                            {row.received_at ? ` (${row.received_at})` : ''}
-                          </p>
-                          {row.received_remark && (
-                            <p className="mt-0.5 text-emerald-800">Note: {row.received_remark}</p>
-                          )}
-                        </div>
-                      )}
+                            {/* Factory / Field / Receiving Trail */}
+                            {(row.factory_verified_by_name || row.factory_remark || row.factory_reject_media.length > 0) && (
+                              <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 text-xs">
+                                <p className="font-bold text-slate-700">
+                                  Factory Verification: {row.factory_verified_by_name || '-'}
+                                  {row.factory_verified_at ? ` (${row.factory_verified_at})` : ''}
+                                </p>
+                                {row.factory_remark && (
+                                  <p className="mt-0.5 text-slate-600">Remark: {row.factory_remark}</p>
+                                )}
+                                {row.factory_reject_media.length > 0 && (
+                                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                    {row.factory_reject_media.map((m, idx) => (
+                                      <button
+                                        key={`${row.id}-rej-${idx}`}
+                                        type="button"
+                                        onClick={() =>
+                                          openFilePreview({
+                                            url: m.url,
+                                            title: `Rejection Proof #${idx + 1}`,
+                                            isVideo: m.is_video,
+                                            isImage: m.is_image,
+                                            ext: m.ext,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg bg-purple-50 border border-purple-200 px-2.5 py-1 text-[11px] font-bold text-purple-700"
+                                      >
+                                        {m.is_video ? <Video size={12} /> : <ImageIcon size={12} />}
+                                        <span>{m.is_video ? `View Video ${idx + 1}` : `View Image ${idx + 1}`}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
 
-                      {/* STEP-SPECIFIC ACTION BUTTONS */}
-                      <div className="mt-3.5 border-t border-slate-100 pt-3">
-                        {activeStep === 'step2' && (
-                          <div className="flex flex-wrap items-center gap-2">
-                            {row.status === 'Pending' ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAcceptTarget(row);
-                                    setAcceptRemark('');
-                                  }}
-                                  className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                                >
-                                  <CheckCircle2 size={14} />
-                                  <span>Accept / Verify</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openRejectModal(row)}
-                                  className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700"
-                                >
-                                  <XCircle size={14} />
-                                  <span>Reject</span>
-                                </button>
-                              </>
-                            ) : row.status === 'Rejected' ? (
-                              <span className="inline-flex items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700 border border-red-200">
-                                <Lock size={13} />
-                                Rejected — Actions Locked (Re-upload required on Web CRM)
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
-                                <ShieldCheck size={14} />
-                                Factory Verified ({row.status})
-                              </span>
+                            {(row.field_dispatched_by_name || row.field_remark || row.field_photos.length > 0) && (
+                              <div className="mt-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-2.5 text-xs">
+                                <p className="font-bold text-indigo-900">
+                                  Field Dispatch: {row.field_dispatched_by_name || '-'}
+                                  {row.field_dispatched_at ? ` (${row.field_dispatched_at})` : ''}
+                                </p>
+                                {row.field_remark && (
+                                  <p className="mt-0.5 text-indigo-800">Field Note: {row.field_remark}</p>
+                                )}
+                                {row.field_photos.length > 0 && (
+                                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                    {row.field_photos.map((m, idx) => (
+                                      <button
+                                        key={`${row.id}-fld-${idx}`}
+                                        type="button"
+                                        onClick={() =>
+                                          openFilePreview({
+                                            url: m.url,
+                                            title: `Field Check ${m.is_video ? 'Video' : 'Photo'} #${idx + 1}`,
+                                            isImage: m.is_image,
+                                            isVideo: m.is_video,
+                                            ext: m.ext,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg bg-white border border-indigo-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-700"
+                                      >
+                                        {m.is_video ? (
+                                          <Video size={12} className="text-purple-600" />
+                                        ) : (
+                                          <ImageIcon size={12} />
+                                        )}
+                                        <span>{m.is_video ? 'Field Video' : 'Field Photo'} {idx + 1}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
                             )}
-                          </div>
-                        )}
 
-                        {activeStep === 'step3' && (
-                          <div className="flex flex-wrap items-center gap-2">
-                            {row.status === 'Factory Dispatched' ? (
-                              <button
-                                type="button"
-                                onClick={() => openFieldDispatchModal(row)}
-                                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700"
-                              >
-                                <Truck size={14} />
-                                <span>Field Dispatch Check &amp; Upload Photos</span>
-                              </button>
-                            ) : row.status === 'Pending' ? (
-                              <span className="text-xs font-medium text-slate-500">
-                                Waiting for Step 2 (Factory Dispatcher Verification).
-                              </span>
-                            ) : row.status === 'Rejected' ? (
-                              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-600">
-                                <Lock size={13} /> Rejected in Factory
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700">
-                                <FileCheck2 size={14} />
-                                Field Check Completed ({row.status})
-                              </span>
+                            {(row.received_by_name || row.received_remark) && (
+                              <div className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-2.5 text-xs">
+                                <p className="font-bold text-emerald-900">
+                                  Site Receiving: {row.received_by_name || '-'}
+                                  {row.received_at ? ` (${row.received_at})` : ''}
+                                </p>
+                                {row.received_remark && (
+                                  <p className="mt-0.5 text-emerald-800">Note: {row.received_remark}</p>
+                                )}
+                              </div>
                             )}
-                          </div>
-                        )}
 
-                        {activeStep === 'step4' && (
-                          <div className="flex flex-wrap items-center gap-2">
-                            {row.status === 'Field Dispatched' && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setReceiveTarget(row);
-                                    setReceiveRemark('');
-                                  }}
-                                  className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                                >
-                                  <CheckCircle2 size={14} />
-                                  <span>Received (All OK)</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openShortMaterialModal(row)}
-                                  className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700"
-                                >
-                                  <AlertTriangle size={14} />
-                                  <span>Short Material Request</span>
-                                </button>
-                              </>
-                            )}
-                            {(row.status === 'Received' ||
-                              row.status === 'Short Material Request' ||
-                              row.status === 'Pendency Reported') && (
-                              <button
-                                type="button"
-                                onClick={() => openShortMaterialModal(row)}
-                                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
-                              >
-                                <Plus size={14} />
-                                <span>Add Short Material Request</span>
-                              </button>
-                            )}
-                            {(row.status === 'Pending' || row.status === 'Factory Dispatched' || row.status === 'Rejected') && (
-                              <span className="text-xs font-medium text-slate-500">
-                                {row.status === 'Rejected'
-                                  ? 'Rejected at Factory'
-                                  : 'Available after Field Dispatch check.'}
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        {activeStep === 'step6' && (
-                          <div className="space-y-2.5">
-                            {Array.isArray(row.queries) && row.queries.length > 0 && (
-                              <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 space-y-2">
+                            {/* Inline BOM 3 Queries Thread (visible across all permitted tabs when expanded) */}
+                            {(canStep6 || canStep7) && Array.isArray(row.queries) && row.queries.length > 0 && (
+                              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 space-y-2">
                                 <div className="flex items-center justify-between text-[11px] font-bold text-rose-900 border-b border-rose-200/80 pb-1">
                                   <span className="flex items-center gap-1">
                                     <MessageSquare size={12} className="text-rose-600" />
                                     BOM 3 Queries ({row.queries.length})
                                   </span>
+                                  {canStep7 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveStep('step7')}
+                                      className="rounded bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-300 hover:bg-emerald-50 cursor-pointer"
+                                    >
+                                      Resolve Tab
+                                    </button>
+                                  )}
                                 </div>
                                 <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5 text-xs">
                                   {row.queries.map((q) => {
@@ -1423,24 +1579,37 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                                         <p className="text-slate-700 text-[11px]">
                                           <span className="font-semibold">Remarks:</span> {q.remarks}
                                         </p>
-                                        {q.file_url && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              openFilePreview({
-                                                url: q.file_url!,
-                                                title: q.file_name || 'Query Attachment',
-                                                isVideo: qKind === 'video',
-                                                isImage: qKind === 'image',
-                                                ext: q.file_name?.split('.').pop(),
-                                              })
-                                            }
-                                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-blue-700"
-                                          >
-                                            {qKind === 'video' ? <Video size={11} className="text-purple-600" /> : qKind === 'pdf' ? <FileText size={11} /> : <ImageIcon size={11} />}
-                                            <span>{qKind === 'video' ? 'View Video' : qKind === 'pdf' ? 'View PDF' : 'View Photo'}</span>
-                                          </button>
-                                        )}
+                                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                          {q.file_url ? (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                openFilePreview({
+                                                  url: q.file_url!,
+                                                  title: q.file_name || 'Query Attachment',
+                                                  isVideo: qKind === 'video',
+                                                  isImage: qKind === 'image',
+                                                  ext: q.file_name?.split('.').pop(),
+                                                })
+                                              }
+                                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-blue-700 cursor-pointer"
+                                            >
+                                              {qKind === 'video' ? <Video size={11} className="text-purple-600" /> : qKind === 'pdf' ? <FileText size={11} /> : <ImageIcon size={11} />}
+                                              <span>{qKind === 'video' ? 'View Video' : qKind === 'pdf' ? 'View PDF' : 'View Photo'}</span>
+                                            </button>
+                                          ) : <span />}
+
+                                          {!isQResolved && canStep7 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => openResolveQueryModal(q)}
+                                              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                            >
+                                              <CheckCircle2 size={11} />
+                                              <span>Resolve Query</span>
+                                            </button>
+                                          )}
+                                        </div>
                                         {isQResolved && (
                                           <div className="border-t border-dashed border-emerald-300 pt-1 text-[11px] text-emerald-900">
                                             {q.resolve_remarks && <p><strong>Resolution:</strong> {q.resolve_remarks}</p>}
@@ -1456,25 +1625,149 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                               </div>
                             )}
 
-                            {['Field Dispatched', 'Received', 'Short Material Request', 'Pendency Reported'].includes(row.status) ? (
-                              <button
-                                type="button"
-                                onClick={() => openRaiseQueryModal(row)}
-                                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
-                              >
-                                <MessageSquare size={14} />
-                                <span>Raise Query</span>
-                              </button>
-                            ) : (
-                              <span className="text-xs font-medium text-slate-500">
-                                Raise Query is available after Field Dispatch.
-                              </span>
-                            )}
+                            {/* UNIFIED PERMITTED ACTION BUTTONS (available directly in expanded card & via tabs) */}
+                            <div className="mt-3.5 border-t border-slate-100 pt-3 space-y-2">
+                              {/* Step 2: Factory Verification */}
+                              {canStep2 && (row.status === 'Pending' || activeStep === 'step2') && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {row.status === 'Pending' ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setAcceptTarget(row);
+                                          setAcceptRemark('');
+                                        }}
+                                        className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                      >
+                                        <CheckCircle2 size={14} />
+                                        <span>Accept / Verify</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openRejectModal(row)}
+                                        className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
+                                      >
+                                        <XCircle size={14} />
+                                        <span>Reject</span>
+                                      </button>
+                                    </>
+                                  ) : row.status === 'Rejected' ? (
+                                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700 border border-red-200">
+                                      <Lock size={13} />
+                                      Rejected — Actions Locked (Re-upload required on Web CRM)
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
+                                      <ShieldCheck size={14} />
+                                      Factory Verified ({row.status})
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Step 3: Field Dispatch Check */}
+                              {canStep3 && (row.status === 'Factory Dispatched' || activeStep === 'step3') && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {row.status === 'Factory Dispatched' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => openFieldDispatchModal(row)}
+                                      className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer"
+                                    >
+                                      <Truck size={14} />
+                                      <span>Field Dispatch Check &amp; Upload Photos</span>
+                                    </button>
+                                  ) : row.status === 'Pending' ? (
+                                    <span className="text-xs font-medium text-slate-500">
+                                      Waiting for Step 2 (Factory Dispatcher Verification).
+                                    </span>
+                                  ) : row.status === 'Rejected' ? (
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-600">
+                                      <Lock size={13} /> Rejected in Factory
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700">
+                                      <FileCheck2 size={14} />
+                                      Field Check Completed ({row.status})
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Step 4: Site Receiving / Short Material Request */}
+                              {canStep4 && (canRaiseBom3QueryNow || activeStep === 'step4') && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {row.status === 'Field Dispatched' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReceiveTarget(row);
+                                          setReceiveRemark('');
+                                        }}
+                                        className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                      >
+                                        <CheckCircle2 size={14} />
+                                        <span>Received (All OK)</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openShortMaterialModal(row)}
+                                        className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700 cursor-pointer"
+                                      >
+                                        <AlertTriangle size={14} />
+                                        <span>Short Material Request</span>
+                                      </button>
+                                    </>
+                                  )}
+                                  {(row.status === 'Received' ||
+                                    row.status === 'Short Material Request' ||
+                                    row.status === 'Pendency Reported') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openShortMaterialModal(row)}
+                                      className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 cursor-pointer"
+                                    >
+                                      <Plus size={14} />
+                                      <span>Add Short Material Request</span>
+                                    </button>
+                                  )}
+                                  {(row.status === 'Pending' || row.status === 'Factory Dispatched' || row.status === 'Rejected') && activeStep === 'step4' && (
+                                    <span className="text-xs font-medium text-slate-500">
+                                      {row.status === 'Rejected'
+                                        ? 'Rejected at Factory'
+                                        : 'Available after Field Dispatch check.'}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Step 6: Raise BOM 3 Item Query (always available inside card when permitted & ready) */}
+                              {canStep6 && (canRaiseBom3QueryNow || activeStep === 'step6') && (
+                                <div>
+                                  {canRaiseBom3QueryNow ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => openRaiseQueryModal(row)}
+                                      className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
+                                    >
+                                      <MessageSquare size={14} />
+                                      <span>Raise Query</span>
+                                    </button>
+                                  ) : (
+                                    <span className="text-xs font-medium text-slate-500">
+                                      Raise Query is available after Field Dispatch.
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </div>
                         )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </>
@@ -1515,76 +1808,95 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                   </p>
                 </div>
               ) : (
-                filteredPendencyList.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`rounded-2xl border p-4 shadow-xs ${
-                      item.status === 'Pending'
-                        ? 'border-rose-200 bg-rose-50/40'
-                        : 'border-slate-200 bg-white'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-bold text-slate-900">{item.item_name}</p>
-                        <p className="text-xs font-semibold text-blue-700">Qty: {item.qty}</p>
-                      </div>
-                      <span
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getStatusBadgeStyle(item.status)}`}
-                      >
-                        {item.status}
-                      </span>
-                    </div>
-
-                    <div className="mt-2.5 space-y-1 rounded-xl bg-white/80 p-2.5 text-xs border border-slate-100">
-                      <div className="space-y-1 text-slate-700">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold">Client:</span>
-                          <span className="font-bold text-slate-800">{item.client_name}</span>
-                          <span className="inline-flex items-center rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-700">
-                            {item.client_sr_id && item.client_sr_id !== '-' ? item.client_sr_id : `HC${item.client_id}`}
-                          </span>
-                        </div>
-                        <p className="text-[11px] flex items-start gap-1">
-                          <User size={12} className="text-blue-600 shrink-0 mt-0.5" />
-                          <span><span className="font-semibold">PM:</span> {item.project_manager || '-'}</span>
-                        </p>
-                        <p className="text-[11px] text-slate-500 flex items-start gap-1">
-                          <MapPin size={12} className="text-rose-500 shrink-0 mt-0.5" />
-                          <span className="break-words"><span className="font-semibold text-slate-600">Address:</span> {item.client_address || '-'}</span>
-                        </p>
-                      </div>
-                      <p className="text-slate-700">
-                        <span className="font-semibold">BOM 3 Dispatch File:</span> {item.dispatch_file_name || '-'}
-                      </p>
-                      {item.remark && (
-                        <p className="text-slate-600">
-                          <span className="font-semibold">Remarks:</span> {item.remark}
-                        </p>
-                      )}
-                      <p className="text-[11px] text-slate-500">
-                        Reported by {item.reported_by_name || '-'} {item.reported_at ? `on ${item.reported_at}` : ''}
-                      </p>
-                      {item.status === 'Resolved' && item.resolved_by_name && (
-                        <p className="text-[11px] text-emerald-700 font-semibold">
-                          Resolved by {item.resolved_by_name} {item.resolved_at ? `on ${item.resolved_at}` : ''}
-                        </p>
-                      )}
-                    </div>
-
-                    {item.status === 'Pending' && perms?.can_resolve_short_material && (
+                filteredPendencyList.map((item) => {
+                  const isExpanded = expandedPendencyIds.has(item.id);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-2xl border shadow-xs overflow-hidden ${
+                        item.status === 'Pending'
+                          ? 'border-rose-200 bg-rose-50/40'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                    >
                       <button
                         type="button"
-                        disabled={submitting}
-                        onClick={() => handleResolveItem(item)}
-                        className="mt-3 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        aria-expanded={isExpanded}
+                        onClick={() => togglePendencyExpand(item.id)}
+                        className="w-full p-3.5 text-left flex items-center justify-between gap-2.5 hover:bg-slate-50/70 transition-colors cursor-pointer"
                       >
-                        <CheckCircle2 size={14} />
-                        <span>Mark Resolved</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-bold text-slate-900 break-words">{item.item_name}</p>
+                            <span className="text-[11px] font-semibold text-blue-700">Qty: {item.qty}</span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="font-semibold text-slate-700">{item.client_name}</span>
+                            <span className="inline-flex items-center rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-700">
+                              {item.client_sr_id && item.client_sr_id !== '-' ? item.client_sr_id : `HC${item.client_id}`}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${getStatusBadgeStyle(item.status)}`}
+                          >
+                            {item.status}
+                          </span>
+                          <ChevronDown
+                            size={16}
+                            className={`text-slate-400 transition-transform duration-200 ${isExpanded ? 'rotate-180 text-slate-700' : ''}`}
+                          />
+                        </div>
                       </button>
-                    )}
-                  </div>
-                ))
+
+                      {isExpanded && (
+                        <div className="border-t border-slate-100 p-4 pt-3">
+                          <div className="space-y-1 rounded-xl bg-white/80 p-2.5 text-xs border border-slate-100">
+                            <div className="space-y-1 text-slate-700">
+                              <p className="text-[11px] flex items-start gap-1">
+                                <User size={12} className="text-blue-600 shrink-0 mt-0.5" />
+                                <span><span className="font-semibold">PM:</span> {item.project_manager || '-'}</span>
+                              </p>
+                              <p className="text-[11px] text-slate-500 flex items-start gap-1">
+                                <MapPin size={12} className="text-rose-500 shrink-0 mt-0.5" />
+                                <span className="break-words"><span className="font-semibold text-slate-600">Address:</span> {item.client_address || '-'}</span>
+                              </p>
+                            </div>
+                            <p className="text-slate-700">
+                              <span className="font-semibold">BOM 3 Dispatch File:</span> {item.dispatch_file_name || '-'}
+                            </p>
+                            {item.remark && (
+                              <p className="text-slate-600">
+                                <span className="font-semibold">Remarks:</span> {item.remark}
+                              </p>
+                            )}
+                            <p className="text-[11px] text-slate-500">
+                              Reported by {item.reported_by_name || '-'} {item.reported_at ? `on ${item.reported_at}` : ''}
+                            </p>
+                            {item.status === 'Resolved' && item.resolved_by_name && (
+                              <p className="text-[11px] text-emerald-700 font-semibold">
+                                Resolved by {item.resolved_by_name} {item.resolved_at ? `on ${item.resolved_at}` : ''}
+                              </p>
+                            )}
+                          </div>
+
+                          {item.status === 'Pending' && perms?.can_resolve_short_material && (
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => handleResolveItem(item)}
+                              className="mt-3 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              <CheckCircle2 size={14} />
+                              <span>Mark Resolved</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           )}
@@ -1627,14 +1939,20 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                 filteredQueriesList.map((q) => {
                   const isQResolved = (q.status || 'Pending') === 'Resolved';
                   const qKind = getBom3FileKind(q.file_name || q.file_url);
+                  const isExpanded = expandedResolveQueryIds.has(q.id);
                   return (
                     <div
                       key={q.id}
-                      className={`rounded-2xl border p-4 shadow-xs space-y-2.5 ${
+                      className={`rounded-2xl border shadow-xs overflow-hidden ${
                         isQResolved ? 'border-emerald-200 bg-white' : 'border-rose-200 bg-rose-50/30'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleResolveQueryExpand(q.id)}
+                        className="w-full p-3.5 text-left flex items-center justify-between gap-2.5 hover:bg-slate-50/70 transition-colors cursor-pointer"
+                      >
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-sm font-bold text-slate-900 break-words">
@@ -1646,128 +1964,141 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                            <span className="font-bold text-slate-800">{q.client_name || 'Client'}</span>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="font-bold text-slate-700">{q.client_name || 'Client'}</span>
                             <span className="inline-flex items-center rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-700">
                               {q.client_sr_id && q.client_sr_id !== '-' ? q.client_sr_id : `HC${q.client_id}`}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-700 flex items-start gap-1">
-                            <User size={12} className="text-blue-600 shrink-0 mt-0.5" />
-                            <span><span className="font-semibold">PM:</span> {q.project_manager || '-'}</span>
-                          </p>
-                          <p className="text-[11px] text-slate-500 flex items-start gap-1">
-                            <MapPin size={12} className="text-rose-500 shrink-0 mt-0.5" />
-                            <span className="break-words"><span className="font-semibold text-slate-600">Address:</span> {q.client_address || '-'}</span>
-                          </p>
                         </div>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${getStatusBadgeStyle(q.status || 'Pending')}`}
-                        >
-                          {isQResolved ? 'Resolved' : 'Pending'}
-                        </span>
-                      </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${getStatusBadgeStyle(q.status || 'Pending')}`}
+                          >
+                            {isQResolved ? 'Resolved' : 'Pending'}
+                          </span>
+                          <ChevronDown
+                            size={16}
+                            className={`text-slate-400 transition-transform duration-200 ${isExpanded ? 'rotate-180 text-slate-700' : ''}`}
+                          />
+                        </div>
+                      </button>
 
-                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1 text-xs">
-                        {(q.box_no || q.received_size || q.required_size || q.reason_of_requirement) && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] pb-1 border-b border-slate-200">
-                            {q.box_no && (
-                              <div>
-                                <span className="text-slate-500 font-semibold">
-                                  {q.query_type === 'Validation Error / Additional Requirement' ? 'Box No / Area: ' : 'Box No: '}
-                                </span>
-                                <span className="font-bold text-slate-800">{q.box_no}</span>
+                      {isExpanded && (
+                        <div className="border-t border-slate-100 p-4 pt-3 space-y-2.5">
+                          <div className="space-y-0.5 text-[11px]">
+                            <p className="text-slate-700 flex items-start gap-1">
+                              <User size={12} className="text-blue-600 shrink-0 mt-0.5" />
+                              <span><span className="font-semibold">PM:</span> {q.project_manager || '-'}</span>
+                            </p>
+                            <p className="text-slate-500 flex items-start gap-1">
+                              <MapPin size={12} className="text-rose-500 shrink-0 mt-0.5" />
+                              <span className="break-words"><span className="font-semibold text-slate-600">Address:</span> {q.client_address || '-'}</span>
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1 text-xs">
+                            {(q.box_no || q.received_size || q.required_size || q.reason_of_requirement) && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] pb-1 border-b border-slate-200">
+                                {q.box_no && (
+                                  <div>
+                                    <span className="text-slate-500 font-semibold">
+                                      {q.query_type === 'Validation Error / Additional Requirement' ? 'Box No / Area: ' : 'Box No: '}
+                                    </span>
+                                    <span className="font-bold text-slate-800">{q.box_no}</span>
+                                  </div>
+                                )}
+                                {q.received_size && (
+                                  <div>
+                                    <span className="text-slate-500 font-semibold">Received Size: </span>
+                                    <span className="font-bold text-slate-800">{q.received_size}</span>
+                                  </div>
+                                )}
+                                {q.required_size && (
+                                  <div>
+                                    <span className="text-slate-500 font-semibold">Required Size: </span>
+                                    <span className="font-bold text-slate-800">{q.required_size}</span>
+                                  </div>
+                                )}
+                                {q.reason_of_requirement && (
+                                  <div className="sm:col-span-2">
+                                    <span className="text-slate-500 font-semibold">Reason: </span>
+                                    <span className="font-bold text-slate-800">{q.reason_of_requirement}</span>
+                                  </div>
+                                )}
                               </div>
                             )}
-                            {q.received_size && (
-                              <div>
-                                <span className="text-slate-500 font-semibold">Received Size: </span>
-                                <span className="font-bold text-slate-800">{q.received_size}</span>
-                              </div>
-                            )}
-                            {q.required_size && (
-                              <div>
-                                <span className="text-slate-500 font-semibold">Required Size: </span>
-                                <span className="font-bold text-slate-800">{q.required_size}</span>
-                              </div>
-                            )}
-                            {q.reason_of_requirement && (
-                              <div className="sm:col-span-2">
-                                <span className="text-slate-500 font-semibold">Reason: </span>
-                                <span className="font-bold text-slate-800">{q.reason_of_requirement}</span>
-                              </div>
+                            <p className="text-slate-800">
+                              <strong>Remarks:</strong> {q.remarks}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              Raised by {q.uploaded_by_name || 'Staff'} {q.created_date ? `on ${q.created_date}` : ''}
+                            </p>
+                            {q.file_url && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openFilePreview({
+                                    url: q.file_url!,
+                                    title: q.file_name || 'Query Proof',
+                                    isVideo: qKind === 'video',
+                                    isImage: qKind === 'image',
+                                    ext: q.file_name?.split('.').pop(),
+                                  })
+                                }
+                                className="mt-1 inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700"
+                              >
+                                {qKind === 'video' ? <Video size={12} className="text-purple-600" /> : qKind === 'pdf' ? <FileText size={12} /> : <ImageIcon size={12} />}
+                                <span>{qKind === 'video' ? 'View Query Video' : qKind === 'pdf' ? 'View Query PDF' : 'View Query Image'}</span>
+                              </button>
                             )}
                           </div>
-                        )}
-                        <p className="text-slate-800">
-                          <strong>Remarks:</strong> {q.remarks}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          Raised by {q.uploaded_by_name || 'Staff'} {q.created_date ? `on ${q.created_date}` : ''}
-                        </p>
-                        {q.file_url && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openFilePreview({
-                                url: q.file_url!,
-                                title: q.file_name || 'Query Proof',
-                                isVideo: qKind === 'video',
-                                isImage: qKind === 'image',
-                                ext: q.file_name?.split('.').pop(),
-                              })
-                            }
-                            className="mt-1 inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700"
-                          >
-                            {qKind === 'video' ? <Video size={12} className="text-purple-600" /> : qKind === 'pdf' ? <FileText size={12} /> : <ImageIcon size={12} />}
-                            <span>{qKind === 'video' ? 'View Query Video' : qKind === 'pdf' ? 'View Query PDF' : 'View Query Image'}</span>
-                          </button>
-                        )}
-                      </div>
 
-                      {isQResolved && (
-                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs space-y-1.5">
-                          <p className="font-bold text-emerald-900">
-                            Resolution: <span className="font-normal">{q.resolve_remarks}</span>
-                          </p>
-                          <p className="text-[11px] text-emerald-700">
-                            Resolved by {q.resolved_by_name || 'Staff'} {q.resolved_at ? `on ${q.resolved_at}` : ''}
-                          </p>
-                          {Array.isArray(q.resolve_media) && q.resolve_media.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pt-1">
-                              {q.resolve_media.map((m, idx) => (
-                                <button
-                                  key={`${q.id}-rm-${idx}`}
-                                  type="button"
-                                  onClick={() =>
-                                    openFilePreview({
-                                      url: m.url,
-                                      title: m.fileName || `Resolution Proof #${idx + 1}`,
-                                      isVideo: m.is_video,
-                                      isImage: m.is_image,
-                                      ext: m.ext,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 py-1 text-[10px] font-bold text-emerald-800"
-                                >
-                                  {m.is_video ? <Video size={11} className="text-purple-600" /> : <ImageIcon size={11} />}
-                                  <span>{m.fileName || `Proof ${idx + 1}`}</span>
-                                </button>
-                              ))}
+                          {isQResolved && (
+                            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs space-y-1.5">
+                              <p className="font-bold text-emerald-900">
+                                Resolution: <span className="font-normal">{q.resolve_remarks}</span>
+                              </p>
+                              <p className="text-[11px] text-emerald-700">
+                                Resolved by {q.resolved_by_name || 'Staff'} {q.resolved_at ? `on ${q.resolved_at}` : ''}
+                              </p>
+                              {Array.isArray(q.resolve_media) && q.resolve_media.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                  {q.resolve_media.map((m, idx) => (
+                                    <button
+                                      key={`${q.id}-rm-${idx}`}
+                                      type="button"
+                                      onClick={() =>
+                                        openFilePreview({
+                                          url: m.url,
+                                          title: m.fileName || `Resolution Proof #${idx + 1}`,
+                                          isVideo: m.is_video,
+                                          isImage: m.is_image,
+                                          ext: m.ext,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 py-1 text-[10px] font-bold text-emerald-800"
+                                    >
+                                      {m.is_video ? <Video size={11} className="text-purple-600" /> : <ImageIcon size={11} />}
+                                      <span>{m.fileName || `Proof ${idx + 1}`}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           )}
-                        </div>
-                      )}
 
-                      {!isQResolved && (perms?.is_admin || perms?.step7_resolve_query) && (
-                        <button
-                          type="button"
-                          onClick={() => openResolveQueryModal(q)}
-                          className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                        >
-                          <CheckCircle2 size={14} />
-                          <span>Resolve Query</span>
-                        </button>
+                          {!isQResolved && (perms?.is_admin || perms?.step7_resolve_query) && (
+                            <button
+                              type="button"
+                              onClick={() => openResolveQueryModal(q)}
+                              className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 size={14} />
+                              <span>Resolve Query</span>
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   );
@@ -2245,245 +2576,421 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
         )}
       </NativeModalDialog>
 
-      {/* MODAL: Step 6 Raise BOM 3 Item Query */}
+      {/* MODAL: Step 6 Raise BOM 3 Item Query (Batch + Unsaved Close Guard) */}
       <NativeModalDialog
         open={Boolean(queryTarget)}
-        onClose={() => !submitting && closeRaiseQueryModal()}
+        onClose={requestCloseRaiseQueryModal}
         titleId={queryTitleId}
       >
         {queryTarget && (
-          <form onSubmit={handleSubmitBom3Query} className="flex flex-col max-h-[88vh]">
+          <form onSubmit={handleSubmitBom3Query} noValidate className="flex flex-col max-h-[88vh]">
             <div className="flex items-center justify-between bg-rose-600 px-4 py-3 text-white shrink-0">
               <h1 id={queryTitleId} className="text-sm font-bold flex items-center gap-1.5">
                 <MessageSquare size={15} />
-                Add BOM 3 Item Query
+                Add BOM 3 Item Queries
               </h1>
               <button
                 type="button"
                 disabled={submitting}
-                onClick={closeRaiseQueryModal}
+                onClick={requestCloseRaiseQueryModal}
                 aria-label="Close dialog"
                 className="rounded-lg p-1 text-white/90 hover:bg-white/10"
               >
                 <X size={18} />
               </button>
             </div>
-            <div className="space-y-3 p-4 overflow-y-auto text-xs">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-0.5">
-                <div className="text-[10px] font-bold uppercase text-slate-400">BOM 3 Dispatch File</div>
-                <div className="font-bold text-slate-900">{queryTarget.file_name}</div>
-                <div className="text-[11px] text-slate-500">
-                  Client: <span className="font-semibold text-slate-700">{queryTarget.client_name}</span> ({queryTarget.client_sr_id || `HC${queryTarget.client_id}`})
+
+            {qShowCloseConfirm && (
+              <div
+                role="alertdialog"
+                aria-labelledby="bom3-close-confirm-title"
+                className="border-b-2 border-orange-400 bg-orange-50 px-4 py-3 text-xs shrink-0 space-y-2"
+              >
+                <div className="flex items-start gap-2 text-orange-900">
+                  <AlertTriangle size={16} className="shrink-0 mt-0.5 text-orange-600" />
+                  <div>
+                    <div id="bom3-close-confirm-title" className="font-bold">
+                      Are you sure you want to discard and close?
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-orange-800">
+                      You have{' '}
+                      {[
+                        savedQueries.length > 0
+                          ? `${savedQueries.length} saved quer${savedQueries.length === 1 ? 'y' : 'ies'} not submitted yet`
+                          : '',
+                        hasUnsavedQueryDraft() ? 'an unsaved query draft in the editor' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' and ')}
+                      . Closing now will lose all unsaved and unsubmitted data.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    ref={qKeepEditingBtnRef}
+                    type="button"
+                    onClick={() => setQShowCloseConfirm(false)}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    Keep Editing
+                  </button>
+                  <button
+                    type="button"
+                    onClick={forceCloseRaiseQueryModal}
+                    className="rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700"
+                  >
+                    Yes, Discard &amp; Close
+                  </button>
                 </div>
               </div>
+            )}
 
-              {qFormError && (
-                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700 flex items-start gap-1.5">
-                  <AlertCircle size={14} className="shrink-0 mt-0.5 text-red-600" />
-                  <span>{qFormError}</span>
+            <div className="space-y-3 p-4 overflow-y-auto text-xs flex-1">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-[10px] font-bold uppercase text-slate-400">BOM 3 Dispatch File</div>
+                  <div className="font-bold text-slate-900 truncate">{queryTarget.file_name}</div>
+                  <div className="text-[11px] text-slate-500">
+                    Client: <span className="font-semibold text-slate-700">{queryTarget.client_name}</span> ({queryTarget.client_sr_id || `HC${queryTarget.client_id}`})
+                  </div>
                 </div>
-              )}
-
-              <div>
-                <label htmlFor="bom3-q-type" className="block font-bold text-slate-700 mb-1">
-                  Query Type <span className="text-rose-600">*</span>
-                </label>
-                <select
-                  id="bom3-q-type"
-                  value={qType}
-                  onChange={(e) => {
-                    setQType(e.target.value);
-                    setQBoxNo('');
-                    setQBoxNoArea('');
-                    setQReceivedSize('');
-                    setQRequiredSize('');
-                    setQReason('');
-                    setQFormError('');
-                  }}
-                  required
-                  className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 focus:border-rose-500 focus:outline-none"
+                <button
+                  type="button"
+                  onClick={handleAddNewQueryClick}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
                 >
-                  <option value="">-- Select Query Type --</option>
-                  {BOM3_QUERY_TYPES.map((opt) => (
-                    <option key={opt} value={opt}>{opt}</option>
-                  ))}
-                </select>
+                  <Plus size={13} />
+                  <span>Add New Query</span>
+                </button>
               </div>
 
-              {qType === 'Size Issue — Cut list Error' && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2.5">
-                  <div>
-                    <label htmlFor="bom3-q-boxno" className="block font-bold text-slate-700 mb-1">
-                      Box No <span className="text-rose-600">*</span>
-                    </label>
-                    <input
-                      id="bom3-q-boxno"
-                      type="text"
-                      value={qBoxNo}
-                      onChange={(e) => { setQBoxNo(e.target.value); setQFormError(''); }}
-                      required
-                      placeholder="Enter Box No"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label htmlFor="bom3-q-rec-size" className="block font-bold text-slate-700 mb-1">
-                        Received Size <span className="text-rose-600">*</span>
-                      </label>
-                      <input
-                        id="bom3-q-rec-size"
-                        type="text"
-                        value={qReceivedSize}
-                        onChange={(e) => { setQReceivedSize(e.target.value); setQFormError(''); }}
-                        required
-                        placeholder="e.g. 600x450 mm"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="bom3-q-req-size-1" className="block font-bold text-slate-700 mb-1">
-                        Required Size <span className="text-rose-600">*</span>
-                      </label>
-                      <input
-                        id="bom3-q-req-size-1"
-                        type="text"
-                        value={qRequiredSize}
-                        onChange={(e) => { setQRequiredSize(e.target.value); setQFormError(''); }}
-                        required
-                        placeholder="e.g. 650x450 mm"
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                    Saved Queries Ready to Submit ({savedQueries.length})
+                  </span>
                 </div>
-              )}
-
-              {qType === 'Validation Error / Additional Requirement' && (
-                <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2.5">
-                  <div>
-                    <label htmlFor="bom3-q-box-area" className="block font-bold text-slate-700 mb-1">
-                      Box No or Area <span className="text-rose-600">*</span>
-                    </label>
-                    <input
-                      id="bom3-q-box-area"
-                      type="text"
-                      value={qBoxNoArea}
-                      onChange={(e) => { setQBoxNoArea(e.target.value); setQFormError(''); }}
-                      required
-                      placeholder="Enter Box No or Area"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
-                    />
+                {savedQueries.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-center text-[11px] text-slate-500">
+                    No queries saved yet. Fill the query form below and click <strong>Save Query</strong>.
                   </div>
-                  <div>
-                    <label htmlFor="bom3-q-reason" className="block font-bold text-slate-700 mb-1">
-                      Reason of Requirement <span className="text-rose-600">*</span>
-                    </label>
-                    <input
-                      id="bom3-q-reason"
-                      type="text"
-                      value={qReason}
-                      onChange={(e) => { setQReason(e.target.value); setQFormError(''); }}
-                      required
-                      placeholder="Enter reason of requirement"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="bom3-q-req-size-2" className="block font-bold text-slate-700 mb-1">
-                      Required Size <span className="text-rose-600">*</span>
-                    </label>
-                    <input
-                      id="bom3-q-req-size-2"
-                      type="text"
-                      value={qRequiredSize}
-                      onChange={(e) => { setQRequiredSize(e.target.value); setQFormError(''); }}
-                      required
-                      placeholder="Enter required size"
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label htmlFor="bom3-q-remarks" className="block font-bold text-slate-700 mb-1">
-                  Remarks <span className="text-rose-600">*</span>
-                </label>
-                <textarea
-                  id="bom3-q-remarks"
-                  rows={3}
-                  value={qRemarks}
-                  onChange={(e) => { setQRemarks(e.target.value); setQFormError(''); }}
-                  required
-                  placeholder="Enter BOM 3 query remarks..."
-                  className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs focus:border-rose-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="bom3-q-file" className="block font-bold text-slate-700 mb-1">
-                  Upload File (Image / Video / PDF) <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  id="bom3-q-file"
-                  type="file"
-                  accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp"
-                  onChange={(e) => handleBom3QueryFileSelect(e.target.files)}
-                  className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-rose-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
-                />
-                {qUploadState !== 'idle' && (
-                  <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className={qUploadState === 'error' ? 'text-rose-600' : qUploadState === 'done' ? 'text-emerald-700' : 'text-sky-700'}>
-                        {qUploadState === 'error' ? qUploadError : qUploadMeta}
-                      </span>
-                      {qUploadState === 'uploading' && <span>{qUploadProgress}%</span>}
-                    </div>
-                    {qUploadState === 'uploading' && (
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                        <div className="h-full bg-sky-600 transition-all duration-150" style={{ width: `${qUploadProgress}%` }} />
-                      </div>
-                    )}
-                    {qUploadedFile?.file_url && qUploadState === 'done' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openFilePreview({
-                            url: qUploadedFile.file_url,
-                            title: qUploadedFile.orig_name,
-                            isImage: qUploadedFile.is_image,
-                            isVideo: qUploadedFile.is_video,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-1 text-[10px] font-bold text-emerald-700"
+                ) : (
+                  <div className="space-y-2">
+                    {savedQueries.map((item, idx) => (
+                      <div
+                        key={`saved-q-${idx}`}
+                        className={`rounded-xl border p-2.5 space-y-1 ${
+                          editingQueryIndex === idx ? 'border-indigo-400 bg-indigo-50/50' : 'border-slate-200 bg-white'
+                        }`}
                       >
-                        <CheckCircle2 size={11} />
-                        <span>Preview Uploaded File</span>
-                      </button>
-                    )}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-bold text-slate-900">
+                            #{idx + 1} — {item.queryType}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleEditSavedQuery(idx)}
+                              aria-label={`Edit query ${idx + 1}`}
+                              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1"
+                            >
+                              <Pencil size={11} />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSavedQuery(idx)}
+                              aria-label={`Remove query ${idx + 1}`}
+                              className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100 inline-flex items-center"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+                        {item.queryType === 'Size Issue — Cut list Error' && (
+                          <div className="flex flex-wrap gap-1.5 text-[10px]">
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">Box: {item.boxNo}</span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">Rec: {item.receivedSize}</span>
+                            <span className="rounded bg-sky-100 px-1.5 py-0.5 font-semibold text-sky-800">Req: {item.requiredSize}</span>
+                          </div>
+                        )}
+                        {item.queryType === 'Validation Error / Additional Requirement' && (
+                          <div className="flex flex-wrap gap-1.5 text-[10px]">
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">Box/Area: {item.boxNoOrArea}</span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">Reason: {item.reasonOfRequirement}</span>
+                            <span className="rounded bg-sky-100 px-1.5 py-0.5 font-semibold text-sky-800">Req: {item.requiredSize}</span>
+                          </div>
+                        )}
+                        <div className="text-[11px] text-slate-600 break-words">
+                          <span className="font-semibold text-slate-700">Remark:</span> {item.remarks}
+                        </div>
+                        {item.uploadedFile.file_url ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openFilePreview({
+                                url: item.uploadedFile.file_url,
+                                title: item.uploadedFile.orig_name,
+                                isImage: item.uploadedFile.is_image,
+                                isVideo: item.uploadedFile.is_video,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700"
+                          >
+                            <CheckCircle2 size={11} />
+                            <span>{item.uploadedFile.orig_name || item.uploadedFile.file_name}</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={closeRaiseQueryModal}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting || qUploadState !== 'done' || !qUploadedFile?.file_name || !qType || !qRemarks.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <CheckCircle2 size={14} />
-                  <span>{submitting ? 'Submitting...' : 'Submit'}</span>
-                </button>
-              </div>
+              {qBatchWarning && (
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700 flex items-start gap-1.5">
+                  <AlertCircle size={14} className="shrink-0 mt-0.5 text-red-600" />
+                  <span>{qBatchWarning}</span>
+                </div>
+              )}
+
+              {qEditorOpen && (
+                <div className="rounded-xl border border-slate-300 bg-white p-3 space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="font-bold text-slate-800">
+                      {editingQueryIndex !== null
+                        ? `Edit Saved Query #${editingQueryIndex + 1}`
+                        : `Query Entry #${savedQueries.length + 1}`}
+                    </span>
+                    {editingQueryIndex !== null && (
+                      <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                        Editing
+                      </span>
+                    )}
+                  </div>
+
+                  {qFormError && (
+                    <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700 flex items-start gap-1.5">
+                      <AlertCircle size={14} className="shrink-0 mt-0.5 text-red-600" />
+                      <span>{qFormError}</span>
+                    </div>
+                  )}
+
+                  <div>
+                    <label htmlFor="bom3-q-type" className="block font-bold text-slate-700 mb-1">
+                      Query Type <span className="text-rose-600">*</span>
+                    </label>
+                    <select
+                      ref={qTypeSelectRef}
+                      id="bom3-q-type"
+                      value={qType}
+                      onChange={(e) => {
+                        setQType(e.target.value);
+                        setQBoxNo('');
+                        setQBoxNoArea('');
+                        setQReceivedSize('');
+                        setQRequiredSize('');
+                        setQReason('');
+                        setQFormError('');
+                      }}
+                      className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 focus:border-rose-500 focus:outline-none"
+                    >
+                      <option value="">-- Select Query Type --</option>
+                      {BOM3_QUERY_TYPES.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {qType === 'Size Issue — Cut list Error' && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2.5">
+                      <div>
+                        <label htmlFor="bom3-q-boxno" className="block font-bold text-slate-700 mb-1">
+                          Box No <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          id="bom3-q-boxno"
+                          type="text"
+                          value={qBoxNo}
+                          onChange={(e) => { setQBoxNo(e.target.value); setQFormError(''); }}
+                          placeholder="Enter Box No"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label htmlFor="bom3-q-rec-size" className="block font-bold text-slate-700 mb-1">
+                            Received Size <span className="text-rose-600">*</span>
+                          </label>
+                          <input
+                            id="bom3-q-rec-size"
+                            type="text"
+                            value={qReceivedSize}
+                            onChange={(e) => { setQReceivedSize(e.target.value); setQFormError(''); }}
+                            placeholder="e.g. 600x450 mm"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="bom3-q-req-size-1" className="block font-bold text-slate-700 mb-1">
+                            Required Size <span className="text-rose-600">*</span>
+                          </label>
+                          <input
+                            id="bom3-q-req-size-1"
+                            type="text"
+                            value={qRequiredSize}
+                            onChange={(e) => { setQRequiredSize(e.target.value); setQFormError(''); }}
+                            placeholder="e.g. 650x450 mm"
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {qType === 'Validation Error / Additional Requirement' && (
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-2.5">
+                      <div>
+                        <label htmlFor="bom3-q-box-area" className="block font-bold text-slate-700 mb-1">
+                          Box No or Area <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          id="bom3-q-box-area"
+                          type="text"
+                          value={qBoxNoArea}
+                          onChange={(e) => { setQBoxNoArea(e.target.value); setQFormError(''); }}
+                          placeholder="Enter Box No or Area"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="bom3-q-reason" className="block font-bold text-slate-700 mb-1">
+                          Reason of Requirement <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          id="bom3-q-reason"
+                          type="text"
+                          value={qReason}
+                          onChange={(e) => { setQReason(e.target.value); setQFormError(''); }}
+                          placeholder="Enter reason of requirement"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="bom3-q-req-size-2" className="block font-bold text-slate-700 mb-1">
+                          Required Size <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          id="bom3-q-req-size-2"
+                          type="text"
+                          value={qRequiredSize}
+                          onChange={(e) => { setQRequiredSize(e.target.value); setQFormError(''); }}
+                          placeholder="Enter required size"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label htmlFor="bom3-q-remarks" className="block font-bold text-slate-700 mb-1">
+                      Remarks <span className="text-rose-600">*</span>
+                    </label>
+                    <textarea
+                      id="bom3-q-remarks"
+                      rows={2}
+                      value={qRemarks}
+                      onChange={(e) => { setQRemarks(e.target.value); setQFormError(''); }}
+                      placeholder="Enter BOM 3 query remarks..."
+                      className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs focus:border-rose-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="bom3-q-file" className="block font-bold text-slate-700 mb-1">
+                      Upload File (Image / Video / PDF) <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      id="bom3-q-file"
+                      type="file"
+                      accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp"
+                      onChange={(e) => handleBom3QueryFileSelect(e.target.files)}
+                      className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-rose-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                    />
+                    {qUploadState !== 'idle' && (
+                      <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className={qUploadState === 'error' ? 'text-rose-600' : qUploadState === 'done' ? 'text-emerald-700' : 'text-sky-700'}>
+                            {qUploadState === 'error' ? qUploadError : qUploadMeta}
+                          </span>
+                          {qUploadState === 'uploading' && <span>{qUploadProgress}%</span>}
+                        </div>
+                        {qUploadState === 'uploading' && (
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                            <div className="h-full bg-sky-600 transition-all duration-150" style={{ width: `${qUploadProgress}%` }} />
+                          </div>
+                        )}
+                        {qUploadedFile?.file_url && qUploadState === 'done' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openFilePreview({
+                                url: qUploadedFile.file_url,
+                                title: qUploadedFile.orig_name,
+                                isImage: qUploadedFile.is_image,
+                                isVideo: qUploadedFile.is_video,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-1 text-[10px] font-bold text-emerald-700"
+                          >
+                            <CheckCircle2 size={11} />
+                            <span>Preview Uploaded File</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={handleDiscardQueryDraft}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      Discard Draft
+                    </button>
+                    <button
+                      type="button"
+                      disabled={qUploadState !== 'done' || !qUploadedFile?.file_name || !qType}
+                      onClick={handleSaveQueryItem}
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <Save size={12} />
+                      <span>{editingQueryIndex !== null ? 'Update Saved Query' : 'Save Query'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 bg-slate-50 shrink-0">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={requestCloseRaiseQueryModal}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting || savedQueries.length === 0 || qUploadState === 'uploading'}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <CheckCircle2 size={14} />
+                <span>{submitting ? 'Submitting...' : `Submit All Queries (${savedQueries.length})`}</span>
+              </button>
             </div>
           </form>
         )}
