@@ -5,7 +5,7 @@ import { sendFCMNotification, registerFCMToken, getRegisteredTokens, convertApns
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   // CRM Proxy endpoint (must come before body parsers to preserve raw stream)
   app.use('/crm-api', async (req, res, next) => {
@@ -39,7 +39,8 @@ async function startServer() {
 
     try {
       const targetPath = req.url;
-      const targetUrl = `https://crm.hcinterior.in${targetPath}`;
+      const localBase = 'http://localhost/hc_interior_live/crm.hcinterior.in';
+      const remoteBase = 'https://crm.hcinterior.in';
 
       const headers: Record<string, string> = {};
       if (req.headers['content-type']) {
@@ -55,24 +56,44 @@ async function startServer() {
         headers['x-api-token'] = req.headers['x-api-token'] as string;
       }
 
-      const fetchOptions: RequestInit = {
-        method: req.method,
-        headers,
+      const getBody = async (): Promise<any> => {
+        if (req.method === 'GET' || req.method === 'HEAD') return undefined;
+        if (req.body && Object.keys(req.body).length > 0) {
+          return typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+        }
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) {
+          chunks.push(chunk);
+        }
+        return Buffer.concat(chunks);
       };
 
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
-        if (req.body && Object.keys(req.body).length > 0) {
-          fetchOptions.body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
-        } else {
-          const chunks: Buffer[] = [];
-          for await (const chunk of req) {
-            chunks.push(chunk);
-          }
-          fetchOptions.body = Buffer.concat(chunks);
+      const cachedBody = await getBody();
+
+      let apiRes: Response;
+      try {
+        apiRes = await fetch(`${localBase}${targetPath}`, {
+          method: req.method,
+          headers,
+          body: cachedBody,
+        });
+        if (apiRes.status === 404 || apiRes.status === 502) {
+          // Fallback to production if not found locally
+          apiRes = await fetch(`${remoteBase}${targetPath}`, {
+            method: req.method,
+            headers,
+            body: cachedBody,
+          });
         }
+      } catch (localErr) {
+        // Local CRM not running, fallback to remote
+        apiRes = await fetch(`${remoteBase}${targetPath}`, {
+          method: req.method,
+          headers,
+          body: cachedBody,
+        });
       }
 
-      const apiRes = await fetch(targetUrl, fetchOptions);
       res.status(apiRes.status);
       const contentType = apiRes.headers.get('content-type');
       if (contentType) {
@@ -162,7 +183,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }

@@ -12,7 +12,7 @@ export interface ClientProject {
     projectManager?: string; // e.g., 'Abhishek Bhati'
   };
   ktRequest: {
-    status: 'Accepted' | 'Pending' | 'NA';
+    status: 'Accepted' | 'Pending' | 'Rejected' | 'NA';
     date: string; // e.g. '24 July 2026' or 'NA'
   };
   validationDate: string; // e.g. '25 July 2026'
@@ -84,20 +84,36 @@ export interface BOQItem {
 
 export interface MOMItem {
   id: string;
+  client_id?: number;
+  clientId?: string;
+  clientName?: string;
+  clientSrId?: string;
   fileName: string;
   fileUrl: string;
+  status?: string;
   date: string;
   thumbnailUrl?: string;
+  files?: Array<{ fileName: string; url: string; is_image?: number; size?: any }>;
+  file_urls?: string[];
 }
 
 export interface CivilDrawing {
   id: string;
+  client_id?: number;
+  clientId?: string;
+  clientName?: string;
+  clientSrId?: string;
   fileName: string;
   fileUrl: string;
   designType: string;
-  status: 'Approved' | 'Pending' | 'Rejected';
+  status: string;
   uploadedBy: string;
   date: string;
+  remark?: string;
+  uploadUrl?: string;
+  source?: 'pre_kt' | 'after_kt';
+  files?: Array<{ fileName: string; url: string; is_image?: number; size?: any }>;
+  file_urls?: string[];
 }
 
 export interface KTRecord {
@@ -182,7 +198,18 @@ export interface DispatchQuery {
   id: number | string;
   dispatch_id?: number | string;
   client_id?: number | string;
+  query_type?: string;
+  box_no?: string;
+  received_size?: string;
+  required_size?: string;
+  reason_of_requirement?: string;
   remarks: string;
+  status?: string;
+  resolve_remarks?: string;
+  resolve_media?: BOM3MediaFile[];
+  resolved_by?: number | string | null;
+  resolved_by_name?: string;
+  resolved_at?: string | null;
   uploaded_by?: number | string;
   uploaded_by_name?: string;
   file_name?: string;
@@ -198,11 +225,22 @@ export interface DispatchItem {
   clientId: string;
   client_sr_id?: string;
   client_name?: string;
+  client_address?: string;
+  project_manager?: string;
   itemName: string;
   file_name?: string;
+  modular_type?: string;
   status: string;
   status_approve_by?: string;
+  status_approve_by_name?: string;
   status_approve_date?: string;
+  approve_media?: BOM3MediaFile[];
+  field_dispatch_status?: string;
+  field_dispatch_remark?: string;
+  field_dispatch_media?: BOM3MediaFile[];
+  field_dispatch_by?: number | string | null;
+  field_dispatch_by_name?: string;
+  field_dispatch_at?: string | null;
   upload_file?: string[];
   upload_url?: string;
   remark?: string;
@@ -212,6 +250,7 @@ export interface DispatchItem {
   return_remark?: any;
   is_recived?: any;
   recived_date?: string;
+  received_media?: BOM3MediaFile[];
   queries?: DispatchQuery[];
   total_queries?: number;
   imageUrl?: string;
@@ -531,4 +570,317 @@ export interface PurchaseItemBrandResponse {
   category_id?: number | string;
   data: PurchaseItemBrand[];
 }
+
+export interface BoqItemForJobOrder {
+  proposal_item_id: number;
+  item_id: number | null;
+  item_name: string;
+  location_name: string;
+  floor_id?: number | null;
+  description: string;
+  jo_description?: string;
+  unit_type: string;
+  boq_qty: number;
+  ordered_qty: number;
+  remaining_qty: number;
+  is_fully_ordered: boolean;
+  rate: number;
+  total_amount: number;
+  image_url?: string;
+  product_type?: string;
+}
+
+export interface LatestBoqForJobOrderResponse {
+  status: boolean;
+  message: string;
+  client?: {
+    client_id: number;
+    client_sr_id: string;
+    client_name: string;
+    mobile?: string;
+  };
+  proposal?: {
+    id: number;
+    ref_no: string;
+    proposal_date: string;
+    grand_total: number;
+  };
+  next_job_order_no?: string;
+  total_items_count?: number;
+  items?: BoqItemForJobOrder[];
+}
+
+export interface AppJobOrderItem {
+  job_order_item_id: number;
+  job_order_id: number;
+  proposal_id: number;
+  proposal_item_id: number;
+  location_name?: string;
+  item_name: string;
+  description?: string;
+  jo_description?: string;
+  unit_type: string;
+  boq_qty: number;
+  qty: number;
+  rate: number;
+  total_amount: number;
+}
+
+export interface AppJobOrder {
+  job_order_id: number;
+  job_order_no: string;
+  proposal_id: number;
+  proposal_ref_no: string;
+  client_id?: number;
+  client_sr_id?: string;
+  client_name?: string;
+  client_phone?: string;
+  vendor_id: number;
+  vendor_name: string;
+  vendor_phone?: string;
+  order_title: string;
+  order_date: string;
+  delivery_date?: string | null;
+  total_items: number;
+  total_amount: number;
+  status: string;
+  notes?: string;
+  invoices_count?: number;
+  items?: AppJobOrderItem[];
+}
+
+export interface JobOrderVendorOption {
+  id: number;
+  name: string;
+  phone?: string;
+}
+
+export interface JobOrderClientOption {
+  id: number;
+  client_sr_id: string;
+  name: string;
+}
+
+export interface JobOrderKpi {
+  total_orders: number;
+  total_amount: number;
+  pending_orders: number;
+  completed_orders: number;
+  cancelled_orders: number;
+  distinct_vendors: number;
+}
+
+export interface ClientJobOrdersResponse {
+  status: boolean;
+  total?: number;
+  kpi?: JobOrderKpi;
+  vendors?: JobOrderVendorOption[];
+  clients?: JobOrderClientOption[];
+  data: AppJobOrder[];
+  message?: string;
+}
+
+export interface CreateJobOrderResponse {
+  status: boolean;
+  message: string;
+  job_order_id?: number;
+  job_order_no?: string;
+  total_items?: number;
+  total_amount?: number;
+}
+
+export interface BOM3MediaFile {
+  fileName: string;
+  savedName?: string;
+  path: string;
+  url: string;
+  ext?: string;
+  size?: number;
+  is_image?: boolean;
+  is_video?: boolean;
+}
+
+export interface BOM3Permissions {
+  is_admin: boolean;
+  step1_upload: boolean;
+  step2_factory_verify: boolean;
+  step3_field_dispatch: boolean;
+  step4_short_material: boolean;
+  step5_short_material_list: boolean;
+  step6_query?: boolean;
+  step7_resolve_query?: boolean;
+  can_resolve_short_material: boolean;
+  has_any_mobile_step: boolean;
+}
+
+export interface BOM3DispatchQuery {
+  id: number;
+  bom3_dispatch_id: number;
+  client_id: number;
+  client_sr_id?: string;
+  client_name?: string;
+  client_address?: string;
+  project_manager?: string;
+  dispatch_file_name?: string;
+  dispatch_no_of_box?: string;
+  dispatch_status?: string;
+  query_type?: string;
+  box_no?: string;
+  received_size?: string;
+  required_size?: string;
+  reason_of_requirement?: string;
+  remarks: string;
+  status?: string;
+  resolve_remarks?: string;
+  resolve_media?: BOM3MediaFile[];
+  resolved_by?: number | null;
+  resolved_by_name?: string;
+  resolved_at?: string | null;
+  uploaded_by?: number | null;
+  uploaded_by_name?: string;
+  file_name?: string;
+  file_url?: string | null;
+  created_date?: string;
+  updated_date?: string;
+}
+
+export interface DispatchItemPermissions {
+  is_admin: boolean;
+  step1_photos: boolean;
+  step2_approve: boolean;
+  step3_field_check: boolean;
+  step4_status: boolean;
+  step5_query: boolean;
+  step6_resolve_query?: boolean;
+  has_any_mobile_step: boolean;
+}
+
+export interface MobileTabPermissions {
+  is_admin: boolean;
+  boq: boolean;
+  job_order: boolean;
+  escalation: boolean;
+  dispatch: boolean;
+  bom3_dispatch: boolean;
+  bom: boolean;
+  loose_furniture: boolean;
+  qc_design: boolean;
+  final_validation: boolean;
+  onsite_purchase: boolean;
+  execution_timeline: boolean;
+  handover: boolean;
+  mom?: boolean;
+  mom_edit?: boolean;
+  civil_drawing?: boolean;
+  civil_drawing_edit?: boolean;
+  kt?: boolean;
+  design_3d?: boolean;
+  purchase_request?: boolean;
+  payment_section?: boolean;
+}
+
+export interface BOM3ClientOption {
+  client_id: number;
+  client_sr_id: string;
+  name: string;
+  city?: string;
+  region?: string;
+  client_address?: string;
+  project_manager?: string;
+  dispatch_count?: number;
+}
+
+export interface BOM3DispatchRecord {
+  id: number;
+  client_id: number;
+  client_sr_id: string;
+  client_name: string;
+  client_city?: string;
+  client_region?: string;
+  client_address?: string;
+  project_manager?: string;
+  bom_id?: number | null;
+  bom_file_name?: string | null;
+  bom_type?: string | null;
+  file_name: string;
+  pdf_file?: string | null;
+  pdf_file_url?: string | null;
+  pdf_file_ext?: string | null;
+  pdf_is_image?: boolean;
+  no_of_box: string;
+  box_photos: BOM3MediaFile[];
+  status: string;
+  raw_status?: string;
+  uploaded_by?: number | null;
+  uploaded_by_name?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  factory_verified_by?: number | null;
+  factory_verified_by_name?: string | null;
+  factory_verified_at?: string | null;
+  factory_remark?: string | null;
+  factory_reject_media: BOM3MediaFile[];
+  field_dispatched_by?: number | null;
+  field_dispatched_by_name?: string | null;
+  field_dispatched_at?: string | null;
+  field_remark?: string | null;
+  field_photos: BOM3MediaFile[];
+  received_by?: number | null;
+  received_by_name?: string | null;
+  received_at?: string | null;
+  received_remark?: string | null;
+  pending_short_count: number;
+  total_short_count: number;
+  queries?: BOM3DispatchQuery[];
+  total_queries?: number;
+}
+
+export interface BOM3PendencyItem {
+  id: number;
+  bom3_dispatch_id: number;
+  client_id: number;
+  client_sr_id: string;
+  client_name: string;
+  client_address?: string;
+  project_manager?: string;
+  dispatch_file_name: string;
+  dispatch_no_of_box?: string;
+  dispatch_status: string;
+  item_name: string;
+  qty: string;
+  remark?: string | null;
+  status: string;
+  reported_by?: number | null;
+  reported_by_name?: string | null;
+  reported_at?: string | null;
+  resolved_by?: number | null;
+  resolved_by_name?: string | null;
+  resolved_at?: string | null;
+}
+
+export interface BOM3DispatchSummary {
+  total_dispatches: number;
+  pending_verify: number;
+  factory_dispatched: number;
+  field_dispatched: number;
+  received: number;
+  rejected: number;
+  short_material_open: number;
+  short_material_total: number;
+  queries_open?: number;
+  queries_total?: number;
+}
+
+export interface BOM3DispatchDataResponse {
+  status: boolean;
+  message?: string;
+  permissions?: BOM3Permissions;
+  clients?: BOM3ClientOption[];
+  dispatches?: BOM3DispatchRecord[];
+  pendency_list?: BOM3PendencyItem[];
+  queries_list?: BOM3DispatchQuery[];
+  summary?: BOM3DispatchSummary;
+}
+
+
 

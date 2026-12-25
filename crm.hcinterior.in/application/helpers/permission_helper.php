@@ -63,8 +63,17 @@ if (!function_exists('resolve_operation_role_from_designation')) {
         if ($designation_id == 114 || strpos($d, 'purchase manager') !== false) {
             return 10; // Factory Purchase
         }
+        // Store
         if ($designation_id == 116 || strpos($d, 'store manager') !== false) {
             return 9; // Factory Store
+        }
+
+        // Dispatchers (Field Dispatcher = 17, Factory / Site Dispatcher = 18)
+        if ($designation_id == 155 || strpos($d, 'field dispatch') !== false) {
+            return 17; // Field Dispatcher
+        }
+        if ($designation_id == 154 || strpos($d, 'factory dispatch') !== false || strpos($d, 'site dispatch') !== false) {
+            return 18; // Site Dispatcher
         }
 
         // Finance Manager
@@ -253,5 +262,198 @@ if (!function_exists('check_permission')) {
         $query = $CI->db->get();
         
         return ($query->num_rows() > 0);
+    }
+}
+
+if (!function_exists('is_modular_drawing_final')) {
+    /**
+     * Check whether a client has a finalized Modular Design drawing.
+     */
+    function is_modular_drawing_final($client_id) {
+        $client_id = (int) $client_id;
+        if ($client_id <= 0) {
+            return FALSE;
+        }
+        $CI =& get_instance();
+        $CI->load->database();
+
+        return $CI->db
+            ->where('client_id', $client_id)
+            ->where('design_type', 'Modular Design')
+            ->where('is_final', 1)
+            ->count_all_results('tbl_client_two_d_design') > 0;
+    }
+}
+
+if (!function_exists('is_boq_edit_unlocked_by_admin')) {
+    /**
+     * Check whether Admin has enabled temporary BOQ edit access for a specific client.
+     */
+    function is_boq_edit_unlocked_by_admin($client_id) {
+        $client_id = (int) $client_id;
+        if ($client_id <= 0) {
+            return FALSE;
+        }
+        $CI =& get_instance();
+        $CI->load->database();
+        if (!$CI->db->field_exists('allow_boq_edit', 'tbl_client')) {
+            return FALSE;
+        }
+
+        $row = $CI->db
+            ->select('allow_boq_edit')
+            ->where('client_id', $client_id)
+            ->get('tbl_client')
+            ->row();
+
+        return (!empty($row) && (int) $row->allow_boq_edit === 1);
+    }
+}
+
+if (!function_exists('is_boq_locked_by_final_drawing')) {
+    /**
+     * Lock BOQ changes for non-admin users once Modular Drawing is finalized,
+     * unless Admin has explicitly unlocked BOQ edit for that specific client.
+     */
+    function is_boq_locked_by_final_drawing($client_id = null, $proposal_id = null, $lead_id = null) {
+        $CI =& get_instance();
+        if ($CI->session->userdata('user_type') == 1) {
+            return FALSE;
+        }
+
+        $CI->load->database();
+        $candidate_client_ids = [];
+        if (!empty($client_id) && (int) $client_id > 0) {
+            $candidate_client_ids[] = (int) $client_id;
+        }
+
+        $proposal_id = (int) $proposal_id;
+        if ($proposal_id > 0) {
+            $proposal_row = $CI->db
+                ->select('client_id, lead_id')
+                ->where('id', $proposal_id)
+                ->get('proposals')
+                ->row();
+            if (!empty($proposal_row)) {
+                if (!empty($proposal_row->client_id)) {
+                    $candidate_client_ids[] = (int) $proposal_row->client_id;
+                }
+                if (empty($lead_id) && !empty($proposal_row->lead_id)) {
+                    $lead_id = (int) $proposal_row->lead_id;
+                }
+            }
+        }
+
+        $lead_id = (int) $lead_id;
+        if ($lead_id > 0) {
+            $lead_row = $CI->db
+                ->select('converted_client_id')
+                ->where('leads_id', $lead_id)
+                ->get('tbl_leads')
+                ->row();
+            if (!empty($lead_row) && !empty($lead_row->converted_client_id)) {
+                $candidate_client_ids[] = (int) $lead_row->converted_client_id;
+            }
+            $client_rows = $CI->db
+                ->select('client_id')
+                ->where('leads_id', $lead_id)
+                ->get('tbl_client')
+                ->result();
+            foreach ($client_rows as $cl) {
+                if (!empty($cl->client_id)) {
+                    $candidate_client_ids[] = (int) $cl->client_id;
+                }
+            }
+        }
+
+        $candidate_client_ids = array_values(array_unique(array_filter($candidate_client_ids)));
+        if (empty($candidate_client_ids)) {
+            return FALSE;
+        }
+
+        $has_final_drawing = $CI->db
+            ->where_in('client_id', $candidate_client_ids)
+            ->where('design_type', 'Modular Design')
+            ->where('is_final', 1)
+            ->count_all_results('tbl_client_two_d_design') > 0;
+
+        if (!$has_final_drawing) {
+            return FALSE;
+        }
+
+        if ($CI->db->field_exists('allow_boq_edit', 'tbl_client')) {
+            $unlocked = $CI->db
+                ->where_in('client_id', $candidate_client_ids)
+                ->where('allow_boq_edit', 1)
+                ->count_all_results('tbl_client') > 0;
+            if ($unlocked) {
+                return FALSE;
+            }
+        }
+
+        return TRUE;
+    }
+}
+
+if (!function_exists('get_mobile_tab_permissions')) {
+    /**
+     * Resolve mobile app tab visibility flags from Operation Permission Matrix (hc_permissions).
+     */
+    function get_mobile_tab_permissions($user_id = null) {
+        $CI =& get_instance();
+        $CI->load->database();
+
+        $uid = !empty($user_id) ? (int)$user_id : (int)$CI->session->userdata('user_id');
+        if ($uid <= 0) {
+            return [];
+        }
+
+        $user_row = $CI->db->select('role_id')->where('user_id', $uid)->get('tbl_users')->row();
+        $is_admin = !empty($user_row) && ((int)$user_row->role_id === 1);
+
+        $has = function ($key) use ($is_admin, $uid) {
+            return $is_admin || check_permission($key, $uid);
+        };
+
+        $bom3_mobile = $is_admin
+            || $has('dispatch_bom3_accept_verify')
+            || $has('dispatch_bom3_field_dispatch')
+            || $has('bom3_report_pendency')
+            || $has('bom3_display_pendency_list')
+            || $has('bom3_dispatch_query_add')
+            || $has('bom3_dispatch_query_resolve');
+
+        $dispatch_mobile = $has('tab_dispatch_items_photos')
+            || $has('tab_dispatch')
+            || $has('dispatch_item_photos_add_edit')
+            || $has('dispatch_item_approve_request')
+            || $has('dispatch_item_field_check')
+            || $has('dispatch_item_status')
+            || $has('dispatch_item_query_add')
+            || $has('dispatch_item_query_resolve');
+
+        return [
+            'is_admin'           => $is_admin,
+            'boq'                => $has('tab_boq'),
+            'job_order'          => $has('tab_job_order'),
+            'escalation'         => ($has('tab_escalation') || $has('tab_pending_escalation')),
+            'dispatch'           => $dispatch_mobile,
+            'bom3_dispatch'      => $bom3_mobile,
+            'bom'                => $has('tab_bom_checklist_list'),
+            'loose_furniture'    => $has('tab_loose_furniture_list'),
+            'qc_design'          => $has('tab_qc_design'),
+            'final_validation'   => $has('tab_final_validation_design'),
+            'onsite_purchase'    => $has('tab_onsite_purchase_request_list'),
+            'execution_timeline' => $has('tab_execution_timeline'),
+            'handover'           => $has('tab_handover'),
+            'mom'                => ($has('tab_mom_checklist_list') || $has('mom_only_view') || $has('mom_edit')),
+            'mom_edit'           => $has('mom_edit'),
+            'civil_drawing'      => ($has('tab_civil_drawing') || $has('civil_drawing_only_view') || $has('civil_drawing_add_edit')),
+            'civil_drawing_edit' => $has('civil_drawing_add_edit'),
+            'kt'                 => $has('tab_kt_request_list'),
+            'design_3d'          => $has('tab_design_3d_list'),
+            'purchase_request'   => $has('tab_purchase_request_list'),
+            'payment_section'    => $has('tab_payment_section'),
+        ];
     }
 }

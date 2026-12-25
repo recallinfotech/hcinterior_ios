@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { MobileFrame } from './components/MobileFrame';
 import { HeaderBar } from './components/HeaderBar';
-import { BottomNav, TabType } from './components/BottomNav';
+import type { TabType } from './components/BottomNav';
 import { ClientListCard } from './components/ClientListCard';
 import { ProjectWorkflowTracker } from './components/ProjectWorkflowTracker';
 
@@ -15,6 +15,7 @@ import { ValidationSection } from './components/sections/ValidationSection';
 import { BOMSection } from './components/sections/BOMSection';
 import { PurchaseSection } from './components/sections/PurchaseSection';
 import { DispatchSection } from './components/sections/DispatchSection';
+import { BOM3DispatchSection } from './components/sections/BOM3DispatchSection';
 import { LooseFurnitureSection } from './components/sections/LooseFurnitureSection';
 import { PaymentRecordsSection } from './components/sections/PaymentRecordsSection';
 import { FinalProductionDrawingSection } from './components/sections/FinalProductionDrawingSection';
@@ -28,6 +29,8 @@ import { HandoverSection } from './components/sections/HandoverSection';
 import { PushNotificationManager } from './components/PushNotificationManager';
 import { EscalationSection } from './components/sections/EscalationSection';
 import { ClientEscalationSection } from './components/sections/ClientEscalationSection';
+import { JobOrderSection } from './components/sections/JobOrderSection';
+import { AllJobOrdersSection } from './components/sections/AllJobOrdersSection';
 
 // Modals
 import { AddQuotationModal } from './components/modals/AddQuotationModal';
@@ -35,6 +38,7 @@ import { AddPaymentModal } from './components/modals/AddPaymentModal';
 import { AddBOMModal } from './components/modals/AddBOMModal';
 import { ClientBoqModal } from './components/modals/ClientBoqModal';
 import { CreateOnSitePurchaseModal } from './components/modals/CreateOnSitePurchaseModal';
+import { CreateJobOrderModal } from './components/modals/CreateJobOrderModal';
 import { MarkAttendanceModal } from './components/modals/MarkAttendanceModal';
 import { UserProfileModal } from './components/modals/UserProfileModal';
 import { FaceAttendanceModal } from './components/modals/FaceAttendanceModal';
@@ -81,6 +85,7 @@ import {
   AlertTriangle,
   Filter,
   RotateCcw,
+  RotateCw,
   ArrowLeft,
   Calendar,
   Package,
@@ -95,10 +100,13 @@ import {
   Layers,
   FileCheck,
   Bell,
+  FileSpreadsheet,
+  PencilRuler,
 } from 'lucide-react';
 import { LoginPage } from './components/LoginPage';
 import { logoutUser, UserData } from './services/authApi';
-import { fetchClientList, fetchAllClientList, mapApiClientToClientProject, ClientListFilters, fetchQcDesignList, fetchEscalationList, fetchFinalValidationDesignList, fetchOnSitePurchaseList, fetchOnSitePurchaseListNew, fetchLooseFurnitureList, fetchDispatchList, fetchBOMList } from './services/clientApi';
+import { canAccessMobileTab } from './utils/tabPermissions';
+import { fetchClientList, fetchAllClientList, mapApiClientToClientProject, ClientListFilters, fetchQcDesignList, fetchEscalationList, fetchFinalValidationDesignList, fetchOnSitePurchaseList, fetchOnSitePurchaseListNew, fetchLooseFurnitureList, fetchDispatchListWithPermissions, fetchBOMList } from './services/clientApi';
 import { initPushNotificationListeners } from './services/fcmService';
 
 const MENU_MODULE_ITEMS = [
@@ -110,6 +118,27 @@ const MENU_MODULE_ITEMS = [
     color: 'text-amber-600 bg-amber-50 border-amber-200',
   },
   {
+    key: 'mom',
+    title: 'MoM / Checklist',
+    desc: 'Minutes of Meeting & Checklist documents',
+    icon: FileSpreadsheet,
+    color: 'text-emerald-600 bg-emerald-50 border-emerald-200',
+  },
+  {
+    key: 'civilDrawing',
+    title: 'Civil Drawing',
+    desc: 'Civil design drawings & files',
+    icon: PencilRuler,
+    color: 'text-cyan-600 bg-cyan-50 border-cyan-200',
+  },
+  {
+    key: 'jobOrder',
+    title: 'Job Order',
+    desc: 'Job orders & BOQ item order dispatch',
+    icon: FileText,
+    color: 'text-orange-600 bg-orange-50 border-orange-200',
+  },
+  {
     key: 'bom',
     title: 'BOM',
     desc: 'Bill of Materials & component tree',
@@ -118,10 +147,17 @@ const MENU_MODULE_ITEMS = [
   },
   {
     key: 'dispatch',
-    title: 'Dispatch',
+    title: 'Modular Dispatch',
     desc: 'Material shipment & delivery logs',
     icon: Truck,
     color: 'text-zinc-900 bg-zinc-100 border-zinc-300',
+  },
+  {
+    key: 'bom3Dispatch',
+    title: 'BOM 3 Dispatch',
+    desc: 'Factory verify, Field check & Short material',
+    icon: Package,
+    color: 'text-blue-700 bg-blue-50 border-blue-200',
   },
   {
     key: 'looseFurniture',
@@ -250,16 +286,23 @@ export default function App() {
         }
       }
 
-      // Sync Client Access permissions dynamically from CRM
+      // Sync Client Access, BOM 3 & Tab Operation permissions dynamically from CRM
       let allowsClients = true;
-      if (statusRes && (typeof statusRes.can_view_clients === 'boolean' || statusRes.client_access !== undefined)) {
-        allowsClients = Boolean(statusRes.can_view_clients !== false && statusRes.client_access !== 0);
+      if (statusRes && (typeof statusRes.can_view_clients === 'boolean' || statusRes.client_access !== undefined || statusRes.bom3_permissions || statusRes.dispatch_item_permissions || statusRes.tab_permissions)) {
+        if (typeof statusRes.can_view_clients === 'boolean' || statusRes.client_access !== undefined) {
+          allowsClients = Boolean(statusRes.can_view_clients !== false && statusRes.client_access !== 0);
+        } else {
+          allowsClients = canViewClients;
+        }
         setUserData((prev) => {
           if (!prev) return prev;
           const updated = {
             ...prev,
-            can_view_clients: statusRes.can_view_clients,
+            can_view_clients: statusRes.can_view_clients ?? prev.can_view_clients,
             client_access: statusRes.client_access ?? prev.client_access,
+            bom3_permissions: statusRes.bom3_permissions ?? prev.bom3_permissions,
+            dispatch_item_permissions: statusRes.dispatch_item_permissions ?? prev.dispatch_item_permissions,
+            tab_permissions: statusRes.tab_permissions ?? prev.tab_permissions,
           };
           localStorage.setItem('user_data', JSON.stringify(updated));
           return updated;
@@ -329,14 +372,19 @@ export default function App() {
     try {
       const statusRes = await getUserFaceStatusApi(token, uId);
       if (statusRes) {
-        if (typeof statusRes.can_view_clients === 'boolean' || statusRes.client_access !== undefined) {
-          const hasAccess = statusRes.can_view_clients !== false && statusRes.client_access !== 0;
+        if (typeof statusRes.can_view_clients === 'boolean' || statusRes.client_access !== undefined || statusRes.bom3_permissions || statusRes.dispatch_item_permissions || statusRes.tab_permissions) {
+          const hasAccess = (typeof statusRes.can_view_clients === 'boolean' || statusRes.client_access !== undefined)
+            ? (statusRes.can_view_clients !== false && statusRes.client_access !== 0)
+            : canViewClients;
           setUserData((prev) => {
             if (!prev) return prev;
             const updated = {
               ...prev,
-              can_view_clients: statusRes.can_view_clients,
+              can_view_clients: statusRes.can_view_clients ?? prev.can_view_clients,
               client_access: statusRes.client_access ?? prev.client_access,
+              bom3_permissions: statusRes.bom3_permissions ?? prev.bom3_permissions,
+              dispatch_item_permissions: statusRes.dispatch_item_permissions ?? prev.dispatch_item_permissions,
+              tab_permissions: statusRes.tab_permissions ?? prev.tab_permissions,
             };
             localStorage.setItem('user_data', JSON.stringify(updated));
             return updated;
@@ -378,6 +426,7 @@ export default function App() {
     if (hash === '#profile') return 'profile';
     if (hash === '#escalation') return 'escalation';
     if (hash === '#dispatch') return 'dispatch';
+    if (hash === '#job-orders' || hash === '#joborders') return 'jobOrders';
     return 'dashboard';
   });
 
@@ -385,17 +434,35 @@ export default function App() {
     ? Boolean(userData.can_view_clients !== false && userData.client_access !== 0)
     : getStoredCanViewClients();
 
-  // Guard activeTab if permissions change: If user has no CRM client access, directly display PROFILE page
+  const canAccessBom3 = canAccessMobileTab(userData, 'bom3Dispatch');
+
+  // Guard activeTab if permissions change: enforce client_access & Operation Permission Matrix tab rules
   useEffect(() => {
-    if (!canViewClients && (activeTab === 'dashboard' || activeTab === 'escalation' || activeTab === 'checklist' || activeTab === 'dispatch')) {
+    if (!canViewClients && (activeTab === 'dashboard' || activeTab === 'escalation' || activeTab === 'checklist' || activeTab === 'dispatch' || activeTab === 'jobOrders')) {
       setActiveTab('profile');
+      return;
     }
-  }, [canViewClients, activeTab]);
+    if (
+      userData &&
+      ((activeTab === 'escalation' && !canAccessMobileTab(userData, 'escalation')) ||
+        (activeTab === 'dispatch' && !canAccessMobileTab(userData, 'dispatch')) ||
+        (activeTab === 'jobOrders' && !canAccessMobileTab(userData, 'jobOrders')))
+    ) {
+      setActiveTab('dashboard');
+    }
+  }, [canViewClients, activeTab, userData]);
 
   const navigateToTab = (tab: TabType, pushToHistory = true) => {
     let effectiveTab = tab;
-    if (!canViewClients && (tab === 'dashboard' || tab === 'escalation' || tab === 'checklist' || tab === 'dispatch')) {
+    if (!canViewClients && (tab === 'dashboard' || tab === 'escalation' || tab === 'checklist' || tab === 'dispatch' || tab === 'jobOrders')) {
       effectiveTab = 'profile';
+    } else if (
+      userData &&
+      (tab === 'escalation' || tab === 'dispatch' || tab === 'jobOrders') &&
+      !canAccessMobileTab(userData, tab)
+    ) {
+      showToast('Permission denied for this tab in Operation Permission Matrix');
+      effectiveTab = 'dashboard';
     }
     setActiveTab(effectiveTab);
     const targetHash =
@@ -405,6 +472,8 @@ export default function App() {
         ? '#attendance'
         : effectiveTab === 'profile'
         ? '#profile'
+        : effectiveTab === 'jobOrders'
+        ? '#job-orders'
         : effectiveTab === 'checklist' && selectedClient
         ? `#client-${selectedClient.id}`
         : `#${effectiveTab}`;
@@ -422,6 +491,18 @@ export default function App() {
   const [selectedClient, setSelectedClient] = useState<ClientProject | null>(null);
   const [qcDesignItems, setQcDesignItems] = useState<QCDesignItem[]>([]);
   const [selectedChecklistKey, setSelectedChecklistKey] = useState<string>('menu');
+
+  // Guard checklist section if Operation Permission Matrix restricts the active section
+  useEffect(() => {
+    if (
+      userData &&
+      activeTab === 'checklist' &&
+      selectedChecklistKey !== 'menu' &&
+      !canAccessMobileTab(userData, selectedChecklistKey)
+    ) {
+      setSelectedChecklistKey('menu');
+    }
+  }, [activeTab, selectedChecklistKey, userData]);
   
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -458,6 +539,7 @@ export default function App() {
   const [bomParentTargetId, setBomParentTargetId] = useState<string | undefined>(undefined);
   const [isBoqModalOpen, setIsBoqModalOpen] = useState(false);
   const [boqModalClient, setBoqModalClient] = useState<ClientProject | null>(null);
+  const [isCreateJobOrderOpen, setIsCreateJobOrderOpen] = useState(false);
   const [isOnSitePurchaseModalOpen, setIsOnSitePurchaseModalOpen] = useState(false);
   const [onSitePurchaseModalClient, setOnSitePurchaseModalClient] = useState<ClientProject | null>(null);
   const [isMarkAttendanceOpen, setIsMarkAttendanceOpen] = useState(false);
@@ -609,11 +691,19 @@ export default function App() {
         console.warn('Failed to fetch Loose Furniture list:', lfErr);
       }
 
-      // Fetch Dispatch list from API
+      // Fetch Dispatch list & permissions from API
       try {
-        const dList = await fetchDispatchList(activeToken);
-        if (dList && dList.length > 0) {
-          setDispatchItems(dList);
+        const dRes = await fetchDispatchListWithPermissions(activeToken);
+        if (dRes.ok) {
+          setDispatchItems(dRes.items);
+          if (dRes.permissions) {
+            setUserData((prev) => {
+              if (!prev) return prev;
+              const updated = { ...prev, dispatch_item_permissions: dRes.permissions };
+              localStorage.setItem('user_data', JSON.stringify(updated));
+              return updated;
+            });
+          }
         }
       } catch (dErr) {
         console.warn('Failed to fetch Dispatch list:', dErr);
@@ -721,26 +811,19 @@ export default function App() {
       }
 
       const targetSection = pending.section;
-      if (targetSection === 'onSitePurchase' || targetSection === 'onSitePurchaseRequest' || targetSection === 'onSitePurchaseWithItem') {
-        setSelectedChecklistKey('onSitePurchaseWithItem');
-      } else if (targetSection === 'escalation') {
-        setSelectedChecklistKey('escalation');
-      } else if (targetSection === 'boq') {
+      const mappedSection =
+        targetSection === 'onSitePurchase' || targetSection === 'onSitePurchaseRequest' || targetSection === 'onSitePurchaseWithItem'
+          ? 'onSitePurchaseWithItem'
+          : targetSection === 'bom3Dispatch' || targetSection === 'bom3_dispatch'
+          ? 'bom3Dispatch'
+          : targetSection;
+
+      if (mappedSection && !canAccessMobileTab(userData, mappedSection)) {
+        setSelectedChecklistKey('menu');
+      } else if (mappedSection === 'boq') {
         handleOpenBoqModal(matchingClient);
-      } else if (targetSection === 'finalValidation') {
-        setSelectedChecklistKey('finalValidation');
-      } else if (targetSection === 'qcDesign') {
-        setSelectedChecklistKey('qcDesign');
-      } else if (targetSection === 'dispatch') {
-        setSelectedChecklistKey('dispatch');
-      } else if (targetSection === 'looseFurniture') {
-        setSelectedChecklistKey('looseFurniture');
-      } else if (targetSection === 'bom') {
-        setSelectedChecklistKey('bom');
-      } else if (targetSection === 'executionTimeline') {
-        setSelectedChecklistKey('executionTimeline');
-      } else if (targetSection === 'handover') {
-        setSelectedChecklistKey('handover');
+      } else if (mappedSection) {
+        setSelectedChecklistKey(mappedSection);
       }
 
       showToast(`Redirected to ${matchingClient.name}`);
@@ -776,9 +859,11 @@ export default function App() {
           setActiveTab('checklist');
         }
       } else if (hash === '#escalation') {
-        setActiveTab('escalation');
+        setActiveTab(canAccessMobileTab(userData, 'escalation') ? 'escalation' : 'dashboard');
       } else if (hash === '#dispatch') {
-        setActiveTab('dispatch');
+        setActiveTab(canAccessMobileTab(userData, 'dispatch') ? 'dispatch' : 'dashboard');
+      } else if (hash === '#job-orders' || hash === '#joborders') {
+        setActiveTab(canAccessMobileTab(userData, 'jobOrders') ? 'jobOrders' : 'dashboard');
       }
     };
 
@@ -788,7 +873,7 @@ export default function App() {
       window.removeEventListener('popstate', handleUrlRouting);
       window.removeEventListener('hashchange', handleUrlRouting);
     };
-  }, [canViewClients]);
+  }, [canViewClients, userData]);
 
   useEffect(() => {
     // Initialize push notifications on native app startup
@@ -1058,9 +1143,17 @@ export default function App() {
   const handleRefreshDispatch = async () => {
     if (!authToken) return;
     try {
-      const dList = await fetchDispatchList(authToken);
-      if (dList) {
-        setDispatchItems(dList);
+      const dRes = await fetchDispatchListWithPermissions(authToken);
+      if (dRes.ok) {
+        setDispatchItems(dRes.items);
+        if (dRes.permissions) {
+          setUserData((prev) => {
+            if (!prev) return prev;
+            const updated = { ...prev, dispatch_item_permissions: dRes.permissions };
+            localStorage.setItem('user_data', JSON.stringify(updated));
+            return updated;
+          });
+        }
       }
     } catch (err) {
       console.error('Error refreshing Dispatch list:', err);
@@ -1112,6 +1205,18 @@ export default function App() {
 
   // Detail section items mapper
   const renderDetailSectionContent = () => {
+    if (selectedChecklistKey !== 'menu' && !canAccessMobileTab(userData, selectedChecklistKey)) {
+      return (
+        <div className="bg-white rounded-2xl p-6 border border-rose-200 text-center space-y-2 shadow-xs">
+          <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
+          <h3 className="text-sm font-bold text-slate-900">Access Restricted</h3>
+          <p className="text-xs text-slate-500">
+            This tab is not enabled for your role in Operation Permission Matrix.
+          </p>
+        </div>
+      );
+    }
+
     switch (selectedChecklistKey) {
       case 'workflow':
       case 'clientDetail':
@@ -1120,6 +1225,7 @@ export default function App() {
           <ProjectWorkflowTracker
             client={selectedClient}
             authToken={authToken}
+            userData={userData}
             onSelectSection={(secKey) => {
               setSelectedChecklistKey(secKey);
             }}
@@ -1149,11 +1255,44 @@ export default function App() {
           />
         );
       case 'boq':
-        return <BOQSection boqList={boqList} client={selectedClient} showAllClients={showAllClients} token={authToken} />;
+        return (
+          <BOQSection
+            boqList={boqList}
+            client={selectedClient}
+            showAllClients={showAllClients}
+            token={authToken}
+            onOpenCreateJobOrder={() => setIsCreateJobOrderOpen(true)}
+          />
+        );
+      case 'jobOrder':
+        return (
+          <JobOrderSection
+            client={selectedClient}
+            token={authToken}
+            showToast={showToast}
+            onOpenCreateJobOrder={() => setIsCreateJobOrderOpen(true)}
+          />
+        );
       case 'mom':
-        return <MOMSection momList={INITIAL_MOM_LIST} />;
+        return (
+          <MOMSection
+            momList={INITIAL_MOM_LIST}
+            client={selectedClient}
+            showAllClients={showAllClients}
+            authToken={authToken}
+            showToast={showToast}
+          />
+        );
       case 'civilDrawing':
-        return <CivilDrawingSection drawings={INITIAL_CIVIL_DRAWINGS} />;
+        return (
+          <CivilDrawingSection
+            drawings={INITIAL_CIVIL_DRAWINGS}
+            client={selectedClient}
+            showAllClients={showAllClients}
+            authToken={authToken}
+            showToast={showToast}
+          />
+        );
       case 'kt':
         return <KTSection ktData={INITIAL_KT_RECORD} />;
       case 'design3d':
@@ -1218,8 +1357,35 @@ export default function App() {
             client={selectedClient}
             showAllClients={showAllClients}
             authToken={authToken}
+            userPermissions={userData?.dispatch_item_permissions}
+            onPermissionsSync={(perms) => {
+              setUserData((prev) => {
+                if (!prev) return prev;
+                const updated = { ...prev, dispatch_item_permissions: perms };
+                localStorage.setItem('user_data', JSON.stringify(updated));
+                return updated;
+              });
+            }}
             showToast={showToast}
             onRefresh={handleRefreshDispatch}
+          />
+        );
+      case 'bom3Dispatch':
+        return (
+          <BOM3DispatchSection
+            clientId={showAllClients ? 0 : (selectedClient?.clientIdNum || 0)}
+            clientName={selectedClient?.name}
+            authToken={authToken}
+            userPermissions={userData?.bom3_permissions}
+            onPermissionsSync={(perms) => {
+              setUserData((prev) => {
+                if (!prev) return prev;
+                const updated = { ...prev, bom3_permissions: perms };
+                localStorage.setItem('user_data', JSON.stringify(updated));
+                return updated;
+              });
+            }}
+            onShowToast={showToast}
           />
         );
       case 'looseFurniture':
@@ -1422,47 +1588,69 @@ export default function App() {
 
   return (
     <MobileFrame>
-      {/* Dynamic Header (Only shown for CRM Dashboard, Checklist, Escalation, Dispatch) */}
-      {activeTab !== 'attendance' && activeTab !== 'profile' && (
-        <HeaderBar
-          title={
-            activeTab === 'dashboard'
-              ? 'CRM'
-              : activeTab === 'escalation'
-              ? 'Escalation Tracker'
-              : activeTab === 'checklist'
-              ? 'Modules & Details'
-              : 'Site & Dispatch'
+      {/* Top Sticky Header & Navigation (Replaces Bottom Navigation completely) */}
+      <HeaderBar
+        title={
+          activeTab === 'dashboard'
+            ? 'CRM'
+            : activeTab === 'attendance'
+            ? 'Attendance & Leaves'
+            : activeTab === 'profile'
+            ? 'Profile'
+            : activeTab === 'escalation'
+            ? 'Escalation Tracker'
+            : activeTab === 'checklist'
+            ? 'Modules & Details'
+            : activeTab === 'jobOrders'
+            ? 'All Job Orders'
+            : 'Site & Dispatch'
+        }
+        showBack={activeTab !== 'dashboard' && activeTab !== 'attendance' && activeTab !== 'profile' && canViewClients}
+        onBack={() => navigateToTab('dashboard')}
+        searchQuery={activeTab === 'dashboard' ? searchQuery : undefined}
+        onSearchChange={activeTab === 'dashboard' ? setSearchQuery : undefined}
+        onOpenFilter={activeTab === 'dashboard' ? () => setIsFilterModalOpen(true) : undefined}
+        activeFilterCount={activeFilterCount}
+        onSync={handleSyncAllData}
+        isSyncing={isSyncing}
+        currentUser={currentUser}
+        onLogout={handleLogoutApi}
+        onNotificationClick={() => {
+          showToast('Push Notifications active in APK (FCM connected)');
+        }}
+        onMarkAttendance={() => navigateToTab('attendance')}
+        onOpenProfile={() => navigateToTab('profile')}
+        clockInStatus={todayAttendance}
+        activeTab={activeTab}
+        onChangeTab={(tab) => {
+          if (tab === 'dashboard' || tab === 'escalation' || tab === 'dispatch' || tab === 'jobOrders') {
+            setShowAllClients(true);
           }
-          showBack={activeTab !== 'dashboard'}
-          onBack={() => navigateToTab('dashboard')}
-          searchQuery={activeTab === 'dashboard' ? searchQuery : undefined}
-          onSearchChange={activeTab === 'dashboard' ? setSearchQuery : undefined}
-          onOpenFilter={() => setIsFilterModalOpen(true)}
-          onSync={handleSyncAllData}
-          isSyncing={isSyncing}
-          currentUser={currentUser}
-          onLogout={handleLogoutApi}
-          onNotificationClick={() => {
-            showToast('Push Notifications active in APK (FCM connected)');
-          }}
-          onMarkAttendance={() => navigateToTab('attendance')}
-          onOpenProfile={() => navigateToTab('profile')}
-          clockInStatus={todayAttendance}
-          totalClients={clients.length}
-          activeCount={followUpsCount}
-          pendingCount={napCount}
-          categoryFilter={categoryFilter}
-          onSelectCategory={(cat) => setCategoryFilter(cat)}
-        />
-      )}
+          navigateToTab(tab);
+        }}
+        activeSectionKey={selectedChecklistKey}
+        onSelectSection={(secKey) => {
+          if (!canAccessMobileTab(userData, secKey)) {
+            showToast('Permission denied for this tab in Operation Permission Matrix');
+            return;
+          }
+          setSelectedChecklistKey(secKey);
+          setShowAllClients(true);
+          navigateToTab('checklist');
+          const title = getSectionTitle(secKey);
+          showToast(`Opened ${title} Direct Listing`);
+        }}
+        canViewClients={canViewClients}
+        canAccessBom3={canAccessBom3}
+        userData={userData}
+      />
 
-      {/* Persistent Top Clock-In Status Bar - User can instantly see login / clocked in status (CRM dashboard only) */}
+      {/* Persistent Top Clock-In Status Bar (CRM dashboard only) */}
       {activeTab === 'dashboard' && todayAttendance.isClockedIn && (
         <div
           className={`px-3.5 py-2 text-xs font-semibold flex items-center justify-between border-b shadow-xs transition-all ${
             todayAttendance.isPending
-                ? `Waiting for Approval (${todayAttendance.clockInTime || 'Today'})`
+              ? 'bg-amber-950/90 border-amber-500/40 text-amber-200'
               : 'bg-emerald-950/85 border-emerald-500/40 text-emerald-200'
           }`}
         >
@@ -1475,10 +1663,11 @@ export default function App() {
             <span className="font-bold">
               {todayAttendance.isPending
                 ? `Waiting for Approval (${todayAttendance.clockInTime || 'Today'})`
-                : `🟢 Clocked In at ${todayAttendance.clockInTime || 'Today'} (Logged In & Active)`}
+                : `Clocked In at ${todayAttendance.clockInTime || 'Today'} (Logged In & Active)`}
             </span>
           </div>
           <button
+            type="button"
             onClick={() => navigateToTab('attendance')}
             className="text-[10px] font-bold text-zinc-300 hover:text-white cursor-pointer px-2 py-0.5 rounded bg-black/40 border border-white/10"
           >
@@ -1489,27 +1678,72 @@ export default function App() {
 
       {/* Floating Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-zinc-950 text-white font-bold text-xs px-4 py-2 rounded-full shadow-2xl border border-amber-400/50 flex items-center space-x-2 animate-in fade-in slide-in-from-top duration-300">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-zinc-950 text-white font-bold text-xs px-4 py-2 rounded-full shadow-2xl border border-amber-400/50 flex items-center space-x-2 animate-in fade-in slide-in-from-top duration-300">
           <CheckCircle2 className="w-4 h-4 text-amber-400" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* Main Screen Content Router */}
-      <div className="flex-1 pb-20">
+      <div className="flex-1 pb-[max(2.5rem,calc(1.5rem+env(safe-area-inset-bottom,0px)))]">
         {/* TAB 1: CLIENT */}
         {activeTab === 'dashboard' && (
           <div className="p-3.5 space-y-3">
+            {/* Top Client Summary, Sync & Filters Bar matching Screenshot 1 */}
+            <div className="bg-white border border-zinc-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-2xs">
+              <div className="flex items-center space-x-2 min-w-0">
+                <span className="text-xs text-zinc-600 font-medium truncate">
+                  Showing{' '}
+                  <strong className="text-zinc-950 font-extrabold">
+                    {totalClients === 0 ? 0 : clientStartIndex + 1}
+                  </strong>{' '}
+                  to <strong className="text-zinc-950 font-extrabold">{clientEndIndex}</strong> of{' '}
+                  <strong className="text-zinc-950 font-extrabold">{totalClients}</strong> Clients
+                </span>
+                {isLoadingClients && (
+                  <span className="inline-block w-3 h-3 border-2 border-amber-400/30 border-t-amber-500 rounded-full animate-spin shrink-0" />
+                )}
+              </div>
+
+              <div className="flex items-center space-x-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleSyncAllData}
+                  disabled={isSyncing}
+                  className="p-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border border-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
+                  title="Sync Data"
+                  aria-label="Sync Data"
+                >
+                  <RotateCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-amber-600' : ''}`} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFilterModalOpen(true)}
+                  className="px-3 py-1.5 bg-zinc-950 hover:bg-zinc-900 text-white font-bold text-xs rounded-lg shadow-xs flex items-center space-x-1.5 transition-colors cursor-pointer border border-zinc-800"
+                >
+                  <Filter className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Filters</span>
+                  {activeFilterCount > 0 && (
+                    <span className="bg-amber-400 text-zinc-950 text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-extrabold">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
             {/* Active Filters Tag (if advanced modal filters are active) */}
             {activeFilterCount > 0 && (
-              <div className="flex items-center justify-between text-xs px-3.5 py-2 bg-amber-50 rounded-2xl border border-amber-200/80 text-amber-900 shadow-2xs">
+              <div className="flex items-center justify-between text-xs px-3.5 py-2 bg-amber-50 rounded-xl border border-amber-200/80 text-amber-900 shadow-2xs">
                 <span className="font-bold flex items-center space-x-1.5">
-                  <Filter className="w-3.5 h-3.5 text-orange-500" />
+                  <Filter className="w-3.5 h-3.5 text-amber-600" />
                   <span>Filtered: {filteredClients.length} of {clients.length} Clients</span>
                 </span>
                 <button
+                  type="button"
                   onClick={() => setFilterState(INITIAL_FILTERS)}
-                  className="text-xs text-orange-600 hover:text-orange-700 font-black underline cursor-pointer"
+                  className="text-xs text-amber-700 hover:text-amber-900 font-black underline cursor-pointer"
                 >
                   Clear Filters
                 </button>
@@ -1553,8 +1787,8 @@ export default function App() {
                     onSelectClient={handleSelectClient}
                     onOpenDetails={handleOpenDetails}
                     onOpenWorkflow={handleOpenWorkflow}
-                    onOpenBoq={handleOpenBoqModal}
-                    onOpenFinalValidation={(c) => {
+                    onOpenBoq={canAccessMobileTab(userData, 'boq') ? handleOpenBoqModal : undefined}
+                    onOpenFinalValidation={canAccessMobileTab(userData, 'finalValidation') ? (c) => {
                       const fv = finalValidations.find(
                         (item) =>
                           (item.client_id && c.clientIdNum && Number(item.client_id) === Number(c.clientIdNum)) ||
@@ -1571,18 +1805,18 @@ export default function App() {
 
                       if (fileLink && fileLink.startsWith('http')) {
                         window.open(fileLink, '_blank', 'noopener,noreferrer');
-                        showToast(`Opening Final Production File for ${c.name}`);
+                        showToast(`Opening Drawing for ${c.name}`);
                       } else {
-                        showToast(`Opened Final Design for ${c.name}`);
+                        showToast(`Opened Drawing for ${c.name}`);
                       }
-                    }}
-                    onOpenOnSitePurchaseWithItem={(c) => {
+                    } : undefined}
+                    onOpenOnSitePurchaseWithItem={canAccessMobileTab(userData, 'onSitePurchaseWithItem') ? (c) => {
                       setSelectedClient(c);
                       setShowAllClients(false);
                       setSelectedChecklistKey('onSitePurchaseWithItem');
                       setActiveTab('checklist');
                       showToast(`Opened On Site Purchase Request for ${c.name}`);
-                    }}
+                    } : undefined}
                   />
                 ))
               )}
@@ -1751,32 +1985,46 @@ export default function App() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {MENU_MODULE_ITEMS.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.key}
-                        onClick={() => {
-                          setSelectedChecklistKey(item.key);
-                          showToast(`Opened ${item.title}`);
-                        }}
-                        className="bg-white p-3.5 rounded-xl border border-zinc-200 shadow-2xs hover:shadow-md hover:border-amber-400 transition-all flex items-center justify-between text-left group cursor-pointer"
-                      >
-                        <div className="flex items-center space-x-3">
-                          <div className={`p-2.5 rounded-xl border ${item.color} shadow-2xs shrink-0`}>
-                            <Icon className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <h3 className="text-xs font-bold text-zinc-900 group-hover:text-amber-600 transition-colors">
-                              {item.title}
-                            </h3>
-                            <p className="text-[10px] text-zinc-400 mt-0.5">{item.desc}</p>
-                          </div>
+                  {(() => {
+                    const permittedMenuItems = MENU_MODULE_ITEMS.filter((item) => canAccessMobileTab(userData, item.key));
+                    if (permittedMenuItems.length === 0) {
+                      return (
+                        <div className="sm:col-span-2 bg-white rounded-2xl p-6 border border-zinc-200 text-center space-y-1.5">
+                          <AlertCircle className="w-7 h-7 text-amber-500 mx-auto" />
+                          <h3 className="text-xs font-bold text-zinc-900">No Modules Permitted</h3>
+                          <p className="text-[11px] text-zinc-500">
+                            Your Operation Role currently has no client tabs enabled in Operation Permission Matrix.
+                          </p>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0 ml-1" />
-                      </button>
-                    );
-                  })}
+                      );
+                    }
+                    return permittedMenuItems.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.key}
+                          onClick={() => {
+                            setSelectedChecklistKey(item.key);
+                            showToast(`Opened ${item.title}`);
+                          }}
+                          className="bg-white p-3.5 rounded-xl border border-zinc-200 shadow-2xs hover:shadow-md hover:border-amber-400 transition-all flex items-center justify-between text-left group cursor-pointer"
+                        >
+                          <div className="flex items-center space-x-3">
+                            <div className={`p-2.5 rounded-xl border ${item.color} shadow-2xs shrink-0`}>
+                              <Icon className="w-4 h-4" />
+                            </div>
+                            <div>
+                              <h3 className="text-xs font-bold text-zinc-900 group-hover:text-amber-600 transition-colors">
+                                {item.title}
+                              </h3>
+                              <p className="text-[10px] text-zinc-400 mt-0.5">{item.desc}</p>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0 ml-1" />
+                        </button>
+                      );
+                    });
+                  })()}
                 </div>
               </div>
             ) : (
@@ -1822,8 +2070,36 @@ export default function App() {
               client={selectedClient}
               showAllClients={showAllClients}
               authToken={authToken}
+              userPermissions={userData?.dispatch_item_permissions}
+              onPermissionsSync={(perms) => {
+                setUserData((prev) => {
+                  if (!prev) return prev;
+                  const updated = { ...prev, dispatch_item_permissions: perms };
+                  localStorage.setItem('user_data', JSON.stringify(updated));
+                  return updated;
+                });
+              }}
               showToast={showToast}
               onRefresh={handleRefreshDispatch}
+            />
+          </div>
+        )}
+
+        {/* TAB 5: ALL JOB ORDERS */}
+        {activeTab === 'jobOrders' && (
+          <div className="p-3.5 space-y-4">
+            <AllJobOrdersSection
+              token={authToken}
+              clients={clients}
+              selectedClient={selectedClient}
+              showToast={showToast}
+              onOpenCreateJobOrder={() => setIsCreateJobOrderOpen(true)}
+              onSelectClient={(c) => {
+                setSelectedClient(c);
+                setShowAllClients(false);
+                setSelectedChecklistKey('jobOrder');
+                navigateToTab('checklist');
+              }}
             />
           </div>
         )}
@@ -1864,33 +2140,15 @@ export default function App() {
         )}
       </div>
 
-      {/* Bottom Mobile Navigation - Client, Escalation, Dispatch, Attendence, Profile, More */}
-      <BottomNav
-        canViewClients={canViewClients}
-        activeTab={activeTab}
-        onChangeTab={(tab) => {
-          if (tab === 'dashboard' || tab === 'escalation' || tab === 'dispatch') {
-            setShowAllClients(true);
-          }
-          navigateToTab(tab);
-        }}
-        onOpenAttendance={() => navigateToTab('attendance')}
-        onOpenProfile={() => navigateToTab('profile')}
-        activeSectionKey={selectedChecklistKey}
-        onSelectSection={(secKey) => {
-          setSelectedChecklistKey(secKey);
-          setShowAllClients(true);
-          navigateToTab('checklist');
-          const title = MOCK_DETAILS_CHECKLIST.find((i) => i.key === secKey)?.title || secKey;
-          showToast(`Opened ${title} Direct Listing`);
-        }}
-        todayAttendance={todayAttendance}
-      />
-
-      {/* Filter Modal */}
+      {/* Filter Modal (Centered / Top-safe so bottom OS buttons never obscure Apply Filters) */}
       {isFilterModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full p-4 space-y-3 border border-slate-200 shadow-2xl animate-in slide-in-from-bottom duration-200 max-h-[85vh] overflow-y-auto">
+        <div
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-start sm:items-center justify-center px-3 pb-8 z-50"
+          style={{
+            paddingTop: 'max(4rem, calc(env(safe-area-inset-top, 0px) + 1rem))',
+          }}
+        >
+          <div className="bg-white rounded-2xl max-w-lg w-full p-4 space-y-3 border border-slate-200 shadow-2xl animate-in slide-in-from-top duration-200 max-h-[80dvh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2">
               <h3 className="font-bold text-sm text-slate-900 flex items-center space-x-1.5">
                 <SlidersHorizontal className="w-4 h-4 text-orange-500" />
@@ -1957,6 +2215,18 @@ export default function App() {
         authToken={authToken}
         showToast={showToast}
         onSuccess={handleRefreshOnSitePurchase}
+      />
+
+      <CreateJobOrderModal
+        isOpen={isCreateJobOrderOpen}
+        onClose={() => setIsCreateJobOrderOpen(false)}
+        client={selectedClient}
+        authToken={authToken}
+        showToast={showToast}
+        onSuccess={(jobOrderNo) => {
+          setSelectedChecklistKey('jobOrder');
+          showToast(`Job Order ${jobOrderNo} created successfully!`);
+        }}
       />
 
       {/* Face Recognition & GPS Attendance Modal */}

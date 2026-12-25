@@ -71,7 +71,9 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>HC Interior requires camera access for Face ID attendance verification.</string>
+	<string>HC Interior requires camera access for Face ID attendance and dispatch photo or video verification.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>HC Interior requires microphone access when recording dispatch verification videos.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>HC Interior requires your location to verify office geofence attendance.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

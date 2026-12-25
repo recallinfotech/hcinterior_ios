@@ -2,31 +2,14 @@
 $user_id   = $this->session->userdata('user_id');
 $user_type = $this->session->userdata('user_type');
 
-$all_tabs_config = [
-    ['active_id' => 1,  'label' => lang('client_list'),                    'url' => base_url('admin/client/manage_client'),         'permission' => true],
-    ['active_id' => 2,  'label' => lang('Esclation'),                      'url' => base_url('admin/client/esclation'),             'permission' => ($user_type == 1 || check_permission('tab_escalation'))],
-    ['active_id' => 3,  'label' => lang('Pending Esclation'),              'url' => base_url('admin/client/esclation_pending'),     'permission' => ($user_type == 1 || check_permission('tab_pending_escalation'))],
-    ['active_id' => 4,  'label' => lang('QC Design'),                      'url' => base_url('admin/client/qc_design'),             'permission' => ($user_type == 1 || check_permission('tab_qc_design'))],
-    ['active_id' => 5,  'label' => lang('Final Validation Design'),        'url' => base_url('admin/client/final_validation_design'), 'permission' => ($user_type == 1 || check_permission('tab_final_validation_design'))],
-    ['active_id' => 6,  'label' => lang('MOM / Checklist List'),           'url' => base_url('admin/client/mom_checklist'),         'permission' => ($user_type == 1 || check_permission('tab_mom_checklist_list'))],
-    ['active_id' => 7,  'label' => lang('Civil Drawing'),                  'url' => base_url('admin/client/civil_drawing_list'),    'permission' => ($user_type == 1 || check_permission('tab_civil_drawing'))],
-    ['active_id' => 8,  'label' => lang('KT Request List'),                'url' => base_url('admin/client/kt_request_list'),        'permission' => ($user_type == 1 || check_permission('tab_kt_request_list'))],
-    ['active_id' => 9,  'label' => lang('3D Design List'),                 'url' => base_url('admin/client/three_d_design_list'),    'permission' => ($user_type == 1 || check_permission('tab_design_3d_list'))],
-    ['active_id' => 10, 'label' => lang('BOM / Cutting List'),           'url' => base_url('admin/client/bom_list'),               'permission' => ($user_type == 1 || check_permission('tab_bom_checklist_list'))],
-    ['active_id' => 11, 'label' => lang('Purchase Request List'),          'url' => base_url('admin/client/purchase_request_list'),  'permission' => ($user_type == 1 || check_permission('tab_purchase_request_list'))],
-    ['active_id' => 12, 'label' => lang('On Site Purchase Request List'),  'url' => base_url('admin/client/on_site_purchase_list'),  'permission' => ($user_type == 1 || check_permission('tab_onsite_purchase_request_list'))],
-    ['active_id' => 13, 'label' => lang('Dispatch Items & Photos'),        'url' => base_url('admin/client/dispatch_list'),          'permission' => ($user_type == 1 || check_permission('tab_dispatch_items_photos'))],
-    ['active_id' => 14, 'label' => lang('Loose Furniture List'),         'url' => base_url('admin/client/loose_furniture_list'),   'permission' => ($user_type == 1 || check_permission('tab_loose_furniture_list'))],
-    ['active_id' => 15, 'label' => 'Monthly Payment Plan',                 'url' => base_url('admin/client/monthly_payment_plan'),   'permission' => ($user_type == 1 || check_permission('tab_monthly_payment_plan'))],
-    ['active_id' => 16, 'label' => 'Payment Section',                      'url' => base_url('admin/client/payment_section'),        'permission' => ($user_type == 1 || check_permission('tab_payment_section'))],
-];
+$all_tabs_config = get_client_list_tabs_config();
 
 $allowed_tabs = array_values(array_filter($all_tabs_config, function ($t) {
     return !empty($t['permission']);
 }));
 
 $total_tabs = count($allowed_tabs);
-$limit = 7;
+$limit = 8;
 $visible_tabs = [];
 $more_tabs = [];
 

@@ -3,9 +3,70 @@ if (!empty($global)) {
     echo $global;
 }
 ?>
+<style>
+    .navbar-custom-nav.stacked-badge-tabs {
+        border-bottom: 1px solid #e2e8f0 !important;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+    .navbar-custom-nav.stacked-badge-tabs > li {
+        margin: 0 !important;
+    }
+    .navbar-custom-nav.stacked-badge-tabs > li > a.stacked-tab-link {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 8px !important;
+        width: 100%;
+        padding: 10px 12px !important;
+        border-radius: 0 !important;
+        line-height: 1.35;
+        box-sizing: border-box;
+    }
+    .navbar-custom-nav.stacked-badge-tabs > li > a.stacked-tab-link .stacked-tab-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .navbar-custom-nav.stacked-badge-tabs > li > a.stacked-tab-link .stacked-tab-title > i {
+        flex-shrink: 0;
+    }
+    .navbar-custom-nav.stacked-badge-tabs > li > a.stacked-tab-link .stacked-tab-label {
+        min-width: 0;
+        overflow-wrap: break-word;
+        word-break: normal;
+    }
+    .navbar-custom-nav.stacked-badge-tabs > li > a.stacked-tab-link .stacked-tab-meta {
+        flex: 0 0 auto;
+        margin-inline-start: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+    .navbar-custom-nav.stacked-badge-tabs > li > a.stacked-tab-link .stacked-tab-tick {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        min-width: 24px;
+        height: 22px;
+        padding: 0 6px !important;
+        line-height: 1 !important;
+    }
+    .navbar-custom-nav.stacked-badge-tabs > li > a.stacked-tab-link .stacked-tab-count {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        min-width: 22px;
+        height: 22px;
+        padding: 0 7px !important;
+        line-height: 1 !important;
+    }
+</style>
 <div class="row mt-lg">
     <div class="col-sm-2">
-        <ul class="nav nav-pills nav-stacked navbar-custom-nav">
+        <ul class="nav nav-pills nav-stacked navbar-custom-nav stacked-badge-tabs">
             <?php
             
             if (!empty($all_tabs)) {
@@ -26,39 +87,34 @@ if (!empty($active)) {
 } else {
     $isActive = ($current_tab === $v_tab['name']);
 }
+$tab_label = !empty($v_tab['tab_name']) ? lang($v_tab['tab_name']) : lang($v_tab['name']);
+$has_tab_meta = !empty($v_tab['badge']) || !empty($v_tab['count']);
 ?>
 
 <li class="<?= $isActive ? 'active' : '' ?>">
-    
-                        <a href="<?= base_url($v_tab['url']) ?>">
-                            <?php if (!empty($v_tab['icon'])) { ?>
-                                <i class="<?= $v_tab['icon'] ?>"></i>
-                            <?php } ?>
-                           <?php  if($v_tab['tab_name']) { ?>
- <?= lang($v_tab['tab_name']) ?>
-                          <?php  } else { ?>
-                            <?= lang($v_tab['name']) ?>
-
-                        <?php } ?>
-                            <strong class="pull-right">
-                              <strong class="pull-right">
-
-    <?php if (!empty($v_tab['badge'])) { ?>
-        <span class="label label-success">
-            <i class="fa fa-check"></i>
+    <a href="<?= base_url($v_tab['url']) ?>" class="stacked-tab-link">
+        <span class="stacked-tab-title">
+            <?php if (!empty($v_tab['icon'])) { ?>
+                <i class="<?= $v_tab['icon'] ?>"></i>
+            <?php } ?>
+            <span class="stacked-tab-label"><?= $tab_label ?></span>
         </span>
-    <?php } ?>
-
-    <?php if (!empty($v_tab['count'])) { ?>
-        <span class="label label-inverse">
-            <?= $v_tab['count'] ?>
-        </span>
-    <?php } ?>
-
-</strong>
-                            </strong>
-                        </a>
-                    </li>
+        <?php if ($has_tab_meta) { ?>
+            <span class="stacked-tab-meta">
+                <?php if (!empty($v_tab['badge'])) { ?>
+                    <span class="label label-success stacked-tab-tick">
+                        <i class="fa fa-check"></i>
+                    </span>
+                <?php } ?>
+                <?php if (!empty($v_tab['count'])) { ?>
+                    <span class="label label-inverse stacked-tab-count">
+                        <?= $v_tab['count'] ?>
+                    </span>
+                <?php } ?>
+            </span>
+        <?php } ?>
+    </a>
+</li>
                     <?php
                 }
             }

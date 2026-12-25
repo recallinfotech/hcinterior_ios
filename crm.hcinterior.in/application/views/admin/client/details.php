@@ -64,11 +64,57 @@ $designation_id     = $this->session->userdata('designations_id');
                 <div class="pull-right">
 
 
-                    <?php if ($user_type == 1 || $designation_id == 45) { ?>
+                    <?php
+                    $lead_region_val = '';
+                    if (!empty($client_details->leads_id)) {
+                        $lead_info = $this->db->select('region')->where('leads_id', $client_details->leads_id)->get('tbl_leads')->row();
+                        if (!empty($lead_info) && !empty($lead_info->region)) {
+                            $lead_region_val = trim($lead_info->region);
+                        }
+                    }
+                    if (empty($lead_region_val) && !empty($client_details->lead_region)) {
+                        $lead_region_val = trim($client_details->lead_region);
+                    }
+                    $all_regions = ['Noida', 'Gurugram', 'Faridabad'];
+                    $db_regions = $this->db->select('DISTINCT(TRIM(region)) as reg')->where('region IS NOT NULL')->where('TRIM(region) !=', '')->get('tbl_leads')->result();
+                    if (!empty($db_regions)) {
+                        foreach ($db_regions as $dr) {
+                            if (!empty($dr->reg) && !in_array($dr->reg, $all_regions)) {
+                                $all_regions[] = $dr->reg;
+                            }
+                        }
+                    }
+                    ?>
+
+                    <?php if ($user_type == 1 || (function_exists('check_permission') && check_permission('client_update_region'))) { /* Region Update */ ?>
+
+                        <select id="lead_region_select"
+                            class="form-control"
+                            style="width:140px; display:inline-block; vertical-align:middle; margin-right:4px;">
+                            <option value="">Select Region</option>
+                            <?php foreach ($all_regions as $reg_opt): ?>
+                                <option value="<?= html_escape($reg_opt) ?>" <?= (strcasecmp($lead_region_val, $reg_opt) === 0) ? 'selected' : '' ?>>
+                                    <?= html_escape($reg_opt) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+
+                        <button type="button"
+                            class="btn btn-warning"
+                            id="updateLeadRegion"
+                            style="margin-right:12px; vertical-align:middle;"
+                            data-client-id="<?= $client_details->client_id ?>"
+                            data-leads-id="<?= $client_details->leads_id ?>">
+                            Update Region
+                        </button>
+
+                    <?php } ?>
+
+                    <?php if ($user_type == 1 || (function_exists('check_permission') && check_permission('client_update_status'))) { ?>
 
                         <select id="operation_status"
                             class="form-control"
-                            style="width:150px; display:inline-block;">
+                            style="width:150px; display:inline-block; vertical-align:middle;">
 
                             <option value="">Select Status</option>
 
@@ -172,12 +218,12 @@ $designation_id     = $this->session->userdata('designations_id');
 
             foreach ($all_task_keys as $col_key) {
                 $col_title = $timeline_task_columns[$col_key] ?? ucwords(str_replace('_', ' ', $col_key));
-                
+
                 // Fetch task date from timeline_manual_dates or fallback to timeline_task_status
-                $raw_task_date = (!empty($timeline_manual_row) && isset($timeline_manual_row->$col_key) && !empty($timeline_manual_row->$col_key)) 
-                    ? trim($timeline_manual_row->$col_key) 
+                $raw_task_date = (!empty($timeline_manual_row) && isset($timeline_manual_row->$col_key) && !empty($timeline_manual_row->$col_key))
+                    ? trim($timeline_manual_row->$col_key)
                     : (!empty($task_status_map[$col_key]->task_date) ? trim($task_status_map[$col_key]->task_date) : '');
-                
+
                 $is_valid_date = false;
                 $target_date_str = '';
                 if (!empty($raw_task_date)) {
@@ -266,6 +312,10 @@ $designation_id     = $this->session->userdata('designations_id');
                     <div class="inline-fields">
                         <div class="label-col">Name</div>
                         <div class="value-col"><?= $client_details->name ?></div>
+                    </div>
+                    <div class="inline-fields">
+                        <div class="label-col">Region</div>
+                        <div class="value-col"><span class="label label-info"><?= !empty($lead_region_val) ? $lead_region_val : (!empty($client_details->lead_region) ? $client_details->lead_region : '-') ?></span></div>
                     </div>
 
 
@@ -585,9 +635,9 @@ $designation_id     = $this->session->userdata('designations_id');
 
                         <div style="display: flex; align-items: center; gap: 18px;">
                             <?php if ($total_delay_days > 0): ?>
-                                <button type="button" 
-                                    class="btn btn-danger" 
-                                    data-toggle="modal" 
+                                <button type="button"
+                                    class="btn btn-danger"
+                                    data-toggle="modal"
                                     data-target="#timelineDelayModal"
                                     style="padding: 9px 18px; font-weight: 600; font-size: 14px; border-radius: 25px; box-shadow: 0 4px 14px rgba(220, 53, 69, 0.35); border: none; background: #dc3545; display: inline-flex; align-items: center; gap: 8px; cursor: pointer;">
                                     <i class="fa fa-clock-o"></i> Total Delay: <?= $total_delay_days ?> <?= ($total_delay_days == 1) ? 'Day' : 'Days' ?>
@@ -1256,11 +1306,28 @@ $designation_id     = $this->session->userdata('designations_id');
 
                                     <?php endif; ?>
                                 </div>
+                            </div>
 
+                            <!-- <div class="inline-fields">
+                                <div class="label-col">Short Note</div>
+                                <div class="value-col">
+                                    <?= !empty($client_details->short_note) ? $client_details->short_note : '-' ?>
+                                </div>
+                            </div> -->
 
-
-
-
+                            <div class="inline-fields">
+                                <div class="label-col">Remark</div>
+                                <div class="value-col">
+                                    <?php
+                                    $display_remark = '';
+                                    if (!empty($client_details->remarks)) {
+                                        $display_remark = $client_details->remarks;
+                                    } elseif (!empty($client_details->hand_over_remark)) {
+                                        $display_remark = $client_details->hand_over_remark;
+                                    }
+                                    ?>
+                                    <?= !empty($display_remark) ? $display_remark : '-' ?>
+                                </div>
                             </div>
 
 
@@ -1288,7 +1355,7 @@ $designation_id     = $this->session->userdata('designations_id');
                                         $showSaveButton = true; // Designation 45 sirf first time save kar sakta hai
                                     }
                                     ?>
-                                    <?php if ($user_type == 1 || $designation_id  == 45) { ?>
+                                    <?php if ($user_type == 1 || (function_exists('check_permission') && check_permission('client_payment_plan'))) { ?>
 
                                         <select id="payment_plan" class="form-control" style="width:200px;display:inline-block;"
                                             <?php //echo $isLocked ? 'disabled' : '' 
@@ -1331,7 +1398,7 @@ $designation_id     = $this->session->userdata('designations_id');
 
 
 
-                            <?php if ($user_type == 1 || $designation_id  == 45) { ?>
+                            <?php if ($user_type == 1 || $designation_id  == 45 || (function_exists('check_permission') && check_permission('client_payment_plan'))) { ?>
 
                                 <?php
                                 function getTaskStatus($client_id, $task_name, $CI)
@@ -1431,7 +1498,6 @@ $designation_id     = $this->session->userdata('designations_id');
                                         $requiredPercent = 100;
                                         $currentStage = 'Before Dispatch';
                                     }
-
                                 } elseif ($plan == 'Plan 2') {
 
                                     $milestones = [
@@ -1465,7 +1531,6 @@ $designation_id     = $this->session->userdata('designations_id');
                                         $requiredPercent = 100;
                                         $currentStage = 'Before Dispatch';
                                     }
-
                                 } elseif ($plan == 'Plan 3') {
 
                                     $milestones = [
@@ -1783,7 +1848,8 @@ $designation_id     = $this->session->userdata('designations_id');
                         </thead>
                         <tbody>
                             <?php if (!empty($delayed_tasks_list)): ?>
-                                <?php $i = 1; foreach ($delayed_tasks_list as $row): ?>
+                                <?php $i = 1;
+                                foreach ($delayed_tasks_list as $row): ?>
                                     <tr>
                                         <td><?= $i++ ?></td>
                                         <td>
@@ -1868,7 +1934,7 @@ $designation_id     = $this->session->userdata('designations_id');
                 if (res.status == 'success') {
                     location.reload();
                 } else {
-                    alert('Something went wrong');
+                    alert(res.message || 'Something went wrong');
                 }
             },
             error: function(xhr) {
@@ -1919,6 +1985,52 @@ $designation_id     = $this->session->userdata('designations_id');
 
             error: function(xhr) {
                 $btn.prop('disabled', false).text('Update');
+                console.log(xhr.responseText);
+                alert('Ajax Error');
+            }
+        });
+
+    });
+
+    $(document).on('click', '#updateLeadRegion', function() {
+
+        var $btn = $(this);
+        var client_id = $btn.data('client-id');
+        var leads_id = $btn.data('leads-id');
+        var region = $('#lead_region_select').val();
+
+        if (region == '') {
+            alert('Please select a region');
+            return false;
+        }
+
+        if (!confirm('Are you sure you want to change client region in lead table to ' + region + '?')) {
+            return false;
+        }
+
+        $btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Please wait...');
+
+        $.ajax({
+            url: '<?= base_url("admin/client/update_client_region") ?>',
+            type: 'POST',
+            dataType: 'json',
+            data: {
+                client_id: client_id,
+                leads_id: leads_id,
+                region: region
+            },
+
+            success: function(res) {
+                if (res.status == 'success') {
+                    location.reload();
+                } else {
+                    $btn.prop('disabled', false).text('Update Region');
+                    alert(res.message || 'Something went wrong');
+                }
+            },
+
+            error: function(xhr) {
+                $btn.prop('disabled', false).text('Update Region');
                 console.log(xhr.responseText);
                 alert('Ajax Error');
             }
@@ -2033,6 +2145,8 @@ $designation_id     = $this->session->userdata('designations_id');
         opacity: .6;
     }
 
+    .client-page-wrapper.hold-mode #lead_region_select,
+    .client-page-wrapper.hold-mode #updateLeadRegion,
     .client-page-wrapper.hold-mode #operation_status,
     .client-page-wrapper.hold-mode #updateOperationStatus,
     .client-page-wrapper.hold-mode .panel-heading .pull-right {

@@ -467,6 +467,9 @@ export interface UserFaceStatusResponse {
   all_offices?: OfficeLocationConfig[];
   client_access?: number;
   can_view_clients?: boolean;
+  bom3_permissions?: import('../types').BOM3Permissions;
+  dispatch_item_permissions?: import('../types').DispatchItemPermissions;
+  tab_permissions?: import('../types').MobileTabPermissions;
   today_clock?: {
     has_punched_today: boolean;
     is_clocked_in: boolean;
@@ -619,20 +622,23 @@ export interface EducationRow {
   division_grade: string;
   percentage: string;
   subjects: string;
-  scholarships_distinctions: string;
+  institution?: string;
+  from_year?: string;
+  to_year?: string;
+  div_grade?: string;
 }
 
 export interface ReferenceRow {
   name: string;
   designation_relation: string;
   contact_no: string;
+  designation_or_relation?: string;
 }
 
 export interface FamilyRow {
   name: string;
   relation: string;
   occupation: string;
-  date_of_birth: string;
 }
 
 export interface ExperienceRow {
@@ -641,20 +647,35 @@ export interface ExperienceRow {
   to_period: string;
   position_work: string;
   ctc_pm: string;
+  from_date?: string;
+  to_date?: string;
+  position_nature?: string;
+  ctc?: string;
 }
 
 export interface EmploymentApplicationData {
   id?: number;
   user_id?: number;
   fullname?: string;
+  applicant_name?: string;
   father_name?: string;
   father_mob_no?: string;
   date_of_birth?: string;
   gender?: string;
   maratial_status?: string;
+  marital_status?: string;
   mobile?: string;
+  candidate_mobile?: string;
   present_address?: string;
+  present_area?: string;
+  present_city?: string;
+  present_pincode?: string;
+  present_state?: string;
   permanent_address?: string;
+  permanent_area?: string;
+  permanent_city?: string;
+  permanent_pincode?: string;
+  permanent_state?: string;
   present_contact_no?: string;
   permanent_contact_no?: string;
   joining_date?: string;
@@ -665,10 +686,7 @@ export interface EmploymentApplicationData {
   present_salary?: string;
   aadhaar_no?: string;
   pan_no?: string;
-  date_of_marriage?: string;
-  spouse_name?: string;
   blood_group?: string;
-  height_weight?: string;
   relative_friend_in_company?: string;
   previously_applied?: string;
   photograph?: string;
@@ -677,6 +695,8 @@ export interface EmploymentApplicationData {
   aadhaar_card_url?: string;
   pan_card_doc?: string;
   pan_card_url?: string;
+  driving_license_doc?: string;
+  driving_license_url?: string;
   signature_doc?: string;
   signature_url?: string;
   educational_qualifications?: EducationRow[] | string;
@@ -685,6 +705,7 @@ export interface EmploymentApplicationData {
   work_experience?: ExperienceRow[] | string;
   declaration_date?: string;
   declaration_place?: string;
+  office_places?: string[];
   status?: 'draft' | 'submitted' | 'approved' | 'rejected' | 'not_submitted';
   rejection_reason?: string;
   approved_by_name?: string;

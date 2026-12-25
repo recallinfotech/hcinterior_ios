@@ -219,6 +219,12 @@ $deleted = can_action('39', 'deleted');
                             <td class="text-right"><strong><?= lang('unit_price') ?> : </strong></td>
                             <td><?= display_money($items_info->unit_cost, $currency->symbol); ?></td>
                         </tr>
+                        <?php if (!empty($items_info->product_type) && trim($items_info->product_type) === 'Main Product') { ?>
+                        <tr>
+                            <td class="text-right"><strong>JO Price : </strong></td>
+                            <td><?= display_money(!empty($items_info->jo_price) ? $items_info->jo_price : 0, $currency->symbol); ?></td>
+                        </tr>
+                        <?php } ?>
                         <tr>
                             <td class="text-right"><strong><?= lang('unit') . ' ' . lang('type') ?> : </strong></td>
                             <td><?= $items_info->unit_type; ?></td>
@@ -253,6 +259,53 @@ $deleted = can_action('39', 'deleted');
                         <div class="panel-heading"><?= lang('description') ?></div>
                         <div class="panel-body">
                             <?= strip_html_tags($items_info->item_desc) ?>
+                        </div>
+                    </div>
+                </div>
+            <?php } ?>
+            <?php if (!empty($items_info->jo_description)) { ?>
+                <div class="col-xs-12 mt-lg">
+                    <div class="panel panel-custom">
+                        <div class="panel-heading">JO Description</div>
+                        <div class="panel-body">
+                            <?= nl2br(htmlspecialchars($items_info->jo_description)) ?>
+                        </div>
+                    </div>
+                </div>
+            <?php } ?>
+            <?php if (!empty($all_pricing_sessions)) { ?>
+                <div class="col-xs-12 mt-lg">
+                    <div class="panel panel-custom">
+                        <div class="panel-heading"><i class="fa fa-calendar"></i> Session Pricing Rates</div>
+                        <div class="panel-body" style="padding: 10px 15px;">
+                            <div class="table-responsive">
+                                <table class="table table-bordered table-striped" style="margin-bottom: 0;">
+                                    <thead>
+                                        <tr style="background: #f8fafc;">
+                                            <th>Session</th>
+                                            <th>Financial Year</th>
+                                            <th>Status</th>
+                                            <th style="text-align: right;">Unit Rate</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($all_pricing_sessions as $sess) { 
+                                            $rate = isset($item_session_prices[$sess->session_code]) ? $item_session_prices[$sess->session_code] : $items_info->unit_cost;
+                                        ?>
+                                            <tr>
+                                                <td><strong><?= html_escape($sess->session_name) ?> (<?= html_escape($sess->session_code) ?>)</strong></td>
+                                                <td><?= html_escape($sess->financial_year ?: '-') ?></td>
+                                                <td>
+                                                    <?= $sess->is_current == 1 ? '<span class="label label-success">Active Current</span>' : '<span class="label label-default">Archived</span>' ?>
+                                                </td>
+                                                <td style="text-align: right; font-weight: 600;">
+                                                    <?= display_money($rate, $currency->symbol) ?>
+                                                </td>
+                                            </tr>
+                                        <?php } ?>
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                     </div>
                 </div>

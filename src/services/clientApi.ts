@@ -1,4 +1,4 @@
-import { ClientProject, PhaseType, QCDesignItem, EscalationItem, EscalationComment, FinalValidationItem, OnSitePurchaseItem, OnSitePurchaseRequestItem, OnSitePurchaseLineItem, OnSitePurchasePhoto, OnSitePurchaseFormRow, PurchaseItemCategory, PurchaseItemBrand, PurchaseItemCategoryResponse, PurchaseItemBrandResponse, LooseFurnitureItem, DispatchItem, DispatchQuery, BOMRecord, ApiBoqItem, ApiBoqListResponse, ApiExecutionTask, ApiExecutionTimelineResponse, ApiUpdateTimelineTaskPayload, ApiUpdateTimelineResponse } from '../types';
+import { ClientProject, PhaseType, QCDesignItem, EscalationItem, EscalationComment, FinalValidationItem, OnSitePurchaseItem, OnSitePurchaseRequestItem, OnSitePurchaseLineItem, OnSitePurchasePhoto, OnSitePurchaseFormRow, PurchaseItemCategory, PurchaseItemBrand, PurchaseItemCategoryResponse, PurchaseItemBrandResponse, LooseFurnitureItem, DispatchItem, DispatchItemPermissions, DispatchQuery, BOMRecord, ApiBoqItem, ApiBoqListResponse, ApiExecutionTask, ApiExecutionTimelineResponse, ApiUpdateTimelineTaskPayload, ApiUpdateTimelineResponse, LatestBoqForJobOrderResponse, CreateJobOrderResponse, ClientJobOrdersResponse, AppJobOrder, BoqItemForJobOrder, BOM3MediaFile, BOM3DispatchDataResponse, MOMItem, CivilDrawing } from '../types';
 import { isMobileApkEnvironment } from './authApi';
 
 export interface ApiAssignedTeamMember {
@@ -23,6 +23,8 @@ export interface ApiClientItem {
   handover_status: string | null;
   handover_remark: string | null;
   handover_request_date: string | null;
+  validation_date?: string | null;
+  site_validation_date?: string | null;
   current_phase: number | null;
   escalation_status: string | null;
   assigned_team: ApiAssignedTeamMember[] | null;
@@ -93,6 +95,21 @@ export function mapApiClientToClientProject(item: ApiClientItem): ClientProject 
   else if (item.current_phase === 3 || (item.current_phase as any) === '3') phaseStr = 'Phase 3';
   else if (item.current_phase === 4 || (item.current_phase as any) === '4') phaseStr = 'Phase 4';
 
+  let ktStatus: 'Accepted' | 'Pending' | 'Rejected' | 'NA' = 'NA';
+  const rawHoStatus = String(item.handover_status || '').trim().toLowerCase();
+  if (rawHoStatus === 'approved' || rawHoStatus === 'accepted') {
+    ktStatus = 'Accepted';
+  } else if (rawHoStatus === 'reject' || rawHoStatus === 'rejected') {
+    ktStatus = 'Rejected';
+  } else if (rawHoStatus) {
+    ktStatus = 'Pending';
+  }
+
+  const resolvedValidationDate =
+    item.validation_date !== undefined || item.site_validation_date !== undefined
+      ? item.validation_date || item.site_validation_date || 'N/A'
+      : item.handover_request_date || 'N/A';
+
   return {
     id: item.client_sr_id || (item.client_id ? `HC${item.client_id}` : 'HC-000'),
     clientIdNum: typeof item.client_id === 'number' ? item.client_id : parseInt(String(item.client_id || 0), 10),
@@ -104,10 +121,10 @@ export function mapApiClientToClientProject(item: ApiClientItem): ClientProject 
       projectManager: projectManagers || 'Not Assigned',
     },
     ktRequest: {
-      status: item.handover_status === 'Approved' ? 'Accepted' : item.handover_status ? 'Pending' : 'NA',
+      status: ktStatus,
       date: item.handover_request_date || 'NA',
     },
-    validationDate: item.handover_request_date || 'N/A',
+    validationDate: resolvedValidationDate,
     phase: phaseStr,
     email: item.email || undefined,
     mobile: item.mobile || undefined,
@@ -206,7 +223,7 @@ export function getEffectiveTokenAndUserId(providedToken?: string): { token: str
         if (!token) {
           token = String(u.token || u.auth_token || u.access_token || u.user_id || '');
         }
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 
@@ -302,6 +319,7 @@ async function fetchCrmEndpoint<T>(
 
   return null;
 }
+
 
 export async function fetchClientList(
   providedToken: string,
@@ -550,17 +568,17 @@ export async function fetchClientDetail(
   const isApk = isMobileApkEnvironment();
   const urlPairs = isApk
     ? [
-        { url: cloudProxyUrl, method: 'POST', body: payload },
-        { url: cloudProxyUrl, method: 'GET' },
-        { url: directUrl, method: 'POST', body: payload },
-        { url: directUrl, method: 'GET' },
-      ]
+      { url: cloudProxyUrl, method: 'POST', body: payload },
+      { url: cloudProxyUrl, method: 'GET' },
+      { url: directUrl, method: 'POST', body: payload },
+      { url: directUrl, method: 'GET' },
+    ]
     : [
-        { url: proxyUrl, method: 'POST', body: payload },
-        { url: proxyUrl, method: 'GET' },
-        { url: cloudProxyUrl, method: 'POST', body: payload },
-        { url: directUrl, method: 'POST', body: payload },
-      ];
+      { url: proxyUrl, method: 'POST', body: payload },
+      { url: proxyUrl, method: 'GET' },
+      { url: cloudProxyUrl, method: 'POST', body: payload },
+      { url: directUrl, method: 'POST', body: payload },
+    ];
 
   for (const pair of urlPairs) {
     try {
@@ -686,13 +704,13 @@ export function mapApiItemToEscalation(raw: any): EscalationItem {
 
   const commentsList: EscalationComment[] = Array.isArray(raw.comments)
     ? raw.comments.map((c: any) => ({
-        id: c.id,
-        escalation_id: c.escalation_id || id,
-        user_id: c.user_id,
-        user_name: c.user_name || 'User',
-        comment: c.comment || '',
-        created_at: c.created_at || '',
-      }))
+      id: c.id,
+      escalation_id: c.escalation_id || id,
+      user_id: c.user_id,
+      user_name: c.user_name || 'User',
+      comment: c.comment || '',
+      created_at: c.created_at || '',
+    }))
     : [];
 
   return {
@@ -916,8 +934,8 @@ export function mapApiItemToFinalValidation(raw: any): FinalValidationItem {
     raw.client_sr_id && raw.client_sr_id !== '-'
       ? raw.client_sr_id
       : raw.client_id
-      ? `HC${raw.client_id}`
-      : raw.clientId || 'N/A';
+        ? `HC${raw.client_id}`
+        : raw.clientId || 'N/A';
 
   const designType = raw.design_type || raw.designType || raw.design_style || 'Modular Design';
   const designStyle = raw.design_style || raw.designStyle || 'Post Validation Design';
@@ -927,8 +945,8 @@ export function mapApiItemToFinalValidation(raw: any): FinalValidationItem {
   const uploadFiles: string[] = Array.isArray(raw.upload_file)
     ? raw.upload_file
     : typeof raw.upload_file === 'string' && raw.upload_file
-    ? [raw.upload_file]
-    : [];
+      ? [raw.upload_file]
+      : [];
 
   const mainPdfUrl = uploadFiles[0] || '';
   const driveUrl = raw.upload_url || '';
@@ -1033,14 +1051,14 @@ export function mapApiItemToOnSitePurchase(raw: any): OnSitePurchaseItem {
     raw.client_sr_id && raw.client_sr_id !== '-'
       ? raw.client_sr_id
       : raw.client_id
-      ? `HC${raw.client_id}`
-      : raw.clientId || 'N/A';
+        ? `HC${raw.client_id}`
+        : raw.clientId || 'N/A';
 
   const rawUploadFiles: any[] = Array.isArray(raw.upload_file)
     ? raw.upload_file
     : typeof raw.upload_file === 'string' && raw.upload_file
-    ? [raw.upload_file]
-    : [];
+      ? [raw.upload_file]
+      : [];
 
   const cleanFileUrls: string[] = [];
   for (const item of rawUploadFiles) {
@@ -1954,14 +1972,14 @@ export function mapApiItemToLooseFurniture(raw: any): LooseFurnitureItem {
     raw.client_sr_id && raw.client_sr_id !== '-'
       ? raw.client_sr_id
       : raw.client_id
-      ? `HC${raw.client_id}`
-      : raw.clientId || 'N/A';
+        ? `HC${raw.client_id}`
+        : raw.clientId || 'N/A';
 
   const uploadFiles: string[] = Array.isArray(raw.upload_file)
     ? raw.upload_file
     : typeof raw.upload_file === 'string' && raw.upload_file
-    ? [raw.upload_file]
-    : [];
+      ? [raw.upload_file]
+      : [];
 
   const fileName =
     raw.file_name ||
@@ -2049,14 +2067,14 @@ export function mapApiItemToDispatch(raw: any): DispatchItem {
     raw.client_sr_id && raw.client_sr_id !== '-'
       ? raw.client_sr_id
       : raw.client_id
-      ? `HC${raw.client_id}`
-      : raw.clientId || 'N/A';
+        ? `HC${raw.client_id}`
+        : raw.clientId || 'N/A';
 
   const uploadFiles: string[] = Array.isArray(raw.upload_file)
     ? raw.upload_file
     : typeof raw.upload_file === 'string' && raw.upload_file
-    ? [raw.upload_file]
-    : [];
+      ? [raw.upload_file]
+      : [];
 
   const fileName =
     raw.file_name ||
@@ -2065,17 +2083,28 @@ export function mapApiItemToDispatch(raw: any): DispatchItem {
 
   const queries: DispatchQuery[] = Array.isArray(raw.queries)
     ? raw.queries.map((q: any) => ({
-        id: q.id || Math.random().toString(),
-        dispatch_id: q.dispatch_id || raw.id,
-        client_id: q.client_id || raw.client_id,
-        remarks: q.remarks || '',
-        uploaded_by: q.uploaded_by,
-        uploaded_by_name: q.uploaded_by_name || 'Staff',
-        file_name: q.file_name || '',
-        file_url: q.file_url || '',
-        created_date: q.created_date || '',
-        updated_date: q.updated_date || '',
-      }))
+      id: q.id || Math.random().toString(),
+      dispatch_id: q.dispatch_id || raw.id,
+      client_id: q.client_id || raw.client_id,
+      query_type: q.query_type || '',
+      box_no: q.box_no || '',
+      received_size: q.received_size || '',
+      required_size: q.required_size || '',
+      reason_of_requirement: q.reason_of_requirement || '',
+      remarks: q.remarks || '',
+      status: q.status || 'Pending',
+      resolve_remarks: q.resolve_remarks || '',
+      resolve_media: normalizeBom3MediaList(q.resolve_media),
+      resolved_by: q.resolved_by ?? null,
+      resolved_by_name: q.resolved_by_name || '',
+      resolved_at: q.resolved_at || null,
+      uploaded_by: q.uploaded_by,
+      uploaded_by_name: q.uploaded_by_name || 'Staff',
+      file_name: q.file_name || '',
+      file_url: q.file_url || '',
+      created_date: q.created_date || '',
+      updated_date: q.updated_date || '',
+    }))
     : [];
 
   return {
@@ -2085,11 +2114,22 @@ export function mapApiItemToDispatch(raw: any): DispatchItem {
     clientId,
     client_sr_id: raw.client_sr_id,
     client_name: raw.client_name,
+    client_address: raw.client_address || raw.clientAddress || '',
+    project_manager: raw.project_manager || raw.assigned_pm || raw.projectManager || '',
     itemName: fileName,
     file_name: raw.file_name,
+    modular_type: raw.modular_type || '',
     status: raw.status || 'Pending',
     status_approve_by: raw.status_approve_by,
+    status_approve_by_name: raw.status_approve_by_name || '',
     status_approve_date: raw.status_approve_date,
+    approve_media: normalizeBom3MediaList(raw.approve_media),
+    field_dispatch_status: raw.field_dispatch_status || 'Pending',
+    field_dispatch_remark: raw.field_dispatch_remark || '',
+    field_dispatch_media: normalizeBom3MediaList(raw.field_dispatch_media),
+    field_dispatch_by: raw.field_dispatch_by ?? null,
+    field_dispatch_by_name: raw.field_dispatch_by_name || '',
+    field_dispatch_at: raw.field_dispatch_at || null,
     upload_file: uploadFiles,
     upload_url: raw.upload_url || '',
     remark: raw.remark || '',
@@ -2099,12 +2139,13 @@ export function mapApiItemToDispatch(raw: any): DispatchItem {
     return_remark: raw.return_remark,
     is_recived: raw.is_recived,
     recived_date: raw.recived_date,
+    received_media: normalizeBom3MediaList(raw.received_media),
     queries,
     total_queries: raw.total_queries ?? queries.length,
     imageUrl: uploadFiles[0] || 'https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=400&q=80',
     date: raw.created_date || raw.date || '',
     requestType: 'dispatch',
-    dispatchType: 'Full',
+    dispatchType: raw.modular_type || '',
   };
 }
 
@@ -2114,13 +2155,14 @@ const DISPATCH_LIST_PROXY_URL = '/crm-api/mobileapi/client/dispatch_list';
 export interface ApiDispatchListResponse {
   status: boolean;
   message?: string;
+  permissions?: DispatchItemPermissions;
   data?: any;
   page?: number;
   total?: number;
   total_pages?: number;
 }
 
-export async function fetchDispatchList(
+export async function fetchDispatchListWithPermissions(
   token: string,
   clientId?: string | number,
   status = '',
@@ -2129,7 +2171,7 @@ export async function fetchDispatchList(
   endDate = '',
   page = 1,
   limit = 50
-): Promise<DispatchItem[]> {
+): Promise<{ ok: boolean; items: DispatchItem[]; permissions?: DispatchItemPermissions }> {
   const payloadObj: Record<string, any> = { page, limit };
   if (clientId) payloadObj.client_id = clientId;
   if (status) payloadObj.status = status;
@@ -2146,7 +2188,7 @@ export async function fetchDispatchList(
 
   if (!rawResponse || !rawResponse.status) {
     console.warn('Dispatch API response status false/empty:', rawResponse?.message);
-    return [];
+    return { ok: false, items: [], permissions: rawResponse?.permissions };
   }
 
   let list: any[] = [];
@@ -2161,64 +2203,633 @@ export async function fetchDispatchList(
     }
   }
 
-  return list.map(mapApiItemToDispatch);
+  return {
+    ok: true,
+    items: list.map(mapApiItemToDispatch),
+    permissions: rawResponse.permissions,
+  };
 }
+
+export async function fetchDispatchList(
+  token: string,
+  clientId?: string | number,
+  status = '',
+  isRecived?: string | number,
+  startDate = '',
+  endDate = '',
+  page = 1,
+  limit = 50
+): Promise<DispatchItem[]> {
+  const res = await fetchDispatchListWithPermissions(token, clientId, status, isRecived, startDate, endDate, page, limit);
+  return res.items;
+}
+
+const DISPATCH_STEP_MEDIA_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/upload_dispatch_item_step_media';
+const DISPATCH_STEP_MEDIA_PROXY_URL = '/crm-api/mobileapi/client/upload_dispatch_item_step_media';
+
+const DISPATCH_FIELD_CHECK_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/dispatch_item_field_check';
+const DISPATCH_FIELD_CHECK_PROXY_URL = '/crm-api/mobileapi/client/dispatch_item_field_check';
+
+const DISPATCH_REQUEST_STATUS_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/dispatch_request_status';
+const DISPATCH_REQUEST_STATUS_PROXY_URL = '/crm-api/mobileapi/client/dispatch_request_status';
+
+const DISPATCH_RESOLVE_MEDIA_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/upload_dispatch_query_resolve_media';
+const DISPATCH_RESOLVE_MEDIA_PROXY_URL = '/crm-api/mobileapi/client/upload_dispatch_query_resolve_media';
+
+const DISPATCH_RESOLVE_QUERY_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/resolve_dispatch_query';
+const DISPATCH_RESOLVE_QUERY_PROXY_URL = '/crm-api/mobileapi/client/resolve_dispatch_query';
+
+function _uploadDispatchMediaFormWithProgress(
+  token: string,
+  files: File[] | FileList,
+  directUrl: string,
+  proxyUrl: string,
+  extraFields: Record<string, string | number>,
+  emptyMsg: string,
+  onProgress: (pct: number, loaded: number, total: number) => void,
+  signal?: AbortSignal
+): Promise<{ status: boolean; files?: BOM3MediaFile[]; message: string }> {
+  const { token: effectiveToken, userId } = getEffectiveTokenAndUserId(token);
+  const fileArray = Array.from(files || []);
+  if (fileArray.length === 0) {
+    return Promise.resolve({ status: false, message: emptyMsg });
+  }
+
+  const buildFormData = () => {
+    const fd = new FormData();
+    if (effectiveToken) fd.append('token', effectiveToken);
+    if (userId) fd.append('user_id', userId);
+    Object.entries(extraFields).forEach(([k, v]) => fd.append(k, String(v)));
+    fileArray.forEach((f) => fd.append('step_media[]', f));
+    return fd;
+  };
+
+  const sendViaUrl = (url: string) =>
+    new Promise<{ status: boolean; files?: BOM3MediaFile[]; message: string; networkError?: boolean; aborted?: boolean }>((resolve) => {
+      if (signal?.aborted) {
+        resolve({ status: false, message: 'Upload cancelled.', aborted: true });
+        return;
+      }
+      const xhr = new XMLHttpRequest();
+      const onAbort = () => {
+        try { xhr.abort(); } catch { }
+      };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      const cleanup = () => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+      };
+
+      xhr.open('POST', url, true);
+      xhr.setRequestHeader('Accept', 'application/json');
+      if (effectiveToken) {
+        xhr.setRequestHeader('Authorization', effectiveToken.startsWith('Bearer ') ? effectiveToken : `Bearer ${effectiveToken}`);
+        xhr.setRequestHeader('token', effectiveToken);
+        xhr.setRequestHeader('X-Api-Token', effectiveToken);
+      }
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+          onProgress(pct, e.loaded, e.total);
+        }
+      };
+
+      xhr.onload = () => {
+        cleanup();
+        let parsed: any = null;
+        try { parsed = JSON.parse(xhr.responseText || '{}'); } catch { parsed = null; }
+        if (xhr.status >= 200 && xhr.status < 300 && parsed && parsed.status) {
+          resolve({
+            status: true,
+            files: normalizeBom3MediaList(parsed.files),
+            message: parsed.message || 'File(s) uploaded successfully.',
+          });
+        } else if (parsed && parsed.message) {
+          resolve({ status: false, message: String(parsed.message) });
+        } else {
+          resolve({
+            status: false,
+            message: `Upload failed (HTTP ${xhr.status}).`,
+            networkError: xhr.status === 0 || xhr.status === 404,
+          });
+        }
+      };
+
+      xhr.onerror = () => {
+        cleanup();
+        resolve({ status: false, message: 'Network error while uploading media.', networkError: true });
+      };
+
+      xhr.onabort = () => {
+        cleanup();
+        resolve({ status: false, message: 'Upload cancelled.', aborted: true });
+      };
+
+      xhr.send(buildFormData());
+    });
+
+  const urls = isMobileApkEnvironment() ? [directUrl, proxyUrl] : [proxyUrl, directUrl];
+
+  return (async () => {
+    for (let i = 0; i < urls.length; i++) {
+      const res = await sendViaUrl(urls[i]);
+      if (res.status || res.aborted || !res.networkError || i === urls.length - 1) {
+        const { networkError: _n, aborted: _a, ...result } = res;
+        return result;
+      }
+    }
+    return { status: false, message: 'Upload failed.' };
+  })();
+}
+
+export function uploadDispatchItemStepMediaWithProgress(
+  token: string,
+  files: File[] | FileList,
+  designId: number | string,
+  clientId: number | string,
+  step: 'approve' | 'field_check' | 'status',
+  onProgress: (pct: number, loaded: number, total: number) => void,
+  signal?: AbortSignal
+): Promise<{ status: boolean; files?: BOM3MediaFile[]; message: string }> {
+  return _uploadDispatchMediaFormWithProgress(
+    token,
+    files,
+    DISPATCH_STEP_MEDIA_DIRECT_URL,
+    DISPATCH_STEP_MEDIA_PROXY_URL,
+    { design_id: designId, client_id: clientId, step },
+    'Please select at least one image or video file.',
+    onProgress,
+    signal
+  );
+}
+
+export function uploadDispatchQueryResolveMediaWithProgress(
+  token: string,
+  files: File[] | FileList,
+  queryId: number | string,
+  clientId: number | string,
+  onProgress: (pct: number, loaded: number, total: number) => void,
+  signal?: AbortSignal
+): Promise<{ status: boolean; files?: BOM3MediaFile[]; message: string }> {
+  return _uploadDispatchMediaFormWithProgress(
+    token,
+    files,
+    DISPATCH_RESOLVE_MEDIA_DIRECT_URL,
+    DISPATCH_RESOLVE_MEDIA_PROXY_URL,
+    { query_id: queryId, client_id: clientId },
+    'Please select at least one image, video, or PDF file.',
+    onProgress,
+    signal
+  );
+}
+
+export async function submitDispatchQueryResolve(
+  token: string,
+  params: {
+    queryId: number | string;
+    clientId: number | string;
+    resolveRemarks: string;
+    resolveMedia?: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; message: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string }>(
+    DISPATCH_RESOLVE_QUERY_DIRECT_URL,
+    DISPATCH_RESOLVE_QUERY_PROXY_URL,
+    token,
+    {
+      query_id: params.queryId,
+      client_id: params.clientId,
+      resolve_remarks: params.resolveRemarks,
+      resolve_media: params.resolveMedia ? JSON.stringify(params.resolveMedia) : '[]',
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'Item query resolved successfully.' : 'Failed to resolve item query.'),
+  };
+}
+
+export async function submitDispatchItemApprove(
+  token: string,
+  params: {
+    designId: number | string;
+    clientId: number | string;
+    status: 'Approved' | 'Reject';
+    remark?: string;
+    approveMedia?: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; message: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string }>(
+    DISPATCH_REQUEST_STATUS_DIRECT_URL,
+    DISPATCH_REQUEST_STATUS_PROXY_URL,
+    token,
+    {
+      design_id: params.designId,
+      client_id: params.clientId,
+      status: params.status,
+      remark: params.remark || '',
+      approve_media: params.approveMedia ? JSON.stringify(params.approveMedia) : '[]',
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'Dispatch item acceptance updated.' : 'Failed to update acceptance.'),
+  };
+}
+
+export async function submitDispatchItemFieldCheck(
+  token: string,
+  params: {
+    designId: number | string;
+    clientId: number | string;
+    fieldDispatchRemark: string;
+    fieldDispatchMedia: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; message: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string }>(
+    DISPATCH_FIELD_CHECK_DIRECT_URL,
+    DISPATCH_FIELD_CHECK_PROXY_URL,
+    token,
+    {
+      design_id: params.designId,
+      client_id: params.clientId,
+      field_dispatch_remark: params.fieldDispatchRemark || '',
+      field_dispatch_media: JSON.stringify(params.fieldDispatchMedia || []),
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'Field Dispatcher Check completed.' : 'Failed to submit Field Dispatcher Check.'),
+  };
+}
+
+export async function submitDispatchItemReceivedStatus(
+  token: string,
+  params: {
+    designId: number | string;
+    clientId: number | string;
+    isReceived: 0 | 1;
+    receivedDate?: string;
+    receivedMedia?: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; message: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string }>(
+    DISPATCH_REQUEST_STATUS_DIRECT_URL,
+    DISPATCH_REQUEST_STATUS_PROXY_URL,
+    token,
+    {
+      design_id: params.designId,
+      client_id: params.clientId,
+      is_recived: params.isReceived,
+      recived_date: params.receivedDate || '',
+      received_media: params.receivedMedia ? JSON.stringify(params.receivedMedia) : '[]',
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'Dispatch Status updated.' : 'Failed to update Dispatch Status.'),
+  };
+}
+
+const UPLOAD_DISPATCH_QUERY_MEDIA_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/upload_dispatch_query_media';
+const UPLOAD_DISPATCH_QUERY_MEDIA_PROXY_URL = '/crm-api/mobileapi/client/upload_dispatch_query_media';
 
 const ADD_DISPATCH_QUERY_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/add_dispatch_query';
 const ADD_DISPATCH_QUERY_PROXY_URL = '/crm-api/mobileapi/client/add_dispatch_query';
 
-export async function addDispatchQuery(
+const BOM3_UPLOAD_QUERY_MEDIA_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_upload_query_media';
+const BOM3_UPLOAD_QUERY_MEDIA_PROXY = '/crm-api/mobileapi/Client/bom3_upload_query_media';
+
+const BOM3_ADD_QUERY_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_add_query';
+const BOM3_ADD_QUERY_PROXY = '/crm-api/mobileapi/Client/bom3_add_query';
+
+const BOM3_UPLOAD_RESOLVE_QUERY_MEDIA_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_upload_query_resolve_media';
+const BOM3_UPLOAD_RESOLVE_QUERY_MEDIA_PROXY = '/crm-api/mobileapi/Client/bom3_upload_query_resolve_media';
+
+const BOM3_RESOLVE_QUERY_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_resolve_query';
+const BOM3_RESOLVE_QUERY_PROXY = '/crm-api/mobileapi/Client/bom3_resolve_query';
+
+export interface UploadDispatchQueryMediaResult {
+  status: boolean;
+  file_name?: string;
+  orig_name?: string;
+  file_url?: string;
+  ext?: string;
+  size?: number;
+  is_image?: boolean;
+  is_video?: boolean;
+  is_pdf?: boolean;
+  message: string;
+}
+
+export interface AddDispatchQueryPayload {
+  dispatchId: number | string;
+  clientId: number | string;
+  queryType: string;
+  boxNo?: string;
+  boxNoOrArea?: string;
+  receivedSize?: string;
+  requiredSize?: string;
+  reasonOfRequirement?: string;
+  remarks: string;
+  uploadedFileName?: string;
+  file?: File | null;
+}
+
+function _uploadSingleQueryFileWithProgress(
   token: string,
+  file: File,
+  directUrl: string,
+  proxyUrl: string,
+  extraFields: Record<string, string | number>,
+  onProgress: (pct: number, loaded: number, total: number) => void,
+  signal?: AbortSignal
+): Promise<UploadDispatchQueryMediaResult> {
+  const { token: effectiveToken, userId } = getEffectiveTokenAndUserId(token);
+
+  const buildFormData = () => {
+    const fd = new FormData();
+    if (effectiveToken) fd.append('token', effectiveToken);
+    if (userId) fd.append('user_id', userId);
+    Object.entries(extraFields).forEach(([k, v]) => fd.append(k, String(v)));
+    fd.append('file', file);
+    return fd;
+  };
+
+  const sendViaUrl = (url: string) =>
+    new Promise<UploadDispatchQueryMediaResult & { networkError?: boolean; aborted?: boolean }>((resolve) => {
+      if (signal?.aborted) {
+        resolve({ status: false, message: 'Upload cancelled.', aborted: true });
+        return;
+      }
+
+      const xhr = new XMLHttpRequest();
+      const onAbort = () => {
+        try {
+          xhr.abort();
+        } catch (e) {
+          // ignore
+        }
+      };
+
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      const cleanup = () => {
+        if (signal) {
+          signal.removeEventListener('abort', onAbort);
+        }
+      };
+
+      xhr.open('POST', url, true);
+      xhr.setRequestHeader('Accept', 'application/json');
+      if (effectiveToken) {
+        xhr.setRequestHeader('Authorization', effectiveToken.startsWith('Bearer ') ? effectiveToken : `Bearer ${effectiveToken}`);
+        xhr.setRequestHeader('token', effectiveToken);
+        xhr.setRequestHeader('X-Api-Token', effectiveToken);
+      }
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+          onProgress(pct, e.loaded, e.total);
+        }
+      };
+
+      xhr.onload = () => {
+        cleanup();
+        let parsed: any = null;
+        try {
+          parsed = JSON.parse(xhr.responseText || '{}');
+        } catch (e) {
+          parsed = null;
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && parsed && parsed.status) {
+          resolve({
+            status: true,
+            file_name: parsed.file_name || '',
+            orig_name: parsed.orig_name || file.name,
+            file_url: parsed.file_url || '',
+            ext: parsed.ext || '',
+            size: typeof parsed.size === 'number' ? parsed.size : undefined,
+            is_image: Boolean(parsed.is_image),
+            is_video: Boolean(parsed.is_video),
+            is_pdf: Boolean(parsed.is_pdf),
+            message: parsed.message || 'File uploaded & processed successfully.',
+          });
+        } else if (parsed && parsed.message) {
+          resolve({ status: false, message: String(parsed.message) });
+        } else {
+          resolve({
+            status: false,
+            message: `Upload failed (HTTP ${xhr.status}).`,
+            networkError: xhr.status === 0 || xhr.status === 404,
+          });
+        }
+      };
+
+      xhr.onerror = () => {
+        cleanup();
+        resolve({ status: false, message: 'Network error while uploading file.', networkError: true });
+      };
+
+      xhr.onabort = () => {
+        cleanup();
+        resolve({ status: false, message: 'Upload cancelled.', aborted: true });
+      };
+
+      xhr.send(buildFormData());
+    });
+
+  const urls = isMobileApkEnvironment() ? [directUrl, proxyUrl] : [proxyUrl, directUrl];
+
+  return (async () => {
+    for (let i = 0; i < urls.length; i++) {
+      const res = await sendViaUrl(urls[i]);
+      if (res.status || res.aborted || !res.networkError || i === urls.length - 1) {
+        const { networkError: _n, aborted: _a, ...result } = res;
+        return result;
+      }
+    }
+    return { status: false, message: 'File upload failed.' };
+  })();
+}
+
+async function _postStructuredQueryForm(
+  token: string,
+  directUrl: string,
+  proxyUrl: string,
+  idFieldName: string,
+  payload: AddDispatchQueryPayload
+): Promise<{ status: boolean; message?: string; data?: any; query?: any }> {
+  const { token: effectiveToken, userId } = getEffectiveTokenAndUserId(token);
+
+  const buildFormData = () => {
+    const formData = new FormData();
+    if (effectiveToken) formData.append('token', effectiveToken);
+    if (userId) formData.append('user_id', userId);
+    formData.append(idFieldName, String(payload.dispatchId));
+    formData.append('client_id', String(payload.clientId));
+    formData.append('query_type', payload.queryType || '');
+    if (payload.boxNo) formData.append('box_no', payload.boxNo);
+    if (payload.boxNoOrArea) formData.append('box_no_or_area', payload.boxNoOrArea);
+    if (payload.receivedSize) formData.append('received_size', payload.receivedSize);
+    if (payload.requiredSize) formData.append('required_size', payload.requiredSize);
+    if (payload.reasonOfRequirement) formData.append('reason_of_requirement', payload.reasonOfRequirement);
+    formData.append('remarks', payload.remarks || '');
+    if (payload.uploadedFileName) {
+      formData.append('uploaded_file_name', payload.uploadedFileName);
+    } else if (payload.file) {
+      formData.append('file', payload.file);
+    }
+    return formData;
+  };
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (effectiveToken) {
+    headers['Authorization'] = effectiveToken.startsWith('Bearer ') ? effectiveToken : `Bearer ${effectiveToken}`;
+    headers['token'] = effectiveToken;
+    headers['X-Api-Token'] = effectiveToken;
+  }
+
+  const urls = isMobileApkEnvironment() ? [directUrl, proxyUrl] : [proxyUrl, directUrl];
+
+  for (let i = 0; i < urls.length; i++) {
+    try {
+      const res = await fetch(urls[i], {
+        method: 'POST',
+        headers,
+        body: buildFormData(),
+      });
+      const parsed = await safeParseJson<any>(res);
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+      if (res.status !== 404 && i === urls.length - 1) {
+        return { status: false, message: `Server returned HTTP ${res.status}` };
+      }
+    } catch (e) {
+      console.warn(`POST ${urls[i]} failed:`, e);
+    }
+  }
+
+  return { status: false, message: 'Failed to submit query' };
+}
+
+export function uploadDispatchQueryMediaWithProgress(
+  token: string,
+  file: File,
   dispatchId: number | string,
   clientId: number | string,
-  remarks: string,
-  file?: File | null
+  onProgress: (pct: number, loaded: number, total: number) => void,
+  signal?: AbortSignal
+): Promise<UploadDispatchQueryMediaResult> {
+  return _uploadSingleQueryFileWithProgress(
+    token,
+    file,
+    UPLOAD_DISPATCH_QUERY_MEDIA_DIRECT_URL,
+    UPLOAD_DISPATCH_QUERY_MEDIA_PROXY_URL,
+    { dispatch_id: dispatchId, client_id: clientId },
+    onProgress,
+    signal
+  );
+}
+
+export async function addDispatchQuery(
+  token: string,
+  payload: AddDispatchQueryPayload
 ): Promise<{ status: boolean; message?: string; data?: any }> {
-  const formData = new FormData();
-  if (token) formData.append('token', token);
-  formData.append('dispatch_id', String(dispatchId));
-  formData.append('client_id', String(clientId));
-  formData.append('remarks', remarks);
-  if (file) {
-    formData.append('file', file);
-  }
+  return _postStructuredQueryForm(
+    token,
+    ADD_DISPATCH_QUERY_DIRECT_URL,
+    ADD_DISPATCH_QUERY_PROXY_URL,
+    'dispatch_id',
+    payload
+  );
+}
 
-  const headers: Record<string, string> = {};
-  if (token) {
-    headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
-    headers['token'] = token;
-    headers['X-Api-Token'] = token;
-  }
+export function uploadBOM3QueryMediaWithProgress(
+  token: string,
+  file: File,
+  bom3DispatchId: number | string,
+  clientId: number | string,
+  onProgress: (pct: number, loaded: number, total: number) => void,
+  signal?: AbortSignal
+): Promise<UploadDispatchQueryMediaResult> {
+  return _uploadSingleQueryFileWithProgress(
+    token,
+    file,
+    BOM3_UPLOAD_QUERY_MEDIA_DIRECT,
+    BOM3_UPLOAD_QUERY_MEDIA_PROXY,
+    { bom3_dispatch_id: bom3DispatchId, client_id: clientId },
+    onProgress,
+    signal
+  );
+}
 
-  try {
-    const res = await fetch(ADD_DISPATCH_QUERY_PROXY_URL, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
-    const parsed = await safeParseJson<any>(res);
-    if (parsed && parsed.status) {
-      return parsed;
+export async function submitBOM3Query(
+  token: string,
+  payload: AddDispatchQueryPayload
+): Promise<{ status: boolean; message: string; query?: any }> {
+  const res = await _postStructuredQueryForm(
+    token,
+    BOM3_ADD_QUERY_DIRECT,
+    BOM3_ADD_QUERY_PROXY,
+    'bom3_dispatch_id',
+    payload
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'BOM 3 Query added successfully.' : 'Failed to submit BOM 3 query.'),
+    query: res?.query,
+  };
+}
+
+export function uploadBOM3QueryResolveMediaWithProgress(
+  token: string,
+  files: File[] | FileList,
+  queryId: number | string,
+  clientId: number | string,
+  onProgress: (pct: number, loaded: number, total: number) => void,
+  signal?: AbortSignal
+): Promise<{ status: boolean; files?: BOM3MediaFile[]; message: string }> {
+  return _uploadDispatchMediaFormWithProgress(
+    token,
+    files,
+    BOM3_UPLOAD_RESOLVE_QUERY_MEDIA_DIRECT,
+    BOM3_UPLOAD_RESOLVE_QUERY_MEDIA_PROXY,
+    { query_id: queryId, client_id: clientId },
+    'Please select at least one image, video, or PDF file.',
+    onProgress,
+    signal
+  );
+}
+
+export async function submitBOM3QueryResolve(
+  token: string,
+  params: {
+    queryId: number | string;
+    clientId: number | string;
+    resolveRemarks: string;
+    resolveMedia?: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; message: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string }>(
+    BOM3_RESOLVE_QUERY_DIRECT,
+    BOM3_RESOLVE_QUERY_PROXY,
+    token,
+    {
+      query_id: params.queryId,
+      client_id: params.clientId,
+      resolve_remarks: params.resolveRemarks,
+      resolve_media: params.resolveMedia ? JSON.stringify(params.resolveMedia) : '[]',
     }
-  } catch (e) {
-    console.warn('Proxy POST add_dispatch_query failed:', e);
-  }
-
-  try {
-    const res = await fetch(ADD_DISPATCH_QUERY_DIRECT_URL, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
-    const parsed = await safeParseJson<any>(res);
-    if (parsed) {
-      return parsed;
-    }
-  } catch (e) {
-    console.warn('Direct POST add_dispatch_query failed:', e);
-  }
-
-  return { status: false, message: 'Failed to add dispatch query' };
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'BOM 3 item query resolved successfully.' : 'Failed to resolve BOM 3 item query.'),
+  };
 }
 
 export function mapApiItemToBOM(raw: any): BOMRecord {
@@ -2330,7 +2941,7 @@ export async function fetchBoqList(
   }
 
   const payload = JSON.stringify({
-    client_id: Number(clientId),
+    client_id: clientId,
     page,
     limit,
     token,
@@ -2366,6 +2977,7 @@ export async function fetchBoqList(
 
   return null;
 }
+
 
 const EXECUTION_TIMELINE_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/Client/execution_timeline';
 const EXECUTION_TIMELINE_PROXY_URL = '/crm-api/mobileapi/Client/execution_timeline';
@@ -2425,6 +3037,7 @@ export async function fetchExecutionTimeline(
   return null;
 }
 
+
 export async function updateExecutionTimeline(
   token: string,
   clientId: number | string,
@@ -2478,6 +3091,621 @@ export async function updateExecutionTimeline(
 
   return null;
 }
+
+
+/*
+ ============================================================
+ JOB ORDER CLIENT APIS (Mobile App)
+ ============================================================
+*/
+
+const LATEST_BOQ_JO_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/Client/get_latest_boq_items_for_job_order';
+const LATEST_BOQ_JO_PROXY_URL = '/crm-api/mobileapi/Client/get_latest_boq_items_for_job_order';
+
+export async function fetchLatestBoqForJobOrder(
+  token: string,
+  clientId: number | string
+): Promise<LatestBoqForJobOrderResponse | null> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+    headers['token'] = token;
+    headers['X-Api-Token'] = token;
+  }
+
+  const payload = JSON.stringify({ token, client_id: clientId });
+
+  try {
+    const res = await fetch(LATEST_BOQ_JO_PROXY_URL, { method: 'POST', headers, body: payload });
+    const data = await safeParseJson<LatestBoqForJobOrderResponse>(res);
+    if (data && typeof data.status !== 'undefined') return data;
+  } catch (e) {
+    console.warn('Proxy fetch latest BOQ for Job Order failed:', e);
+  }
+
+  try {
+    const res = await fetch(LATEST_BOQ_JO_DIRECT_URL, { method: 'POST', headers, body: payload });
+    const data = await safeParseJson<LatestBoqForJobOrderResponse>(res);
+    if (data && typeof data.status !== 'undefined') return data;
+  } catch (e) {
+    console.warn('Direct fetch latest BOQ for Job Order failed:', e);
+  }
+
+  return null;
+}
+
+
+const CREATE_JOB_ORDER_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/Client/create_job_order';
+const CREATE_JOB_ORDER_PROXY_URL = '/crm-api/mobileapi/Client/create_job_order';
+
+export interface CreateJobOrderAppPayload {
+  client_id: number | string;
+  proposal_id: number;
+  selected_item_ids: number[];
+  order_title?: string;
+  notes?: string;
+}
+
+export async function createJobOrderFromApp(
+  token: string,
+  payload: CreateJobOrderAppPayload
+): Promise<CreateJobOrderResponse | null> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+    headers['token'] = token;
+    headers['X-Api-Token'] = token;
+  }
+
+  const body = JSON.stringify({
+    ...payload,
+    token,
+  });
+
+  try {
+    const res = await fetch(CREATE_JOB_ORDER_PROXY_URL, { method: 'POST', headers, body });
+    const data = await safeParseJson<CreateJobOrderResponse>(res);
+    if (data && typeof data.status !== 'undefined') return data;
+  } catch (e) {
+    console.warn('Proxy create job order failed:', e);
+  }
+
+  try {
+    const res = await fetch(CREATE_JOB_ORDER_DIRECT_URL, { method: 'POST', headers, body });
+    const data = await safeParseJson<CreateJobOrderResponse>(res);
+    if (data && typeof data.status !== 'undefined') return data;
+  } catch (e) {
+    console.warn('Direct create job order failed:', e);
+  }
+
+  return null;
+}
+
+
+const CLIENT_JOB_ORDERS_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/Client/get_client_job_orders';
+const CLIENT_JOB_ORDERS_PROXY_URL = '/crm-api/mobileapi/Client/get_client_job_orders';
+
+export interface FetchJobOrdersParams {
+  clientId?: number | string;
+  vendorId?: number | string;
+  status?: string;
+  search?: string;
+}
+
+export async function fetchClientJobOrders(
+  token: string,
+  paramsOrClientId?: number | string | FetchJobOrdersParams
+): Promise<ClientJobOrdersResponse | null> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+    headers['token'] = token;
+    headers['X-Api-Token'] = token;
+  }
+
+  let requestBody: Record<string, any> = { token };
+  if (typeof paramsOrClientId === 'object' && paramsOrClientId !== null) {
+    if (paramsOrClientId.clientId) requestBody.client_id = paramsOrClientId.clientId;
+    if (typeof paramsOrClientId.vendorId !== 'undefined') requestBody.vendor_id = paramsOrClientId.vendorId;
+    if (paramsOrClientId.status) requestBody.status = paramsOrClientId.status;
+    if (paramsOrClientId.search) requestBody.search = paramsOrClientId.search;
+  } else if (typeof paramsOrClientId !== 'undefined') {
+    requestBody.client_id = paramsOrClientId;
+  }
+
+  const payload = JSON.stringify(requestBody);
+
+  try {
+    const res = await fetch(CLIENT_JOB_ORDERS_PROXY_URL, { method: 'POST', headers, body: payload });
+    const data = await safeParseJson<ClientJobOrdersResponse>(res);
+    if (data && typeof data.status !== 'undefined') return data;
+  } catch (e) {
+    console.warn('Proxy fetch client job orders failed:', e);
+  }
+
+  try {
+    const res = await fetch(CLIENT_JOB_ORDERS_DIRECT_URL, { method: 'POST', headers, body: payload });
+    const data = await safeParseJson<ClientJobOrdersResponse>(res);
+    if (data && typeof data.status !== 'undefined') return data;
+  } catch (e) {
+    console.warn('Direct fetch client job orders failed:', e);
+  }
+
+  return null;
+}
+
+// ============================================================================
+// BOM 3 DISPATCH MOBILE WORKFLOW APIs (STEPS 2 - 5; STEP 1 IS WEB-ONLY)
+// ============================================================================
+
+const BOM3_DATA_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_dispatch_data';
+const BOM3_DATA_PROXY = '/crm-api/mobileapi/Client/bom3_dispatch_data';
+
+const BOM3_UPLOAD_REJECT_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_upload_reject_media';
+const BOM3_UPLOAD_REJECT_PROXY = '/crm-api/mobileapi/Client/bom3_upload_reject_media';
+
+const BOM3_FACTORY_VERIFY_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_factory_verify';
+const BOM3_FACTORY_VERIFY_PROXY = '/crm-api/mobileapi/Client/bom3_factory_verify';
+
+const BOM3_FIELD_DISPATCH_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_field_dispatch';
+const BOM3_FIELD_DISPATCH_PROXY = '/crm-api/mobileapi/Client/bom3_field_dispatch';
+
+const BOM3_MARK_RECEIVED_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_mark_received';
+const BOM3_MARK_RECEIVED_PROXY = '/crm-api/mobileapi/Client/bom3_mark_received';
+
+const BOM3_REPORT_PENDENCY_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_report_pendency';
+const BOM3_REPORT_PENDENCY_PROXY = '/crm-api/mobileapi/Client/bom3_report_pendency';
+
+const BOM3_RESOLVE_PENDENCY_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_resolve_pendency';
+const BOM3_RESOLVE_PENDENCY_PROXY = '/crm-api/mobileapi/Client/bom3_resolve_pendency';
+
+function normalizeBom3MediaUrl(urlOrPath?: string | null): string {
+  if (!urlOrPath) return '';
+  if (urlOrPath.startsWith('http://') || urlOrPath.startsWith('https://')) {
+    return urlOrPath;
+  }
+  return `https://crm.hcinterior.in/${urlOrPath.replace(/^\/+/, '')}`;
+}
+
+function normalizeBom3MediaList(list: any): BOM3MediaFile[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((f: any) => f && (f.url || f.path))
+    .map((f: any) => ({
+      fileName: String(f.fileName || f.file_name || 'file'),
+      savedName: f.savedName || f.saved_name,
+      path: String(f.path || ''),
+      url: normalizeBom3MediaUrl(f.url || f.path),
+      ext: f.ext,
+      size: typeof f.size === 'number' ? f.size : Number(f.size || 0),
+      is_image: Boolean(f.is_image),
+      is_video: Boolean(f.is_video),
+    }));
+}
+
+async function postBom3Json<T>(
+  directUrl: string,
+  proxyUrl: string,
+  providedToken: string,
+  payload: Record<string, any>
+): Promise<T | null> {
+  const { token, userId } = getEffectiveTokenAndUserId(providedToken);
+  const body = JSON.stringify({
+    token,
+    user_id: userId,
+    ...payload,
+  });
+
+  const headers: Record<string, string> = {
+    'Accept': 'application/json',
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`;
+    headers['token'] = token;
+  }
+
+  const urls = isMobileApkEnvironment() ? [directUrl, proxyUrl] : [proxyUrl, directUrl];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { method: 'POST', headers, body });
+      const parsed = await safeParseJson<T>(res);
+      if (parsed && typeof (parsed as any).status !== 'undefined') {
+        return parsed;
+      }
+    } catch (e) {
+      console.warn(`BOM 3 request failed (${url}):`, e);
+    }
+  }
+  return null;
+}
+
+export async function fetchBOM3DispatchData(
+  token: string,
+  params?: { clientId?: number | string | null; search?: string }
+): Promise<BOM3DispatchDataResponse | null> {
+  const payload: Record<string, any> = {};
+  if (params?.clientId && params.clientId !== 'all') {
+    payload.client_id = Number(params.clientId);
+  }
+  if (params?.search) {
+    payload.search = params.search;
+  }
+
+  const res = await postBom3Json<BOM3DispatchDataResponse>(
+    BOM3_DATA_DIRECT,
+    BOM3_DATA_PROXY,
+    token,
+    payload
+  );
+
+  if (!res) return null;
+
+  if (Array.isArray(res.dispatches)) {
+    res.dispatches = res.dispatches.map((d) => ({
+      ...d,
+      pdf_file_url: d.pdf_file_url ? normalizeBom3MediaUrl(d.pdf_file_url) : (d.pdf_file ? normalizeBom3MediaUrl(d.pdf_file) : null),
+      box_photos: normalizeBom3MediaList(d.box_photos),
+      factory_reject_media: normalizeBom3MediaList(d.factory_reject_media),
+      field_photos: normalizeBom3MediaList(d.field_photos),
+      queries: Array.isArray(d.queries)
+        ? d.queries.map((q) => ({
+          ...q,
+          file_url: q.file_url ? normalizeBom3MediaUrl(q.file_url) : (q.file_name ? normalizeBom3MediaUrl(`uploads/${q.file_name}`) : null),
+          resolve_media: normalizeBom3MediaList(q.resolve_media),
+        }))
+        : [],
+    }));
+  }
+  if (Array.isArray(res.queries_list)) {
+    res.queries_list = res.queries_list.map((q) => ({
+      ...q,
+      file_url: q.file_url ? normalizeBom3MediaUrl(q.file_url) : (q.file_name ? normalizeBom3MediaUrl(`uploads/${q.file_name}`) : null),
+      resolve_media: normalizeBom3MediaList(q.resolve_media),
+    }));
+  }
+  return res;
+}
+
+export function uploadBOM3RejectMediaWithProgress(
+  token: string,
+  clientId: number,
+  dispatchId: number,
+  files: File[] | FileList,
+  onProgress: (percent: number, loadedBytes: number, totalBytes: number) => void
+): Promise<{ status: boolean; files?: BOM3MediaFile[]; message: string }> {
+  const { token: effectiveToken, userId } = getEffectiveTokenAndUserId(token);
+  const fileArray = Array.from(files || []);
+  if (fileArray.length === 0) {
+    return Promise.resolve({ status: false, message: 'Please select at least one image or video file.' });
+  }
+
+  const buildFormData = () => {
+    const fd = new FormData();
+    fd.append('token', effectiveToken);
+    fd.append('user_id', userId);
+    fd.append('client_id', String(clientId));
+    fd.append('dispatch_id', String(dispatchId));
+    fileArray.forEach((f) => fd.append('reject_media[]', f));
+    return fd;
+  };
+
+  const sendViaUrl = (url: string) =>
+    new Promise<{ status: boolean; files?: BOM3MediaFile[]; message: string; networkError?: boolean }>((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url, true);
+      xhr.setRequestHeader('Accept', 'application/json');
+      if (effectiveToken) {
+        xhr.setRequestHeader('Authorization', effectiveToken.startsWith('Bearer ') ? effectiveToken : `Bearer ${effectiveToken}`);
+        xhr.setRequestHeader('token', effectiveToken);
+      }
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+          onProgress(pct, e.loaded, e.total);
+        }
+      };
+
+      xhr.onload = () => {
+        let parsed: any = null;
+        try {
+          parsed = JSON.parse(xhr.responseText || '{}');
+        } catch (e) {
+          parsed = null;
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && parsed && parsed.status) {
+          resolve({
+            status: true,
+            files: normalizeBom3MediaList(parsed.files),
+            message: parsed.message || 'Uploaded successfully.',
+          });
+        } else if (parsed && parsed.message) {
+          resolve({ status: false, message: String(parsed.message) });
+        } else {
+          resolve({ status: false, message: `Upload failed (HTTP ${xhr.status}).`, networkError: xhr.status === 0 || xhr.status === 404 });
+        }
+      };
+
+      xhr.onerror = () => {
+        resolve({ status: false, message: 'Network error while uploading rejection media.', networkError: true });
+      };
+
+      xhr.send(buildFormData());
+    });
+
+  const urls = isMobileApkEnvironment()
+    ? [BOM3_UPLOAD_REJECT_DIRECT, BOM3_UPLOAD_REJECT_PROXY]
+    : [BOM3_UPLOAD_REJECT_PROXY, BOM3_UPLOAD_REJECT_DIRECT];
+
+  return (async () => {
+    for (let i = 0; i < urls.length; i++) {
+      const res = await sendViaUrl(urls[i]);
+      if (res.status || !res.networkError || i === urls.length - 1) {
+        return { status: res.status, files: res.files, message: res.message };
+      }
+    }
+    return { status: false, message: 'Upload failed.' };
+  })();
+}
+
+export async function submitBOM3FactoryVerify(
+  token: string,
+  params: {
+    clientId: number;
+    dispatchId: number;
+    actionType: 'accept' | 'reject';
+    remark?: string;
+    rejectMedia?: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; new_status?: string; message: string }> {
+  const res = await postBom3Json<{ status: boolean; new_status?: string; message?: string }>(
+    BOM3_FACTORY_VERIFY_DIRECT,
+    BOM3_FACTORY_VERIFY_PROXY,
+    token,
+    {
+      client_id: params.clientId,
+      dispatch_id: params.dispatchId,
+      action_type: params.actionType,
+      factory_remark: params.remark || '',
+      factory_reject_media: params.rejectMedia ? JSON.stringify(params.rejectMedia) : '[]',
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    new_status: res?.new_status,
+    message: res?.message || (res?.status ? 'Updated successfully.' : 'Failed to update factory verification.'),
+  };
+}
+
+export async function submitBOM3FieldDispatch(
+  token: string,
+  params: {
+    clientId: number;
+    dispatchId: number;
+    fieldRemark: string;
+    photos: File[] | FileList;
+  }
+): Promise<{ status: boolean; message: string }> {
+  const { token: effectiveToken, userId } = getEffectiveTokenAndUserId(token);
+  const fileArray = Array.from(params.photos || []);
+  if (fileArray.length === 0) {
+    return { status: false, message: 'Please attach at least one Field Dispatch check photo or video.' };
+  }
+
+  const formData = new FormData();
+  formData.append('token', effectiveToken);
+  formData.append('user_id', userId);
+  formData.append('client_id', String(params.clientId));
+  formData.append('dispatch_id', String(params.dispatchId));
+  formData.append('field_remark', params.fieldRemark || '');
+  fileArray.forEach((f) => formData.append('field_photos[]', f));
+
+  const headers: Record<string, string> = { 'Accept': 'application/json' };
+  if (effectiveToken) {
+    headers['Authorization'] = effectiveToken.startsWith('Bearer ') ? effectiveToken : `Bearer ${effectiveToken}`;
+    headers['token'] = effectiveToken;
+  }
+
+  const urls = isMobileApkEnvironment()
+    ? [BOM3_FIELD_DISPATCH_DIRECT, BOM3_FIELD_DISPATCH_PROXY]
+    : [BOM3_FIELD_DISPATCH_PROXY, BOM3_FIELD_DISPATCH_DIRECT];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { method: 'POST', headers, body: formData });
+      const data = await safeParseJson<{ status: boolean; message?: string }>(res);
+      if (data && typeof data.status !== 'undefined') {
+        return {
+          status: Boolean(data.status),
+          message: data.message || (data.status ? 'Field Dispatch submitted.' : 'Submission failed.'),
+        };
+      }
+    } catch (e) {
+      console.warn(`Field dispatch upload failed (${url}):`, e);
+    }
+  }
+  return { status: false, message: 'Failed to submit Field Dispatch check.' };
+}
+
+export async function submitBOM3MarkReceived(
+  token: string,
+  params: { clientId: number; dispatchId: number; receivedRemark?: string }
+): Promise<{ status: boolean; message: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string }>(
+    BOM3_MARK_RECEIVED_DIRECT,
+    BOM3_MARK_RECEIVED_PROXY,
+    token,
+    {
+      client_id: params.clientId,
+      dispatch_id: params.dispatchId,
+      received_remark: params.receivedRemark || '',
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'Material marked Received.' : 'Failed to mark Received.'),
+  };
+}
+
+export async function submitBOM3ReportPendency(
+  token: string,
+  params: {
+    clientId: number;
+    dispatchId: number;
+    receivedRemark?: string;
+    items: Array<{ item_name: string; qty: string; remark?: string }>;
+  }
+): Promise<{ status: boolean; count?: number; message: string }> {
+  const res = await postBom3Json<{ status: boolean; count?: number; message?: string }>(
+    BOM3_REPORT_PENDENCY_DIRECT,
+    BOM3_REPORT_PENDENCY_PROXY,
+    token,
+    {
+      client_id: params.clientId,
+      dispatch_id: params.dispatchId,
+      received_remark: params.receivedRemark || '',
+      items: params.items,
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    count: res?.count,
+    message: res?.message || (res?.status ? 'Short Material Request submitted.' : 'Failed to submit Short Material Request.'),
+  };
+}
+
+export async function resolveBOM3PendencyItem(
+  token: string,
+  pendencyId: number
+): Promise<{ status: boolean; remaining_pending?: number; message: string }> {
+  const res = await postBom3Json<{ status: boolean; remaining_pending?: number; message?: string }>(
+    BOM3_RESOLVE_PENDENCY_DIRECT,
+    BOM3_RESOLVE_PENDENCY_PROXY,
+    token,
+    { pendency_id: pendencyId }
+  );
+  return {
+    status: Boolean(res?.status),
+    remaining_pending: res?.remaining_pending,
+    message: res?.message || (res?.status ? 'Marked as Resolved.' : 'Failed to resolve item.'),
+  };
+}
+
+const MOM_CHECKLIST_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/mom_checklist';
+const MOM_CHECKLIST_PROXY = '/crm-api/mobileapi/Client/mom_checklist';
+
+const CIVIL_DRAWING_LIST_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/civil_drawing_list';
+const CIVIL_DRAWING_LIST_PROXY = '/crm-api/mobileapi/Client/civil_drawing_list';
+
+export async function fetchMomChecklistList(
+  token: string,
+  clientId?: number | string
+): Promise<{ status: boolean; message?: string; items: MOMItem[] }> {
+  const payloadObj: Record<string, any> = { page: 1, limit: 100 };
+  if (clientId !== undefined && clientId !== null && String(clientId).trim() !== '') {
+    const numId = typeof clientId === 'number' ? clientId : parseInt(String(clientId).replace(/\D/g, ''), 10);
+    if (!isNaN(numId) && numId > 0) payloadObj.client_id = numId;
+  }
+
+  const res = await fetchCrmEndpoint<{ status: boolean; message?: string; data?: any[] }>(
+    MOM_CHECKLIST_DIRECT,
+    MOM_CHECKLIST_PROXY,
+    token,
+    payloadObj
+  );
+
+  if (!res || !res.status || !Array.isArray(res.data)) {
+    return { status: Boolean(res?.status), message: res?.message, items: [] };
+  }
+
+  const items: MOMItem[] = res.data.map((raw: any) => {
+    let files: Array<{ fileName: string; url: string; is_image?: number; size?: any }> = Array.isArray(raw.files) ? raw.files : [];
+    if (files.length === 0 && raw.upload_file) {
+      try {
+        const parsed = typeof raw.upload_file === 'string' ? JSON.parse(raw.upload_file) : raw.upload_file;
+        if (Array.isArray(parsed)) {
+          files = parsed
+            .filter((f: any) => f && (f.url || f.path))
+            .map((f: any) => ({
+              fileName: String(f.fileName || (f.path ? String(f.path).split('/').pop() : 'File')),
+              url: f.url || `https://crm.hcinterior.in/${String(f.path).replace(/^\/+/, '')}`,
+              is_image: f.is_image ? 1 : 0,
+              size: f.size,
+            }));
+        }
+      } catch { }
+    }
+    const thumb = files.find((f) => Number(f.is_image) === 1)?.url || '';
+    const firstUrl = files[0]?.url || (Array.isArray(raw.file_urls) ? raw.file_urls[0] : '') || '#';
+
+    return {
+      id: String(raw.id || Math.random()),
+      client_id: raw.client_id ? Number(raw.client_id) : undefined,
+      clientId: raw.client_sr_id || (raw.client_id ? `HC${raw.client_id}` : undefined),
+      clientName: raw.client_name || '-',
+      clientSrId: raw.client_sr_id || '-',
+      fileName: raw.file_name || 'Mom/CheckList',
+      fileUrl: firstUrl,
+      status: raw.status || 'Pending',
+      date: raw.created_date || '',
+      thumbnailUrl: thumb || undefined,
+      files,
+      file_urls: files.map((f) => f.url),
+    };
+  });
+
+  return { status: true, message: res.message, items };
+}
+
+export async function fetchCivilDrawingList(
+  token: string,
+  clientId?: number | string
+): Promise<{ status: boolean; message?: string; canEdit?: boolean; items: CivilDrawing[] }> {
+  const payloadObj: Record<string, any> = { page: 1, limit: 100 };
+  if (clientId !== undefined && clientId !== null && String(clientId).trim() !== '') {
+    const numId = typeof clientId === 'number' ? clientId : parseInt(String(clientId).replace(/\D/g, ''), 10);
+    if (!isNaN(numId) && numId > 0) payloadObj.client_id = numId;
+  }
+
+  const res = await fetchCrmEndpoint<{ status: boolean; message?: string; can_edit?: boolean; data?: any[] }>(
+    CIVIL_DRAWING_LIST_DIRECT,
+    CIVIL_DRAWING_LIST_PROXY,
+    token,
+    payloadObj
+  );
+
+  if (!res || !res.status || !Array.isArray(res.data)) {
+    return { status: Boolean(res?.status), message: res?.message, canEdit: Boolean(res?.can_edit), items: [] };
+  }
+
+  const items: CivilDrawing[] = res.data.map((raw: any) => {
+    const files: Array<{ fileName: string; url: string; is_image?: number; size?: any }> = Array.isArray(raw.files) ? raw.files : [];
+    const firstUrl = files[0]?.url || (Array.isArray(raw.file_urls) ? raw.file_urls[0] : '') || raw.upload_url || '';
+
+    return {
+      id: `${raw.source || 'pre_kt'}-${raw.id || Math.random()}`,
+      client_id: raw.client_id ? Number(raw.client_id) : undefined,
+      clientId: raw.client_sr_id || (raw.client_id ? `HC${raw.client_id}` : undefined),
+      clientName: raw.client_name || '-',
+      clientSrId: raw.client_sr_id || '-',
+      fileName: raw.file_name || 'Civil Drawing',
+      fileUrl: firstUrl,
+      designType: raw.design_type || 'Civil Design',
+      status: raw.status || 'Pending',
+      uploadedBy: raw.uploaded_by_name || '-',
+      date: raw.created_date || '',
+      remark: raw.remark || '',
+      uploadUrl: raw.upload_url || '',
+      source: raw.source === 'after_kt' ? 'after_kt' : 'pre_kt',
+      files,
+      file_urls: files.map((f) => f.url),
+    };
+  });
+
+  return { status: true, message: res.message, canEdit: Boolean(res.can_edit), items };
+}
+
 
 
 

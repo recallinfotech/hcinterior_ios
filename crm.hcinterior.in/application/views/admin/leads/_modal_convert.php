@@ -33,7 +33,7 @@
 
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Customer Name') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Customer Name') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
                                             <input type="text" class="form-control company" required="" value="<?php
                                                    if (!empty($leads_info->contact_name)) {
@@ -43,7 +43,7 @@
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Email address') ?>
+                                        <label class="col-lg-3 control-label"><?= lang('Email address') ?> <span class="text-danger"> *</span>
                                         </label>
                                         <div class="col-lg-9">
                                             <input type="email" class="form-control company" required="" value="<?php
@@ -94,9 +94,9 @@ $new_client_sr_id = 'HC' . $new_number;
 ?>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Client ID') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Client ID') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" readonly name="client_sr_id" value="<?php echo $new_client_sr_id;?>">
+                                            <input type="text" class="form-control company" readonly required name="client_sr_id" value="<?php echo $new_client_sr_id;?>">
                                         </div>
                                     </div>
 
@@ -104,9 +104,9 @@ $new_client_sr_id = 'HC' . $new_number;
 
                                   
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('short_note') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('short_note') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <textarea class="form-control company" name="short_note"> </textarea>
+                                            <textarea class="form-control company" required name="short_note"><?php if (!empty($leads_info->notes)) { echo $leads_info->notes; } ?></textarea>
                                         </div>
                                     </div>
 
@@ -120,9 +120,9 @@ $new_client_sr_id = 'HC' . $new_number;
                                 <div class="chart tab-pane" id="contact_compnay">
                                    
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Address') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Address') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <textarea class="form-control company" name="address"><?php
+                                            <textarea class="form-control company" required name="address"><?php
                                                 if (!empty($leads_info->address)) {
                                                     echo $leads_info->address;
                                                 }
@@ -130,9 +130,9 @@ $new_client_sr_id = 'HC' . $new_number;
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('City') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('City') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" value="<?php
+                                            <input type="text" class="form-control company" required value="<?php
                                             if (!empty($leads_info->city)) {
                                                 echo $leads_info->city;
                                             }
@@ -141,9 +141,9 @@ $new_client_sr_id = 'HC' . $new_number;
                                     </div>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('State') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('State') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" value="<?php
+                                            <input type="text" class="form-control company" required value="<?php
                                             if (!empty($leads_info->state)) {
                                                 echo $leads_info->state;
                                             }
@@ -151,16 +151,16 @@ $new_client_sr_id = 'HC' . $new_number;
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Pin Code') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Pin Code') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" name="zipcode">
+                                            <input type="text" class="form-control company" required name="zipcode">
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Country') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Country') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
                                             <select name="country" class="form-control company select_box"
-                                                style="width: 100%">
+                                                style="width: 100%" required>
                                                 <optgroup label="Default Country">
                                                     <option value="<?= $this->config->item('company_country') ?>">
                                                         <?= $this->config->item('company_country') ?></option>
@@ -193,7 +193,7 @@ $new_client_sr_id = 'HC' . $new_number;
                                 <div class="chart tab-pane" id="site_address">
                                    
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Address') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Address') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
                                             <textarea class="form-control company" name="site_address" required><?php
                                                 if (!empty($leads_info->address)) {
@@ -203,7 +203,7 @@ $new_client_sr_id = 'HC' . $new_number;
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('City') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('City') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
                                             <input type="text" class="form-control company" value="<?php
                                             if (!empty($leads_info->city)) {
@@ -214,7 +214,7 @@ $new_client_sr_id = 'HC' . $new_number;
                                     </div>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('State') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('State') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
                                             <input type="text" class="form-control company" value="<?php
                                             if (!empty($leads_info->state)) {
@@ -224,13 +224,13 @@ $new_client_sr_id = 'HC' . $new_number;
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Pin Code') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Pin Code') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
                                             <input type="text" class="form-control company" name="site_zipcode" required>
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Country') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Country') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
                                             <select name="site_country" class="form-control company select_box"
                                                 style="width: 100%" required>
@@ -265,9 +265,9 @@ $new_client_sr_id = 'HC' . $new_number;
                                 <!-- ************** Web *************-->
                                 <div class="chart tab-pane" id="web_compnay">
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Sales person name') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Sales person name') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text"   class="form-control company" value="<?php
+                                            <input type="text" required class="form-control company" value="<?php
                                             if (!empty($user_info->fullname)) {
                                                 echo $user_info->fullname;
                                             }
@@ -275,9 +275,9 @@ $new_client_sr_id = 'HC' . $new_number;
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Sales Person Phone') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Sales Person Phone') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" value="<?php
+                                            <input type="text" required class="form-control company" value="<?php
                                             if (!empty($user_info->phone)) {
                                                 echo $user_info->phone;
                                             }
@@ -285,9 +285,9 @@ $new_client_sr_id = 'HC' . $new_number;
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Sales Person Email') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Sales Person Email') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" value="<?php
+                                            <input type="text" required class="form-control company" value="<?php
                                             if (!empty($user_info->email)) {
                                                 echo $user_info->email;
                                             }
@@ -295,9 +295,9 @@ $new_client_sr_id = 'HC' . $new_number;
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Sales Manager Name') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Sales Manager Name') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" value="<?php
+                                            <input type="text" required class="form-control company" value="<?php
                                             if (!empty($team_leader->fullname)) {
                                                 echo $team_leader->fullname;
                                             }
@@ -327,9 +327,9 @@ $new_client_sr_id = 'HC' . $new_number;
                                             }
                                             ?>" name="proposal_id">
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Freeze BOQ AMOUNT') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Freeze BOQ AMOUNT') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" readonly value="<?php
+                                            <input type="text" class="form-control company" readonly required value="<?php
                                             if (!empty($praposal_info->totalToBePaid)) {
                                                 echo $praposal_info->totalToBePaid;
                                             }
@@ -338,9 +338,9 @@ $new_client_sr_id = 'HC' . $new_number;
                                     </div>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('WD BOQ AMOUNT') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('WD BOQ AMOUNT') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" readonly value="<?php
+                                            <input type="text" class="form-control company" readonly required value="<?php
                                             if (!empty($praposal_info->grand_total)) {
                                                 echo $praposal_info->grand_total;
                                             }
@@ -350,13 +350,9 @@ $new_client_sr_id = 'HC' . $new_number;
 
                                     <div class="form-group">
                                         <label
-                                            class="col-lg-3 control-label"><?= lang('Remark OR Any specific information') ?></label>
+                                            class="col-lg-3 control-label"><?= lang('Remark OR Any specific information') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <textarea class="form-control company" name="short_note"><?php
-                                                if (!empty($leads_info->notes)) {
-                                                    echo $leads_info->notes;
-                                                }
-                                                ?></textarea>
+                                            <textarea class="form-control company" required name="remarks"></textarea>
                                         </div>
                                     </div>
                                                    
@@ -379,57 +375,146 @@ if (!empty($floor_categories)) {
 ?>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Discount (modular)%') ?>
+                                        <label class="col-lg-3 control-label"><?= lang('Discount (modular)%') ?> <span class="text-danger"> *</span>
                                         </label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" readonly value="<?= $modular_discount ?>" name="discount_modular">
+                                            <input type="text" class="form-control company" readonly required value="<?= $modular_discount ?>" name="discount_modular">
                                         </div>
                                     </div>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Discount (Civil)%') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Discount (Civil)%') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" readonly 
+                                            <input type="text" class="form-control company" readonly required 
                                               value="<?= $civil_discount ?>"
                                                name="discount_civil">
                                         </div>
                                     </div>
 
+                                    <?php
+                                    // Retrieve payment info from tbl_client_lead_payment for this lead
+                                    $lead_payment_rec = null;
+                                    $lead_total_advance = 0;
+                                    if (!empty($leads_info->leads_id)) {
+                                        $lead_payment_rec = $this->db
+                                            ->where('lead_id', $leads_info->leads_id)
+                                            ->order_by('id', 'DESC')
+                                            ->limit(1)
+                                            ->get('tbl_client_lead_payment')
+                                            ->row();
+
+                                        $sum_adv = $this->db
+                                            ->select_sum('advance_payment')
+                                            ->where('lead_id', $leads_info->leads_id)
+                                            ->get('tbl_client_lead_payment')
+                                            ->row();
+                                        if (!empty($sum_adv) && !empty($sum_adv->advance_payment)) {
+                                            $lead_total_advance = floatval($sum_adv->advance_payment);
+                                        }
+                                    }
+
+                                    $def_amount_received = '';
+                                    if (!empty($client_info->port)) {
+                                        $def_amount_received = $client_info->port;
+                                    } elseif (!empty($client_info->amount_received)) {
+                                        $def_amount_received = $client_info->amount_received;
+                                    } elseif ($lead_total_advance > 0) {
+                                        $def_amount_received = $lead_total_advance;
+                                    } elseif (!empty($lead_payment_rec) && floatval($lead_payment_rec->advance_payment) > 0) {
+                                        $def_amount_received = floatval($lead_payment_rec->advance_payment);
+                                    }
+
+                                    $def_payment_mode = 'Cash';
+                                    if (!empty($client_info->payment_mode)) {
+                                        $def_payment_mode = $client_info->payment_mode;
+                                    } elseif (!empty($lead_payment_rec->payment_method)) {
+                                        $pm_raw = strtolower($lead_payment_rec->payment_method);
+                                        if (strpos($pm_raw, 'bank') !== false || strpos($pm_raw, 'neft') !== false || strpos($pm_raw, 'rtgs') !== false || strpos($pm_raw, 'imps') !== false) {
+                                            $def_payment_mode = 'Bank Transfer';
+                                        } elseif (strpos($pm_raw, 'upi') !== false || strpos($pm_raw, 'gpay') !== false || strpos($pm_raw, 'phonepe') !== false || strpos($pm_raw, 'paytm') !== false) {
+                                            $def_payment_mode = 'UPI';
+                                        } elseif (strpos($pm_raw, 'cheque') !== false) {
+                                            $def_payment_mode = 'Cheque';
+                                        } elseif (strpos($pm_raw, 'cash') !== false) {
+                                            $def_payment_mode = 'Cash';
+                                        } else {
+                                            $def_payment_mode = $lead_payment_rec->payment_method;
+                                        }
+                                    }
+
+                                    $lead_file_json = '';
+                                    $lead_file_path = '';
+                                    $lead_file_name = '';
+                                    if (!empty($lead_payment_rec->payment_file)) {
+                                        $lead_file_json = $lead_payment_rec->payment_file;
+                                        $f_decoded = json_decode($lead_payment_rec->payment_file, true);
+                                        if (!empty($f_decoded) && is_array($f_decoded)) {
+                                            $lead_file_path = !empty($f_decoded['path']) ? $f_decoded['path'] : '';
+                                            $lead_file_name = !empty($f_decoded['fileName']) ? $f_decoded['fileName'] : 'Receipt';
+                                        } else {
+                                            $lead_file_path = $lead_payment_rec->payment_file;
+                                            $lead_file_name = basename($lead_payment_rec->payment_file);
+                                        }
+                                    }
+                                    ?>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Amount Received') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Amount Received') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="number" class="form-control company" value="<?php
-                                            if (!empty($client_info->port)) {
-                                                echo $client_info->port;
-                                            }
-                                            ?>" name="amount_received">
+                                            <input type="number" step="0.01" required class="form-control company" value="<?= htmlspecialchars($def_amount_received) ?>" name="amount_received">
+                                            <?php if ($lead_total_advance > 0) { ?>
+                                                <span class="help-block text-success" style="margin-bottom: 0; font-size: 11px;">
+                                                    <i class="fa fa-check-circle"></i> Auto-filled from Lead Advance Payment (₹ <?= number_format($lead_total_advance, 2) ?>)
+                                                </span>
+                                            <?php } ?>
                                         </div>
                                     </div>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Payment Mode') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Payment Mode') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <select class="form-control company" name="payment_mode">
-                                                <option value="Cash">Cash</option>
-                                                <option value="UPI">UPI</option>
-                                                <option value="Bank Transfer">Bank Transfer</option>
-                                                <option value="Cheque">Cheque</option>
+                                            <select class="form-control company" required name="payment_mode">
+                                                <option value="Cash" <?= ($def_payment_mode == 'Cash') ? 'selected' : '' ?>>Cash</option>
+                                                <option value="UPI" <?= ($def_payment_mode == 'UPI') ? 'selected' : '' ?>>UPI</option>
+                                                <option value="Bank Transfer" <?= ($def_payment_mode == 'Bank Transfer') ? 'selected' : '' ?>>Bank Transfer</option>
+                                                <option value="Cheque" <?= ($def_payment_mode == 'Cheque') ? 'selected' : '' ?>>Cheque</option>
+                                                <?php if (!in_array($def_payment_mode, ['Cash', 'UPI', 'Bank Transfer', 'Cheque']) && !empty($def_payment_mode)) { ?>
+                                                    <option value="<?= htmlspecialchars($def_payment_mode) ?>" selected><?= htmlspecialchars($def_payment_mode) ?></option>
+                                                <?php } ?>
                                             </select>
+                                            <?php if (!empty($lead_payment_rec->payment_method)) { ?>
+                                                <span class="help-block text-success" style="margin-bottom: 0; font-size: 11px;">
+                                                    <i class="fa fa-check-circle"></i> Auto-selected from Lead Payment (<?= htmlspecialchars($lead_payment_rec->payment_method) ?>)
+                                                </span>
+                                            <?php } ?>
                                         </div>
                                     </div>
 
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Payment Screenshot') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Payment Screenshot') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="file" class="form-control company" name="payment_screenshot">
+                                            <input type="file" class="form-control company" <?= empty($lead_file_path) ? 'required' : '' ?> name="payment_screenshot">
+                                            <?php if (!empty($lead_file_path)) { ?>
+                                                <input type="hidden" name="existing_payment_screenshot" value="<?= htmlspecialchars($lead_file_json) ?>">
+                                                <div style="margin-top: 6px; padding: 6px 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 4px;">
+                                                    <span class="text-success font-bold" style="font-size: 12px;">
+                                                        <i class="fa fa-check-circle"></i> Auto-attached from Lead Payment:
+                                                    </span>
+                                                    <a href="<?= base_url($lead_file_path) ?>" target="_blank" class="text-primary font-bold" style="margin-left: 5px;">
+                                                        <i class="fa fa-paperclip"></i> <?= htmlspecialchars($lead_file_name) ?> (View Receipt)
+                                                    </a>
+                                                    <div class="text-muted" style="font-size: 11px; margin-top: 2px;">
+                                                        Choose a file above only if you want to replace this screenshot.
+                                                    </div>
+                                                </div>
+                                            <?php } ?>
                                         </div>
                                     </div>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('City') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('City') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" value="<?php
+                                            <input type="text" class="form-control company" required value="<?php
                                             if (!empty($leads_info->city)) {
                                                 echo $leads_info->city;
                                             }
@@ -439,9 +524,9 @@ if (!empty($floor_categories)) {
 
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Region') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Region') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" value="<?php
+                                            <input type="text" class="form-control company" required value="<?php
                                             if (!empty($leads_info->region)) {
                                                 echo $leads_info->region;
                                             }
@@ -451,35 +536,35 @@ if (!empty($floor_categories)) {
 
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Aadhar Card Number') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Aadhar Card Number') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" name="aadhaar_number">
+                                            <input type="text" class="form-control company" required name="aadhaar_number">
                                         </div>
                                     </div>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Aadhar Card Front') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Aadhar Card Front') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="file" class="form-control company" name="aadhaar_card_front">
+                                            <input type="file" class="form-control company" required name="aadhaar_card_front" accept=".jpg,.jpeg,.png,.pdf">
                                         </div>
                                     </div>
 
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Aadhar Card Back') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Aadhar Card Back') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="file" class="form-control company" name="aadhaar_card_back">
+                                            <input type="file" class="form-control company" required name="aadhaar_card_back" accept=".jpg,.jpeg,.png,.pdf">
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Pan Card Number') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Pan Card Number') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="text" class="form-control company" name="pan_card_number">
+                                            <input type="text" class="form-control company" required name="pan_card_number">
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="col-lg-3 control-label"><?= lang('Pan Card File') ?></label>
+                                        <label class="col-lg-3 control-label"><?= lang('Pan Card File') ?> <span class="text-danger"> *</span></label>
                                         <div class="col-lg-9">
-                                            <input type="file" class="form-control company" name="pan_card_file">
+                                            <input type="file" class="form-control company" required name="pan_card_file" accept=".jpg,.jpeg,.png,.pdf">
                                         </div>
                                     </div>
 
@@ -550,9 +635,42 @@ if (!empty($floor_categories)) {
         }
     });
 
-    $('form').on('submit', function () {
-
+    $('form').on('submit', function (e) {
+        var form = $(this);
         var btn = $('#submitBtn');
+        var firstInvalid = null;
+        var firstInvalidTab = null;
+
+        // Check required fields across all tabs
+        form.find('[required]').each(function() {
+            var val = $(this).val();
+            // Skip payment screenshot if existing screenshot is already attached
+            if ($(this).attr('name') === 'payment_screenshot' && $('input[name="existing_payment_screenshot"]').val()) {
+                return;
+            }
+            if (val === '' || val === null) {
+                $(this).addClass('parsley-error');
+                if ($(this).next('.error-msg').length == 0) {
+                    $(this).after('<span class="error-msg text-danger">This field is required</span>');
+                }
+                if (!firstInvalid) {
+                    firstInvalid = $(this);
+                    firstInvalidTab = $(this).closest('.tab-pane').attr('id');
+                }
+            } else {
+                $(this).removeClass('parsley-error');
+                $(this).next('.error-msg').remove();
+            }
+        });
+
+        if (firstInvalid) {
+            e.preventDefault();
+            // Switch to the tab containing the first invalid field
+            $('.nav-tabs a[href="#' + firstInvalidTab + '"]').tab('show');
+            firstInvalid.focus();
+            btn.prop('disabled', false).html('Submit');
+            return false;
+        }
 
         // GST Validation if Yes is selected
         var isGst = $('input[name="is_gst"]:checked').val();
@@ -561,6 +679,12 @@ if (!empty($floor_categories)) {
             if (gstNum === '') {
                 alert('Please enter GSTIN Number, or select "No" for GST.');
                 $('#gst_number_input').focus();
+                btn.prop('disabled', false).html('Submit');
+                return false;
+            }
+            if ($('#gst_file_input').val() === '') {
+                alert('Please upload GST PDF.');
+                $('#gst_file_input').focus();
                 btn.prop('disabled', false).html('Submit');
                 return false;
             }
@@ -611,6 +735,11 @@ $(".next-step").click(function() {
 
     // current tab ke required fields check karo
     currentTab.find('[required]').each(function () {
+
+        // Skip payment screenshot if existing screenshot is attached
+        if ($(this).attr('name') === 'payment_screenshot' && $('input[name="existing_payment_screenshot"]').val()) {
+            return;
+        }
 
         if ($(this).val() == '' || $(this).val() == null) {
 

@@ -14,6 +14,7 @@ import {
   AlertCircle,
   RotateCcw,
   ChevronDown,
+  PlusCircle,
 } from 'lucide-react';
 
 interface BOQSectionProps {
@@ -21,6 +22,7 @@ interface BOQSectionProps {
   client?: ClientProject;
   showAllClients?: boolean;
   token?: string;
+  onOpenCreateJobOrder?: () => void;
 }
 
 export const BOQSection: React.FC<BOQSectionProps> = ({
@@ -28,6 +30,7 @@ export const BOQSection: React.FC<BOQSectionProps> = ({
   client,
   showAllClients = false,
   token = '',
+  onOpenCreateJobOrder,
 }) => {
   const [loading, setLoading] = useState<boolean>(false);
   const [apiBoqData, setApiBoqData] = useState<ApiBoqListResponse | null>(null);
@@ -40,10 +43,10 @@ export const BOQSection: React.FC<BOQSectionProps> = ({
   const loadApiBoqs = async () => {
     if (!client) return;
     setLoading(true);
-    const clientIdNum = client.clientIdNum || parseInt(client.id.replace(/\D/g, ''), 10) || 513;
+    const targetClientId = client.clientIdNum || client.id;
 
     try {
-      const res = await fetchBoqList(token, clientIdNum, 1, 20);
+      const res = await fetchBoqList(token, targetClientId, 1, 20);
       if (res && res.status) {
         setApiBoqData(res);
       }
@@ -183,8 +186,18 @@ export const BOQSection: React.FC<BOQSectionProps> = ({
                 </div>
               </div>
 
-              {/* PDF Actions */}
+              {/* PDF Actions & Job Order */}
               <div className="pt-2 border-t border-zinc-100 flex flex-wrap items-center justify-end gap-2">
+                {onOpenCreateJobOrder && (
+                  <button
+                    onClick={onOpenCreateJobOrder}
+                    className="px-3 py-1.5 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-bold rounded-lg text-xs flex items-center space-x-1.5 shadow-sm transition-all cursor-pointer active:scale-95"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    <span>Create Job Order</span>
+                  </button>
+                )}
+
                 {(apiBoqData.latest_boq.pdf_without_price || apiBoqData.latest_boq.pdf_with_price) && (
                   <>
                     <button

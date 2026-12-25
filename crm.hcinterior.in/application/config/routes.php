@@ -91,6 +91,8 @@ $route['default_controller'] = 'login';
 $route['404'] = "login/not_found";
 $route['career'] = "frontend";
 $route['admin/mark_attendance'] = "admin/dashboard/mark_attendance";
+$route['admin/operationpermission'] = "admin/OperationPermission";
+$route['admin/operationpermission/(:any)'] = "admin/OperationPermission/$1";
 $route['knowledgebase'] = "frontend/knowledgebase";
 $route['available_modules'] = "admin/my_module/available_modules";
 $route['admin/client/on_site_purchase_pdf/(:any)/(:any)'] = "frontend/on_site_purchase_pdf/$1/$2";
@@ -104,15 +106,19 @@ $route['translate_uri_dashes'] = FALSE;
 
 // add route from modules folder
 $modules_path = MODULES_PATH;
-$modules = scandir($modules_path);
-foreach ($modules as $module) {
-    if ($module === '.' || $module === '..' || $module == 'api' || $module == 'frontcms') continue;
-    if (is_dir($modules_path) . '/' . $module) {
-        $routes_path = $modules_path . $module . '/config/routes.php';
-        if (file_exists($routes_path)) {
-            require($routes_path);
-        } else {
-            continue;
+if (is_dir($modules_path)) {
+    $modules = scandir($modules_path);
+    if (!empty($modules)) {
+        foreach ($modules as $module) {
+            if ($module === '.' || $module === '..' || $module == 'api' || $module == 'frontcms') continue;
+            if (is_dir(rtrim($modules_path, '/\\') . '/' . $module)) {
+                $routes_path = $modules_path . $module . '/config/routes.php';
+                if (file_exists($routes_path)) {
+                    require($routes_path);
+                } else {
+                    continue;
+                }
+            }
         }
     }
 }

@@ -57,14 +57,23 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
 
+  const [officePlaces, setOfficePlaces] = useState<string[]>([
+    'HC Interior Head Office, Noida - Head Office Campus, Noida',
+  ]);
+  const [sameAsCurrentAddress, setSameAsCurrentAddress] = useState<boolean>(false);
+
   // Form Fields
   const [formData, setFormData] = useState<EmploymentApplicationData>({
     fullname: userData?.fullname || '',
     date_of_birth: '',
-    gender: 'Male',
+    gender: 'male',
     maratial_status: 'Single',
     mobile: userData?.mobile || '',
     present_address: '',
+    present_area: '',
+    present_city: '',
+    present_pincode: '',
+    present_state: '',
     joining_date: '',
     employment_id: userData?.employment_id || '',
     father_name: '',
@@ -75,21 +84,21 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
     present_salary: '',
     aadhaar_no: '',
     pan_no: '',
-    date_of_marriage: '',
-    spouse_name: '',
     blood_group: '',
-    height_weight: '',
     present_contact_no: '',
     permanent_address: '',
+    permanent_area: '',
+    permanent_city: '',
+    permanent_pincode: '',
+    permanent_state: '',
     permanent_contact_no: '',
     relative_friend_in_company: '',
     previously_applied: '',
     declaration_date: new Date().toISOString().split('T')[0],
-    declaration_place: 'Noida',
+    declaration_place: '',
     status: 'draft',
     educational_qualifications: [],
     professional_references: [
-      { name: '', designation_relation: '', contact_no: '' },
       { name: '', designation_relation: '', contact_no: '' },
     ],
     family_details: [],
@@ -104,18 +113,16 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
       division_grade: '',
       percentage: '',
       subjects: '',
-      scholarships_distinctions: '',
     },
   ]);
 
   const [experienceList, setExperienceList] = useState<ExperienceRow[]>([]);
 
   const [familyList, setFamilyList] = useState<FamilyRow[]>([
-    { name: '', relation: '', occupation: '', date_of_birth: '' },
+    { name: '', relation: 'Father', occupation: '' },
   ]);
 
   const [references, setReferences] = useState<ReferenceRow[]>([
-    { name: '', designation_relation: '', contact_no: '' },
     { name: '', designation_relation: '', contact_no: '' },
   ]);
 
@@ -130,65 +137,115 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
         const res = await getEmploymentApplicationApi(authToken, userData?.user_id);
         if (res && res.status && res.data && isMounted) {
           const d = res.data;
+          const loadedOffices =
+            Array.isArray(d.office_places) && d.office_places.length > 0
+              ? d.office_places
+              : ['HC Interior Head Office, Noida - Head Office Campus, Noida'];
+          setOfficePlaces(loadedOffices);
+
+          const resolvedPlace = (d.declaration_place || '').trim() || loadedOffices[0] || '';
+
+          const rawGender = (d.gender || 'male').trim().toLowerCase();
+          const normGender = ['male', 'female', 'other'].includes(rawGender) ? rawGender : 'male';
+          const rawMarital = (d.maratial_status || d.marital_status || 'Single').trim();
+          const normMarital =
+            rawMarital.toLowerCase() === 'single'
+              ? 'Single'
+              : rawMarital.toLowerCase() === 'married'
+                ? 'Married'
+                : rawMarital.toLowerCase() === 'other'
+                  ? 'Other'
+                  : rawMarital || 'Single';
+
           setFormData((prev) => ({
             ...prev,
             ...d,
-            fullname: d.fullname || userData?.fullname || prev.fullname,
-            mobile: d.mobile || userData?.mobile || prev.mobile,
+            fullname: d.fullname || d.applicant_name || userData?.fullname || prev.fullname,
+            mobile: d.mobile || d.candidate_mobile || userData?.mobile || prev.mobile,
+            gender: normGender,
+            maratial_status: normMarital,
             employment_id: d.employment_id || userData?.employment_id || prev.employment_id,
+            declaration_place: resolvedPlace,
           }));
+
+          if (
+            (d.present_address || '').trim() !== '' &&
+            (d.present_address || '') === (d.permanent_address || '') &&
+            (d.present_area || '') === (d.permanent_area || '') &&
+            (d.present_city || '') === (d.permanent_city || '') &&
+            (d.present_pincode || '') === (d.permanent_pincode || '') &&
+            (d.present_state || '') === (d.permanent_state || '')
+          ) {
+            setSameAsCurrentAddress(true);
+          }
 
           if (d.status) {
             onStatusUpdated?.(d.status);
           }
 
+          const parseArray = (val: any): any[] => {
+            if (Array.isArray(val)) return val;
+            if (typeof val === 'string' && val.trim()) {
+              try {
+                const parsed = JSON.parse(val);
+                if (Array.isArray(parsed)) return parsed;
+              } catch (_) {}
+            }
+            return [];
+          };
+
           // Education
-          if (Array.isArray(d.educational_qualifications) && d.educational_qualifications.length > 0) {
-            setEducationList(d.educational_qualifications);
-          } else if (typeof d.educational_qualifications === 'string' && d.educational_qualifications.trim()) {
-            try {
-              const parsed = JSON.parse(d.educational_qualifications);
-              if (Array.isArray(parsed) && parsed.length > 0) setEducationList(parsed);
-            } catch (_) {}
+          const rawEdu = parseArray(d.educational_qualifications);
+          if (rawEdu.length > 0) {
+            setEducationList(
+              rawEdu.map((e: any) => ({
+                school_college: e.school_college ?? e.institution ?? '',
+                from_period: e.from_period ?? e.from_year ?? '',
+                to_period: e.to_period ?? e.to_year ?? '',
+                division_grade: e.division_grade ?? e.div_grade ?? '',
+                percentage: e.percentage ?? '',
+                subjects: e.subjects ?? '',
+              }))
+            );
           }
 
           // Experience
-          if (Array.isArray(d.work_experience) && d.work_experience.length > 0) {
-            setExperienceList(d.work_experience);
-          } else if (typeof d.work_experience === 'string' && d.work_experience.trim()) {
-            try {
-              const parsed = JSON.parse(d.work_experience);
-              if (Array.isArray(parsed)) setExperienceList(parsed);
-            } catch (_) {}
+          const rawExp = parseArray(d.work_experience);
+          if (rawExp.length > 0) {
+            setExperienceList(
+              rawExp.map((ex: any) => ({
+                company_name: ex.company_name ?? '',
+                from_period: ex.from_period ?? ex.from_date ?? '',
+                to_period: ex.to_period ?? ex.to_date ?? '',
+                position_work: ex.position_work ?? ex.position_nature ?? '',
+                ctc_pm: ex.ctc_pm ?? ex.ctc ?? '',
+              }))
+            );
           }
 
           // Family
-          if (Array.isArray(d.family_details) && d.family_details.length > 0) {
-            setFamilyList(d.family_details);
-          } else if (typeof d.family_details === 'string' && d.family_details.trim()) {
-            try {
-              const parsed = JSON.parse(d.family_details);
-              if (Array.isArray(parsed) && parsed.length > 0) setFamilyList(parsed);
-            } catch (_) {}
+          const rawFam = parseArray(d.family_details);
+          if (rawFam.length > 0) {
+            setFamilyList(
+              rawFam.map((fm: any) => ({
+                name: fm.name ?? '',
+                relation: fm.relation || 'Father',
+                occupation: fm.occupation ?? '',
+              }))
+            );
           }
 
-          // References
-          if (Array.isArray(d.professional_references) && d.professional_references.length > 0) {
-            const refs = [...d.professional_references];
-            while (refs.length < 2) {
-              refs.push({ name: '', designation_relation: '', contact_no: '' });
-            }
-            setReferences(refs);
-          } else if (typeof d.professional_references === 'string' && d.professional_references.trim()) {
-            try {
-              const parsed = JSON.parse(d.professional_references);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                while (parsed.length < 2) {
-                  parsed.push({ name: '', designation_relation: '', contact_no: '' });
-                }
-                setReferences(parsed);
-              }
-            } catch (_) {}
+          // References (Reference Person 1 only)
+          const rawRef = parseArray(d.professional_references);
+          if (rawRef.length > 0) {
+            const r0 = rawRef[0] || {};
+            setReferences([
+              {
+                name: r0.name ?? '',
+                designation_relation: r0.designation_relation ?? r0.designation_or_relation ?? '',
+                contact_no: r0.contact_no ?? '',
+              },
+            ]);
           }
         }
       } catch (e) {
@@ -205,8 +262,61 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
 
   const isFormLocked = formData.status === 'approved' && !isUnlocked;
 
+  const isFresherMode = !['Experienced', 'Experience'].includes(formData.fresher_experience || '');
+
+  const updatePresentField = (
+    field: 'present_address' | 'present_area' | 'present_city' | 'present_pincode' | 'present_state',
+    value: string
+  ) => {
+    const permMap: Record<typeof field, keyof EmploymentApplicationData> = {
+      present_address: 'permanent_address',
+      present_area: 'permanent_area',
+      present_city: 'permanent_city',
+      present_pincode: 'permanent_pincode',
+      present_state: 'permanent_state',
+    };
+    setFormData((prev) => {
+      const next: EmploymentApplicationData = { ...prev, [field]: value };
+      if (sameAsCurrentAddress) {
+        (next as any)[permMap[field]] = value;
+      }
+      return next;
+    });
+  };
+
+  const updatePermanentField = (
+    field: 'permanent_address' | 'permanent_area' | 'permanent_city' | 'permanent_pincode' | 'permanent_state',
+    value: string
+  ) => {
+    if (sameAsCurrentAddress) {
+      setSameAsCurrentAddress(false);
+    }
+    setFormData((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleToggleSameAsCurrent = (checked: boolean) => {
+    setSameAsCurrentAddress(checked);
+    if (checked) {
+      setFormData((prev) => ({
+        ...prev,
+        permanent_address: prev.present_address || '',
+        permanent_area: prev.present_area || '',
+        permanent_city: prev.present_city || '',
+        permanent_pincode: prev.present_pincode || '',
+        permanent_state: prev.present_state || '',
+        permanent_contact_no:
+          (prev.permanent_contact_no || '').trim() === '' && (prev.present_contact_no || '').trim() !== ''
+            ? prev.present_contact_no
+            : prev.permanent_contact_no,
+      }));
+    }
+  };
+
   // File Upload Helper
-  const handleFileUpload = (field: 'photograph' | 'aadhaar_card_doc' | 'pan_card_doc' | 'signature_doc', file: File) => {
+  const handleFileUpload = (
+    field: 'photograph' | 'aadhaar_card_doc' | 'pan_card_doc' | 'driving_license_doc' | 'signature_doc',
+    file: File
+  ) => {
     const reader = new FileReader();
     reader.onload = (e) => {
       const b64 = e.target?.result as string;
@@ -238,10 +348,16 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
     try {
       const payload: any = {
         ...formData,
+        candidate_mobile: formData.mobile || '',
+        marital_status: formData.maratial_status || 'Single',
+        fresher_experience: isFresherMode ? 'Fresher' : 'Experienced',
+        total_experience_years: isFresherMode ? '' : formData.total_experience_years || '',
+        last_salary: isFresherMode ? '' : formData.last_salary || '',
+        present_salary: formData.present_salary || '',
         educational_qualifications: educationList,
         work_experience: experienceList,
         family_details: familyList,
-        professional_references: references,
+        professional_references: references.slice(0, 1),
         action,
         token: authToken,
         user_id: userData?.user_id,
@@ -444,7 +560,12 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
               <input
                 type="text"
                 disabled
-                value={formData.joining_date || 'N/A'}
+                value={(() => {
+                  const jd = (formData.joining_date || '').trim();
+                  if (!jd) return 'N/A';
+                  const m = jd.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                  return m ? `${m[3]}-${m[2]}-${m[1]}` : jd;
+                })()}
                 className="w-full mt-1 bg-zinc-950/90 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-300 font-medium opacity-80 cursor-not-allowed"
               />
             </div>
@@ -452,18 +573,32 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="text-[10px] font-semibold text-zinc-400">Father's Name</label>
+              <label className="text-[10px] font-semibold text-zinc-400">Candidate Mobile</label>
+              <input
+                type="tel"
+                disabled={isFormLocked}
+                value={formData.mobile || ''}
+                onChange={(e) => setFormData({ ...formData, mobile: e.target.value, candidate_mobile: e.target.value })}
+                placeholder="Candidate mobile number"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">Father Name</label>
               <input
                 type="text"
                 disabled={isFormLocked}
                 value={formData.father_name || ''}
                 onChange={(e) => setFormData({ ...formData, father_name: e.target.value })}
-                placeholder="Father's Name"
+                placeholder="Father Name"
                 className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="text-[10px] font-semibold text-zinc-400">Father's Mobile No.</label>
+              <label className="text-[10px] font-semibold text-zinc-400">Father / Emergency Mob. No</label>
               <input
                 type="tel"
                 disabled={isFormLocked}
@@ -472,51 +607,6 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                 placeholder="e.g. 9876543210"
                 className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
               />
-            </div>
-          </div>
-
-          {/* Identity Card Numbers */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="text-[10px] font-semibold text-zinc-400">Aadhaar Card Number *</label>
-              <input
-                type="text"
-                disabled={isFormLocked}
-                maxLength={14}
-                value={formData.aadhaar_no || ''}
-                onChange={(e) => setFormData({ ...formData, aadhaar_no: e.target.value })}
-                placeholder="XXXX-XXXX-XXXX"
-                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none font-mono"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] font-semibold text-zinc-400">PAN Card Number *</label>
-              <input
-                type="text"
-                disabled={isFormLocked}
-                maxLength={10}
-                value={formData.pan_no || ''}
-                onChange={(e) => setFormData({ ...formData, pan_no: e.target.value.toUpperCase() })}
-                placeholder="ABCDE1234F"
-                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none font-mono uppercase"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="text-[10px] font-semibold text-zinc-400">Marital Status</label>
-              <select
-                disabled={isFormLocked}
-                value={formData.maratial_status || 'Single'}
-                onChange={(e) => setFormData({ ...formData, maratial_status: e.target.value })}
-                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
-              >
-                <option value="Single">Single</option>
-                <option value="Married">Married</option>
-                <option value="Divorced">Divorced</option>
-                <option value="Widowed">Widowed</option>
-              </select>
             </div>
             <div>
               <label className="text-[10px] font-semibold text-zinc-400">Date of Birth</label>
@@ -530,153 +620,253 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
             </div>
           </div>
 
-          {/* Conditional Marriage Details */}
-          {formData.maratial_status === 'Married' && (
-            <div className="grid grid-cols-2 gap-2.5 p-2.5 bg-zinc-950/50 rounded-xl border border-zinc-800/80">
-              <div>
-                <label className="text-[10px] font-semibold text-zinc-400">Date of Marriage</label>
-                <input
-                  type="date"
-                  disabled={isFormLocked}
-                  value={formData.date_of_marriage || ''}
-                  onChange={(e) => setFormData({ ...formData, date_of_marriage: e.target.value })}
-                  className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-semibold text-zinc-400">Spouse Name</label>
-                <input
-                  type="text"
-                  disabled={isFormLocked}
-                  value={formData.spouse_name || ''}
-                  onChange={(e) => setFormData({ ...formData, spouse_name: e.target.value })}
-                  placeholder="Husband / Wife Name"
-                  className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
-                />
-              </div>
-            </div>
-          )}
-
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="text-[10px] font-semibold text-zinc-400">Blood Group</label>
+              <label className="text-[10px] font-semibold text-zinc-400">Gender</label>
               <select
                 disabled={isFormLocked}
-                value={formData.blood_group || ''}
-                onChange={(e) => setFormData({ ...formData, blood_group: e.target.value })}
+                value={formData.gender || 'male'}
+                onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
                 className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
               >
-                <option value="">Select Blood Group</option>
-                <option value="A+">A+</option>
-                <option value="A-">A-</option>
-                <option value="B+">B+</option>
-                <option value="B-">B-</option>
-                <option value="O+">O+</option>
-                <option value="O-">O-</option>
-                <option value="AB+">AB+</option>
-                <option value="AB-">AB-</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
               </select>
             </div>
             <div>
-              <label className="text-[10px] font-semibold text-zinc-400">Height & Weight</label>
+              <label className="text-[10px] font-semibold text-zinc-400">Marital Status</label>
+              <select
+                disabled={isFormLocked}
+                value={formData.maratial_status || 'Single'}
+                onChange={(e) => setFormData({ ...formData, maratial_status: e.target.value })}
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+              >
+                <option value="Single">Single</option>
+                <option value="Married">Married</option>
+                <option value="Other">Other</option>
+                {!['Single', 'Married', 'Other'].includes(formData.maratial_status || 'Single') && (
+                  <option value={formData.maratial_status}>{formData.maratial_status}</option>
+                )}
+              </select>
+            </div>
+          </div>
+
+          {/* Identity Card Numbers */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">Aadhaar Number *</label>
               <input
                 type="text"
                 disabled={isFormLocked}
-                value={formData.height_weight || ''}
-                onChange={(e) => setFormData({ ...formData, height_weight: e.target.value })}
-                placeholder="e.g. 5'8&quot; / 70 kg"
-                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                maxLength={14}
+                value={formData.aadhaar_no || ''}
+                onChange={(e) => setFormData({ ...formData, aadhaar_no: e.target.value })}
+                placeholder="12-digit Aadhaar No"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">PAN Card Number *</label>
+              <input
+                type="text"
+                disabled={isFormLocked}
+                maxLength={10}
+                value={formData.pan_no || ''}
+                onChange={(e) => setFormData({ ...formData, pan_no: e.target.value.toUpperCase() })}
+                placeholder="10-digit PAN No"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none font-mono uppercase"
               />
             </div>
           </div>
 
-          {/* Addresses */}
-          <div className="space-y-2.5">
+          <div>
+            <label className="text-[10px] font-semibold text-zinc-400">Blood Group</label>
+            <input
+              type="text"
+              list="emp-blood-group-list"
+              disabled={isFormLocked}
+              value={formData.blood_group || ''}
+              onChange={(e) => setFormData({ ...formData, blood_group: e.target.value })}
+              placeholder="e.g. O+, B+, A+"
+              className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+            />
+            <datalist id="emp-blood-group-list">
+              <option value="A+" />
+              <option value="A-" />
+              <option value="B+" />
+              <option value="B-" />
+              <option value="O+" />
+              <option value="O-" />
+              <option value="AB+" />
+              <option value="AB-" />
+            </datalist>
+          </div>
+
+          {/* Present Address */}
+          <div className="p-3 bg-zinc-950/70 rounded-xl border border-zinc-800 space-y-2.5">
+            <div className="text-[11px] font-bold text-amber-400">
+              Present Address (complete address with pin code)
+            </div>
             <div>
-              <label className="text-[10px] font-semibold text-zinc-400">Present Address</label>
+              <label className="text-[10px] font-semibold text-zinc-400">Address</label>
               <textarea
                 rows={2}
                 disabled={isFormLocked}
                 value={formData.present_address || ''}
-                onChange={(e) => setFormData({ ...formData, present_address: e.target.value })}
-                placeholder="Current residence address"
+                onChange={(e) => updatePresentField('present_address', e.target.value)}
+                placeholder="House No / Flat / Street / Sector"
                 className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-[10px] font-semibold text-zinc-400">Present Contact No.</label>
+                <label className="text-[10px] font-semibold text-zinc-400">Area</label>
                 <input
-                  type="tel"
+                  type="text"
                   disabled={isFormLocked}
-                  value={formData.present_contact_no || formData.mobile || ''}
-                  onChange={(e) => setFormData({ ...formData, present_contact_no: e.target.value })}
-                  placeholder="Primary Phone"
+                  value={formData.present_area || ''}
+                  onChange={(e) => updatePresentField('present_area', e.target.value)}
+                  placeholder="Area / Locality"
                   className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="text-[10px] font-semibold text-zinc-400">Permanent Contact No.</label>
+                <label className="text-[10px] font-semibold text-zinc-400">City</label>
                 <input
-                  type="tel"
+                  type="text"
                   disabled={isFormLocked}
-                  value={formData.permanent_contact_no || ''}
-                  onChange={(e) => setFormData({ ...formData, permanent_contact_no: e.target.value })}
-                  placeholder="Alternate Phone"
+                  value={formData.present_city || ''}
+                  onChange={(e) => updatePresentField('present_city', e.target.value)}
+                  placeholder="City"
                   className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
                 />
               </div>
             </div>
-
-            <div>
-              <div className="flex items-center justify-between">
-                <label className="text-[10px] font-semibold text-zinc-400">Permanent Address</label>
-                {!isFormLocked && (
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, permanent_address: formData.present_address })}
-                    className="text-[9px] text-amber-400 hover:underline"
-                  >
-                    Same as Present
-                  </button>
-                )}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-semibold text-zinc-400">Pincode</label>
+                <input
+                  type="text"
+                  maxLength={10}
+                  disabled={isFormLocked}
+                  value={formData.present_pincode || ''}
+                  onChange={(e) => updatePresentField('present_pincode', e.target.value)}
+                  placeholder="Pin Code"
+                  className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                />
               </div>
-              <textarea
-                rows={2}
+              <div>
+                <label className="text-[10px] font-semibold text-zinc-400">State</label>
+                <input
+                  type="text"
+                  disabled={isFormLocked}
+                  value={formData.present_state || ''}
+                  onChange={(e) => updatePresentField('present_state', e.target.value)}
+                  placeholder="State"
+                  className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">Present Address Contact No</label>
+              <input
+                type="tel"
                 disabled={isFormLocked}
-                value={formData.permanent_address || ''}
-                onChange={(e) => setFormData({ ...formData, permanent_address: e.target.value })}
-                placeholder="Native / Permanent residence address"
-                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                value={formData.present_contact_no || ''}
+                onChange={(e) => setFormData({ ...formData, present_contact_no: e.target.value })}
+                placeholder="Contact number at present address"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
               />
             </div>
           </div>
 
-          {/* Company Connections */}
-          <div className="space-y-2">
-            <div>
-              <label className="text-[10px] font-semibold text-zinc-400">
-                Any relative or friend(s) in our Company? (If yes, give details)
-              </label>
-              <input
-                type="text"
-                disabled={isFormLocked}
-                value={formData.relative_friend_in_company || ''}
-                onChange={(e) => setFormData({ ...formData, relative_friend_in_company: e.target.value })}
-                placeholder="e.g. None or Name, Designation"
-                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
-              />
+          {/* Permanent Address */}
+          <div className="p-3 bg-zinc-950/70 rounded-xl border border-zinc-800 space-y-2.5">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="text-[11px] font-bold text-amber-400">
+                Permanent Address (complete address with pin code)
+              </div>
+              {!isFormLocked && (
+                <label className="inline-flex items-center space-x-1.5 text-[10px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/40 px-2 py-1 rounded-lg cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sameAsCurrentAddress}
+                    onChange={(e) => handleToggleSameAsCurrent(e.target.checked)}
+                    className="rounded border-zinc-700 text-amber-500 bg-zinc-900"
+                  />
+                  <span>Current Address is Permanent</span>
+                </label>
+              )}
             </div>
             <div>
-              <label className="text-[10px] font-semibold text-zinc-400">
-                Ever applied or interviewed in our Company before? (If yes, give details)
-              </label>
-              <input
-                type="text"
+              <label className="text-[10px] font-semibold text-zinc-400">Address</label>
+              <textarea
+                rows={2}
                 disabled={isFormLocked}
-                value={formData.previously_applied || ''}
-                onChange={(e) => setFormData({ ...formData, previously_applied: e.target.value })}
-                placeholder="e.g. No or Month / Year, Position"
+                value={formData.permanent_address || ''}
+                onChange={(e) => updatePermanentField('permanent_address', e.target.value)}
+                placeholder="House No / Flat / Street / Village"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-semibold text-zinc-400">Area</label>
+                <input
+                  type="text"
+                  disabled={isFormLocked}
+                  value={formData.permanent_area || ''}
+                  onChange={(e) => updatePermanentField('permanent_area', e.target.value)}
+                  placeholder="Area / Locality"
+                  className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-zinc-400">City</label>
+                <input
+                  type="text"
+                  disabled={isFormLocked}
+                  value={formData.permanent_city || ''}
+                  onChange={(e) => updatePermanentField('permanent_city', e.target.value)}
+                  placeholder="City"
+                  className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] font-semibold text-zinc-400">Pincode</label>
+                <input
+                  type="text"
+                  maxLength={10}
+                  disabled={isFormLocked}
+                  value={formData.permanent_pincode || ''}
+                  onChange={(e) => updatePermanentField('permanent_pincode', e.target.value)}
+                  placeholder="Pin Code"
+                  className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-zinc-400">State</label>
+                <input
+                  type="text"
+                  disabled={isFormLocked}
+                  value={formData.permanent_state || ''}
+                  onChange={(e) => updatePermanentField('permanent_state', e.target.value)}
+                  placeholder="State"
+                  className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">Permanent Address Contact No</label>
+              <input
+                type="tel"
+                disabled={isFormLocked}
+                value={formData.permanent_contact_no || ''}
+                onChange={(e) => setFormData({ ...formData, permanent_contact_no: e.target.value })}
+                placeholder="Contact number at permanent address"
                 className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
               />
             </div>
@@ -694,9 +884,16 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
             <button
               type="button"
               disabled={isFormLocked}
-              onClick={() => setFormData({ ...formData, fresher_experience: 'Fresher' })}
+              onClick={() =>
+                setFormData({
+                  ...formData,
+                  fresher_experience: 'Fresher',
+                  total_experience_years: '',
+                  last_salary: '',
+                })
+              }
               className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-                formData.fresher_experience === 'Fresher'
+                isFresherMode
                   ? 'bg-amber-500 text-zinc-950 shadow-sm'
                   : 'text-zinc-400 hover:text-white'
               }`}
@@ -706,9 +903,9 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
             <button
               type="button"
               disabled={isFormLocked}
-              onClick={() => setFormData({ ...formData, fresher_experience: 'Experience' })}
+              onClick={() => setFormData({ ...formData, fresher_experience: 'Experienced' })}
               className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-                formData.fresher_experience === 'Experience'
+                !isFresherMode
                   ? 'bg-amber-500 text-zinc-950 shadow-sm'
                   : 'text-zinc-400 hover:text-white'
               }`}
@@ -722,39 +919,73 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
               <label className="text-[10px] font-semibold text-zinc-400">Total Exp. (Yrs)</label>
               <input
                 type="text"
-                disabled={isFormLocked || formData.fresher_experience === 'Fresher'}
-                value={formData.fresher_experience === 'Fresher' ? '0' : formData.total_experience_years || ''}
+                disabled={isFormLocked || isFresherMode}
+                value={isFresherMode ? '' : formData.total_experience_years || ''}
                 onChange={(e) => setFormData({ ...formData, total_experience_years: e.target.value })}
                 placeholder="e.g. 2.5"
-                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                className={`w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none ${
+                  isFresherMode ? 'opacity-50 cursor-not-allowed' : ''
+                }`}
               />
             </div>
             <div>
               <label className="text-[10px] font-semibold text-zinc-400">Last Salary</label>
               <input
                 type="text"
-                disabled={isFormLocked || formData.fresher_experience === 'Fresher'}
-                value={formData.last_salary || ''}
+                disabled={isFormLocked || isFresherMode}
+                value={isFresherMode ? '' : formData.last_salary || ''}
                 onChange={(e) => setFormData({ ...formData, last_salary: e.target.value })}
                 placeholder="Rs. PM"
-                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+                className={`w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none ${
+                  isFresherMode ? 'opacity-50 cursor-not-allowed' : ''
+                }`}
               />
             </div>
             <div>
-              <label className="text-[10px] font-semibold text-zinc-400">Present / Offered</label>
+              <label className="text-[10px] font-semibold text-zinc-400">Present Salary (₹)</label>
               <input
                 type="text"
                 disabled={isFormLocked}
                 value={formData.present_salary || ''}
                 onChange={(e) => setFormData({ ...formData, present_salary: e.target.value })}
-                placeholder="Rs. PM"
+                placeholder="Offered / Present CTC"
                 className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
               />
             </div>
           </div>
 
+          {/* Company Connections (matches Web Section 3) */}
+          <div className="space-y-2 pt-2 border-t border-zinc-800">
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">
+                Relative and / or Friend(s) in Company
+              </label>
+              <textarea
+                rows={2}
+                disabled={isFormLocked}
+                value={formData.relative_friend_in_company || ''}
+                onChange={(e) => setFormData({ ...formData, relative_friend_in_company: e.target.value })}
+                placeholder="Give details if any relative/friend works in High Creation Interior"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">
+                Ever Applied or Interviewed in Company Before
+              </label>
+              <textarea
+                rows={2}
+                disabled={isFormLocked}
+                value={formData.previously_applied || ''}
+                onChange={(e) => setFormData({ ...formData, previously_applied: e.target.value })}
+                placeholder="Give details if interviewed previously"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+          </div>
+
           {/* Past Employment Experience Table */}
-          {formData.fresher_experience === 'Experience' && (
+          {!isFresherMode && (
             <div className="space-y-2 pt-2 border-t border-zinc-800">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-white flex items-center space-x-1.5">
@@ -902,7 +1133,6 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                       division_grade: '',
                       percentage: '',
                       subjects: '',
-                      scholarships_distinctions: '',
                     },
                   ])
                 }
@@ -996,7 +1226,7 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div>
                   <input
                     type="text"
                     disabled={isFormLocked}
@@ -1007,18 +1237,6 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                       setEducationList(updated);
                     }}
                     placeholder="Subjects / Major"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    disabled={isFormLocked}
-                    value={edu.scholarships_distinctions}
-                    onChange={(e) => {
-                      const updated = [...educationList];
-                      updated[idx].scholarships_distinctions = e.target.value;
-                      setEducationList(updated);
-                    }}
-                    placeholder="Scholarships / Distinctions"
                     className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
                   />
                 </div>
@@ -1037,16 +1255,13 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
           <div className="space-y-2.5">
             <h4 className="text-xs font-bold text-white flex items-center space-x-1.5">
               <Users className="w-4 h-4 text-amber-400" />
-              <span>Two Professional References (Non-Relative)</span>
+              <span>Professional References (From Last Company)</span>
             </h4>
-            <p className="text-[10px] text-zinc-400">
-              Provide two persons other than relatives to whom company may write for reference.
-            </p>
 
             <div className="space-y-2">
-              {references.slice(0, 2).map((ref, idx) => (
+              {references.slice(0, 1).map((ref, idx) => (
                 <div key={idx} className="p-2.5 bg-zinc-950/80 rounded-xl border border-zinc-800 space-y-2">
-                  <span className="text-[10px] font-bold text-amber-400">Reference #{idx + 1}</span>
+                  <span className="text-[10px] font-bold text-amber-400">Reference Person 1</span>
                   <div className="grid grid-cols-3 gap-1.5">
                     <input
                       type="text"
@@ -1104,7 +1319,7 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                 <button
                   type="button"
                   onClick={() =>
-                    setFamilyList([...familyList, { name: '', relation: '', occupation: '', date_of_birth: '' }])
+                    setFamilyList([...familyList, { name: '', relation: 'Father', occupation: '' }])
                   }
                   className="text-[10px] px-2 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 rounded-lg flex items-center space-x-1 cursor-pointer hover:bg-emerald-500/30"
                 >
@@ -1143,21 +1358,30 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                       placeholder="Name"
                       className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
                     />
-                    <input
-                      type="text"
+                    <select
                       disabled={isFormLocked}
-                      value={fam.relation}
+                      value={fam.relation || 'Father'}
                       onChange={(e) => {
                         const updated = [...familyList];
                         updated[idx].relation = e.target.value;
                         setFamilyList(updated);
                       }}
-                      placeholder="Relation (Father/Mother/etc)"
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
-                    />
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                    >
+                      <option value="Father">Father</option>
+                      <option value="Mother">Mother</option>
+                      <option value="Spouse">Spouse</option>
+                      <option value="Brother">Brother</option>
+                      <option value="Sister">Sister</option>
+                      <option value="Child">Child</option>
+                      <option value="Other">Other</option>
+                      {fam.relation && !['Father', 'Mother', 'Spouse', 'Brother', 'Sister', 'Child', 'Other'].includes(fam.relation) && (
+                        <option value={fam.relation}>{fam.relation}</option>
+                      )}
+                    </select>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div>
                     <input
                       type="text"
                       disabled={isFormLocked}
@@ -1169,17 +1393,6 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                       }}
                       placeholder="Occupation"
                       className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
-                    />
-                    <input
-                      type="date"
-                      disabled={isFormLocked}
-                      value={fam.date_of_birth}
-                      onChange={(e) => {
-                        const updated = [...familyList];
-                        updated[idx].date_of_birth = e.target.value;
-                        setFamilyList(updated);
-                      }}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1 text-xs text-white focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1260,11 +1473,23 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
 
             {/* 3. Aadhaar Card */}
             <div className="p-3 bg-zinc-950/80 rounded-xl border border-zinc-800 flex flex-col items-center justify-center text-center space-y-2">
-              <span className="text-[10px] font-bold text-zinc-300">Aadhaar Card Copy</span>
+              <span className="text-[10px] font-bold text-zinc-300">Aadhaar Card File</span>
               {formData.aadhaar_card_doc || formData.aadhaar_card_url ? (
-                <div className="text-[10px] text-emerald-400 font-semibold flex items-center space-x-1">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Attached</span>
+                <div className="flex flex-col items-center gap-1">
+                  <div className="text-[10px] text-emerald-400 font-semibold flex items-center space-x-1">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Attached</span>
+                  </div>
+                  {(formData.aadhaar_card_url || formData.aadhaar_card_doc || '').startsWith('http') && (
+                    <a
+                      href={formData.aadhaar_card_url || formData.aadhaar_card_doc}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[9px] text-sky-400 underline flex items-center gap-1"
+                    >
+                      <Eye className="w-3 h-3" /> View Current Aadhaar
+                    </a>
+                  )}
                 </div>
               ) : (
                 <span className="text-[10px] text-zinc-500">Not uploaded</span>
@@ -1284,11 +1509,23 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
 
             {/* 4. PAN Card */}
             <div className="p-3 bg-zinc-950/80 rounded-xl border border-zinc-800 flex flex-col items-center justify-center text-center space-y-2">
-              <span className="text-[10px] font-bold text-zinc-300">PAN Card Copy</span>
+              <span className="text-[10px] font-bold text-zinc-300">PAN Card File</span>
               {formData.pan_card_doc || formData.pan_card_url ? (
-                <div className="text-[10px] text-emerald-400 font-semibold flex items-center space-x-1">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Attached</span>
+                <div className="flex flex-col items-center gap-1">
+                  <div className="text-[10px] text-emerald-400 font-semibold flex items-center space-x-1">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Attached</span>
+                  </div>
+                  {(formData.pan_card_url || formData.pan_card_doc || '').startsWith('http') && (
+                    <a
+                      href={formData.pan_card_url || formData.pan_card_doc}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[9px] text-sky-400 underline flex items-center gap-1"
+                    >
+                      <Eye className="w-3 h-3" /> View Current PAN
+                    </a>
+                  )}
                 </div>
               ) : (
                 <span className="text-[10px] text-zinc-500">Not uploaded</span>
@@ -1301,6 +1538,42 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                     accept="image/*,application/pdf"
                     className="hidden"
                     onChange={(e) => e.target.files?.[0] && handleFileUpload('pan_card_doc', e.target.files[0])}
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* 5. Driving License */}
+            <div className="col-span-2 p-3 bg-zinc-950/80 rounded-xl border border-zinc-800 flex flex-col items-center justify-center text-center space-y-2">
+              <span className="text-[10px] font-bold text-zinc-300">Driving License</span>
+              {formData.driving_license_doc || formData.driving_license_url ? (
+                <div className="flex flex-col items-center gap-1">
+                  <div className="text-[10px] text-emerald-400 font-semibold flex items-center space-x-1">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Attached</span>
+                  </div>
+                  {(formData.driving_license_url || formData.driving_license_doc || '').startsWith('http') && (
+                    <a
+                      href={formData.driving_license_url || formData.driving_license_doc}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[9px] text-sky-400 underline flex items-center gap-1"
+                    >
+                      <Eye className="w-3 h-3" /> View Current Driving License
+                    </a>
+                  )}
+                </div>
+              ) : (
+                <span className="text-[10px] text-zinc-500">Not uploaded</span>
+              )}
+              {!isFormLocked && (
+                <label className="text-[9px] px-2.5 py-1 bg-sky-500/20 text-sky-300 border border-sky-500/40 rounded-lg cursor-pointer hover:bg-sky-500/30 transition-colors">
+                  Attach Driving License
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="hidden"
+                    onChange={(e) => e.target.files?.[0] && handleFileUpload('driving_license_doc', e.target.files[0])}
                   />
                 </label>
               )}
@@ -1324,15 +1597,29 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
 
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-800/80">
               <div>
-                <label className="text-[10px] text-zinc-400 font-semibold">Place / City</label>
-                <input
-                  type="text"
-                  disabled={isFormLocked}
-                  value={formData.declaration_place || ''}
-                  onChange={(e) => setFormData({ ...formData, declaration_place: e.target.value })}
-                  placeholder="e.g. Noida / Delhi"
-                  className="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                />
+                <label className="text-[10px] text-zinc-400 font-semibold">Declaration Place (Office)</label>
+                {(() => {
+                  const currentPlace = (formData.declaration_place || '').trim();
+                  const options = [...officePlaces];
+                  if (currentPlace && !options.some((p) => p.toLowerCase() === currentPlace.toLowerCase())) {
+                    options.push(currentPlace);
+                  }
+                  return (
+                    <select
+                      disabled={isFormLocked}
+                      value={currentPlace}
+                      onChange={(e) => setFormData({ ...formData, declaration_place: e.target.value })}
+                      className="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
+                    >
+                      <option value="">-- Select Office Location --</option>
+                      {options.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
               <div>
                 <label className="text-[10px] text-zinc-400 font-semibold">Date</label>

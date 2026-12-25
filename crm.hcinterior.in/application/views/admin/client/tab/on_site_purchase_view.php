@@ -1,9 +1,21 @@
 <?php
 $user_type      = $this->session->userdata('user_type');
-$get_client_id  = $this->input->get('client_id', true);
-$get_status     = $this->input->get('status', true);
-$get_start_date = $this->input->get('start_date', true);
-$get_end_date   = $this->input->get('end_date', true);
+$dispatcher_role = isset($dispatcher_role) ? $dispatcher_role : null;
+$is_dispatcher_user = ($user_type != 1 && (!empty($dispatcher_role) || check_permission('site_dispatch') || check_permission('field_dispatch')) && !check_permission('onsite_purchase_request_edit'));
+$get_client_id  = trim($this->input->get('client_id', true) ?? '');
+if (isset($get_status)) {
+    // passed from controller
+} elseif (isset($_GET['status'])) {
+    $get_status = trim($this->input->get('status', true) ?? '');
+    if ($get_status === '') {
+        $get_status = 'all';
+    }
+} else {
+    $get_status = ($get_client_id !== '') ? 'all' : 'Accepted';
+}
+$get_status_manual = trim($this->input->get('status_manual', true) ?? '');
+$get_start_date = trim($this->input->get('start_date', true) ?? '');
+$get_end_date   = trim($this->input->get('end_date', true) ?? '');
 $get_limit      = (int)$this->input->get('limit', true);
 if ($get_limit <= 0) {
     $get_limit = isset($limit) ? $limit : 20;
@@ -56,26 +68,32 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
     <div class="panel-heading">
         <div class="panel-title">
             <strong>On Site Purchase Request List (All Clients)</strong>
+            <?php if ($dispatcher_role === 'site_dispatcher') { ?>
+                <span class="label label-warning" style="margin-left: 8px; font-size: 11px;">Site Dispatcher View &mdash; Dispatched Only</span>
+            <?php } elseif ($dispatcher_role === 'field_dispatcher') { ?>
+                <span class="label label-info" style="margin-left: 8px; font-size: 11px;">Field Dispatcher View &mdash; Field Dispatch Only</span>
+            <?php } ?>
         </div>
     </div>
 
     <div class="panel-body">
-        
+
         <!-- Filter Bar -->
         <form method="get" action="" class="form-horizontal mb-lg">
             <div class="row" style="margin-bottom: 15px;">
-                
-                <div class="col-md-2">
-                    <label>Client ID / Search</label>
-                    <input type="text" name="client_id" class="form-control" placeholder="Search Client ID" value="<?= html_escape($get_client_id) ?>">
+
+                <div class="col-md-3">
+                    <label>Search (Name / Client ID / Req No)</label>
+                    <input type="text" name="client_id" class="form-control" placeholder="e.g. Test client, HC101642, 384" value="<?= html_escape($get_client_id) ?>">
                 </div>
 
                 <div class="col-md-2">
                     <label>Status</label>
-                    <select name="status" class="form-control">
-                        <option value="">All Status</option>
+                    <input type="hidden" name="status_manual" id="status_manual_flag" value="<?= html_escape($get_status_manual === '1' ? '1' : '0') ?>">
+                    <select name="status" class="form-control" onchange="document.getElementById('status_manual_flag').value='1';">
+                        <option value="all" <?= ($get_status === 'all') ? 'selected' : '' ?>>All Status</option>
                         <option value="Pending" <?= ($get_status == 'Pending') ? 'selected' : '' ?>>Pending</option>
-                        <option value="Accepted" <?= ($get_status == 'Accepted') ? 'selected' : '' ?>>Accepted</option>
+                        <option value="Accepted" <?= ($get_status == 'Accepted' || $get_status == 'Approved') ? 'selected' : '' ?>>Accepted</option>
                         <option value="Partial" <?= ($get_status == 'Partial') ? 'selected' : '' ?>>Partial Approved</option>
                         <option value="Completed" <?= ($get_status == 'Completed') ? 'selected' : '' ?>>Completed</option>
                         <option value="Reject" <?= ($get_status == 'Reject' || $get_status == 'Rejected') ? 'selected' : '' ?>>Rejected</option>
@@ -92,7 +110,7 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                     <input type="date" name="end_date" class="form-control" value="<?= html_escape($get_end_date) ?>">
                 </div>
 
-                <div class="col-md-2">
+                <div class="col-md-1">
                     <label>Per Page</label>
                     <select name="limit" class="form-control" onchange="this.form.submit();">
                         <option value="10" <?= ($get_limit == 10) ? 'selected' : '' ?>>10</option>
@@ -103,7 +121,7 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                 </div>
 
                 <div class="col-md-2" style="margin-top: 24px;">
-                    <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-search"></i> Filter</button>
                     <a href="<?= current_url(); ?>" class="btn btn-default btn-sm">Reset</a>
                 </div>
 
@@ -141,8 +159,8 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                         <th>Total Items</th>
                         <th>Requested By & Date</th>
                         <th style="width: 160px;">Request Status</th>
+                        <th style="width: 150px;">Store Status</th>
                         <th style="width: 150px;">Dispatch Status</th>
-                        <th style="width: 150px;">Delivery Status</th>
                         <th style="width: 290px;"><?= lang('action') ?></th>
                     </tr>
                 </thead>
@@ -168,7 +186,8 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                             unset($item_row);
 
                             $item_count = count($items);
-                            $req_no_str = html_escape($req->purchase_no ?: ('OSPR-' . sprintf('%04d', $req->id)));
+                            $client_code = !empty($req->client_sr_id) ? trim($req->client_sr_id) : ('HC' . $req->client_id);
+                            $req_no_str = html_escape(!empty($req->purchase_no) ? $req->purchase_no : ('OSPR-' . $client_code . '-' . sprintf('%04d', $req->id)));
                             $curr_req_status = $req->request_status ?: (($req->status == 'Recieved' || $req->status == 'Received') ? 'Completed' : (($req->status == 'Partially Received') ? 'Partial' : 'Pending'));
                             $client_display_name = !empty($req->client_name) ? html_escape($req->client_name) : ('Client #' . $req->client_id);
                             $client_sr = !empty($req->client_sr_id) ? (' (' . html_escape($req->client_sr_id) . ')') : '';
@@ -226,6 +245,21 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                                         <?php } ?>
                                     <?php } ?>
                                 </td>
+                                <td class="parent-delivery-status-cell">
+                                    <?php
+                                    $del_status = !empty($req->delivery_status) ? $req->delivery_status : 'Pending';
+
+                                    $del_badge_class = 'label-warning';
+                                    if ($del_status == 'Completed' || $del_status == 'Accept Full' || $del_status == 'Recieved' || $del_status == 'Received') {
+                                        $del_badge_class = 'label-success';
+                                    } else if ($del_status == 'Partial' || $del_status == 'Approve Partial' || $del_status == 'Partially Received' || $del_status == 'Partially Approved') {
+                                        $del_badge_class = 'label-info';
+                                    } else if ($del_status == 'Reject' || $del_status == 'Rejected') {
+                                        $del_badge_class = 'label-danger';
+                                    }
+                                    ?>
+                                    <span class="label <?= $del_badge_class ?>"><?= html_escape($del_status) ?></span>
+                                </td>
                                 <td class="parent-dispatch-status-cell">
                                     <?php
                                     $disp = isset($dispatch_map[$req->id]) ? $dispatch_map[$req->id] : null;
@@ -256,28 +290,11 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                                     ?>
                                     <span class="label <?= $disp_badge ?>"><?= $disp_label ?></span>
                                 </td>
-                                <td class="parent-delivery-status-cell">
-                                    <?php
-                                    $del_status = !empty($req->delivery_status) ? $req->delivery_status : 'Pending';
-
-                                    $del_badge_class = 'label-warning';
-                                    if ($del_status == 'Completed' || $del_status == 'Accept Full' || $del_status == 'Recieved' || $del_status == 'Received') {
-                                        $del_badge_class = 'label-success';
-                                    } else if ($del_status == 'Partial' || $del_status == 'Approve Partial' || $del_status == 'Partially Received' || $del_status == 'Partially Approved') {
-                                        $del_badge_class = 'label-info';
-                                    } else if ($del_status == 'Reject' || $del_status == 'Rejected') {
-                                        $del_badge_class = 'label-danger';
-                                    }
-                                    ?>
-                                    <span class="label <?= $del_badge_class ?>"><?= html_escape($del_status) ?></span>
-                                </td>
                                 <td>
                                     <?php
                                     $is_req_accepted = !empty($curr_req_status) && !in_array($curr_req_status, array('Pending', 'Reject', 'Rejected', 'Unaccepted'));
 
                                     // Dispatchers can ONLY view PDF and Dispatch section; Item list & Photos must be disabled
-                                    $is_dispatcher_user = ($user_type != 1 && (check_permission('site_dispatch') || check_permission('field_dispatch')) && !check_permission('onsite_purchase_request_edit'));
-
                                     $can_access_items_photos = ($is_req_accepted && !$is_dispatcher_user);
                                     $items_btn_attr = $can_access_items_photos ? '' : 'disabled="disabled"';
                                     $items_btn_class = $can_access_items_photos ? '' : ' disabled';
@@ -370,19 +387,25 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
         <?php
         // Build pagination query string helper
         $query_params = array_filter(array(
-            'client_id'  => $get_client_id,
-            'status'     => $get_status,
-            'start_date' => $get_start_date,
-            'end_date'   => $get_end_date,
-            'limit'      => $get_limit
-        ), function($v) { return $v !== '' && $v !== null; });
+            'client_id'     => $get_client_id,
+            'status'        => $get_status,
+            'status_manual' => $get_status_manual,
+            'start_date'    => $get_start_date,
+            'end_date'      => $get_end_date,
+            'limit'         => $get_limit
+        ), function ($v) {
+            return $v !== '' && $v !== null;
+        });
 
         $start_entry = ($total_rows > 0) ? ($offset + 1) : 0;
         $end_entry   = min($offset + $get_limit, $total_rows);
 
-        function build_on_site_page_url($page_num, $params) {
-            $params['page'] = $page_num;
-            return current_url() . '?' . http_build_query($params);
+        if (!function_exists('build_on_site_page_url')) {
+            function build_on_site_page_url($page_num, $params)
+            {
+                $params['page'] = $page_num;
+                return current_url() . '?' . http_build_query($params);
+            }
         }
         ?>
 
@@ -434,179 +457,222 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
 
 <!-- Custom Professional CSS for On-Site Purchase Modal -->
 <style>
-#purchase_items_modal .modal-content {
-    border-radius: 12px;
-    border: none;
-    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
-    overflow: hidden;
-}
-#purchase_items_modal .modal-header {
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%) !important;
-    color: #ffffff !important;
-    padding: 16px 24px;
-    border-bottom: 1px solid #334155;
-}
-#purchase_items_modal .modal-title {
-    color: #ffffff !important;
-    font-weight: 600;
-    font-size: 16px;
-    margin: 0;
-}
-#purchase_items_modal .table-responsive {
-    border-radius: 8px;
-    border: 1px solid #e2e8f0;
-    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
-}
-#purchase_items_modal .table > thead > tr > th {
-    background-color: #f8fafc;
-    color: #475569;
-    font-weight: 700;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    border-bottom: 2px solid #e2e8f0;
-    padding: 12px 14px;
-    vertical-align: middle;
-}
-#purchase_items_modal .table > tbody > tr > td {
-    padding: 12px 14px;
-    vertical-align: middle;
-    border-bottom: 1px solid #f1f5f9;
-    color: #334155;
-    font-size: 13px;
-}
-#purchase_items_modal .table > tbody > tr:hover {
-    background-color: #f8fafc;
-}
-.badge-pill-custom {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 10px;
-    border-radius: 20px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-}
-.badge-pill-pending { background-color: #fffbeb; color: #d97706; border: 1px solid #fef3c7; }
-.badge-pill-ordered { background-color: #f0f9ff; color: #0284c7; border: 1px solid #e0f2fe; }
-.badge-pill-received { background-color: #f0fdf4; color: #16a34a; border: 1px solid #dcfce7; }
-.badge-pill-reject { background-color: #fef2f2; color: #dc2626; border: 1px solid #fee2e2; }
-.badge-qty {
-    background-color: #eff6ff;
-    color: #2563eb;
-    padding: 3px 10px;
-    border-radius: 12px;
-    font-weight: 700;
-    font-size: 12px;
-    border: 1px solid #dbeafe;
-    display: inline-block;
-}
-.btn-material-select {
-    background-color: #ffffff;
-    color: #475569;
-    border: 1px solid #cbd5e1;
-    padding: 5px 12px;
-    border-radius: 6px;
-    font-weight: 600;
-    font-size: 12px;
-    transition: all 0.2s ease;
-}
-.btn-material-select:hover {
-    background-color: #f8fafc;
-    color: #0f172a;
-    border-color: #94a3b8;
-}
-.btn-material-sent {
-    background-color: #2563eb;
-    color: #ffffff;
-    border: 1px solid #1d4ed8;
-    padding: 5px 12px;
-    border-radius: 6px;
-    font-weight: 600;
-    font-size: 12px;
-    box-shadow: 0 1px 3px 0 rgba(37, 99, 235, 0.3);
-    transition: all 0.2s ease;
-}
-.btn-material-sent:hover {
-    background-color: #1d4ed8;
-    color: #ffffff;
-}
-.btn-action-receive {
-    background-color: #10b981;
-    color: #ffffff;
-    border: none;
-    padding: 5px 12px;
-    border-radius: 6px;
-    font-weight: 600;
-    font-size: 11px;
-    box-shadow: 0 1px 3px 0 rgba(16, 185, 129, 0.3);
-    transition: all 0.2s ease;
-}
-.btn-action-receive:hover {
-    background-color: #059669;
-    color: #ffffff;
-}
-.btn-action-reject {
-    background-color: #ef4444;
-    color: #ffffff;
-    border: none;
-    padding: 5px 12px;
-    border-radius: 6px;
-    font-weight: 600;
-    font-size: 11px;
-    box-shadow: 0 1px 3px 0 rgba(239, 68, 68, 0.3);
-    transition: all 0.2s ease;
-}
-.btn-action-reject:hover {
-    background-color: #dc2626;
-    color: #ffffff;
-}
-#purchase_photos_section {
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    overflow: hidden;
-    margin-top: 24px;
-    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
-}
-#purchase_photos_section .panel-heading {
-    background: #f8fafc;
-    border-bottom: 1px solid #e2e8f0;
-    padding: 14px 18px;
-}
-#purchase_items_modal .modal-footer {
-    background-color: #f8fafc !important;
-    border-top: 1px solid #e2e8f0 !important;
-    padding: 14px 24px;
-}
-.btn-footer-save {
-    background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
-    color: #ffffff !important;
-    border: none !important;
-    font-weight: 600 !important;
-    font-size: 12px !important;
-    padding: 7px 16px !important;
-    border-radius: 6px !important;
-    box-shadow: 0 2px 4px 0 rgba(16, 185, 129, 0.25) !important;
-    transition: all 0.2s ease !important;
-}
-.btn-footer-save:hover {
-    background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
-}
-.btn-footer-close {
-    background-color: #ffffff !important;
-    color: #475569 !important;
-    border: 1px solid #cbd5e1 !important;
-    font-weight: 600 !important;
-    font-size: 12px !important;
-    padding: 7px 18px !important;
-    border-radius: 6px !important;
-    transition: all 0.2s ease !important;
-}
-.btn-footer-close:hover {
-    background-color: #f1f5f9 !important;
-    color: #0f172a !important;
-}
+    #purchase_items_modal .modal-content {
+        border-radius: 12px;
+        border: none;
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+        overflow: hidden;
+    }
+
+    #purchase_items_modal .modal-header {
+        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%) !important;
+        color: #ffffff !important;
+        padding: 16px 24px;
+        border-bottom: 1px solid #334155;
+    }
+
+    #purchase_items_modal .modal-title {
+        color: #ffffff !important;
+        font-weight: 600;
+        font-size: 16px;
+        margin: 0;
+    }
+
+    #purchase_items_modal .table-responsive {
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+    }
+
+    #purchase_items_modal .table>thead>tr>th {
+        background-color: #f8fafc;
+        color: #475569;
+        font-weight: 700;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        border-bottom: 2px solid #e2e8f0;
+        padding: 12px 14px;
+        vertical-align: middle;
+    }
+
+    #purchase_items_modal .table>tbody>tr>td {
+        padding: 12px 14px;
+        vertical-align: middle;
+        border-bottom: 1px solid #f1f5f9;
+        color: #334155;
+        font-size: 13px;
+    }
+
+    #purchase_items_modal .table>tbody>tr:hover {
+        background-color: #f8fafc;
+    }
+
+    .badge-pill-custom {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+    }
+
+    .badge-pill-pending {
+        background-color: #fffbeb;
+        color: #d97706;
+        border: 1px solid #fef3c7;
+    }
+
+    .badge-pill-ordered {
+        background-color: #f0f9ff;
+        color: #0284c7;
+        border: 1px solid #e0f2fe;
+    }
+
+    .badge-pill-received {
+        background-color: #f0fdf4;
+        color: #16a34a;
+        border: 1px solid #dcfce7;
+    }
+
+    .badge-pill-reject {
+        background-color: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fee2e2;
+    }
+
+    .badge-qty {
+        background-color: #eff6ff;
+        color: #2563eb;
+        padding: 3px 10px;
+        border-radius: 12px;
+        font-weight: 700;
+        font-size: 12px;
+        border: 1px solid #dbeafe;
+        display: inline-block;
+    }
+
+    .btn-material-select {
+        background-color: #ffffff;
+        color: #475569;
+        border: 1px solid #cbd5e1;
+        padding: 5px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 12px;
+        transition: all 0.2s ease;
+    }
+
+    .btn-material-select:hover {
+        background-color: #f8fafc;
+        color: #0f172a;
+        border-color: #94a3b8;
+    }
+
+    .btn-material-sent {
+        background-color: #2563eb;
+        color: #ffffff;
+        border: 1px solid #1d4ed8;
+        padding: 5px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 12px;
+        box-shadow: 0 1px 3px 0 rgba(37, 99, 235, 0.3);
+        transition: all 0.2s ease;
+    }
+
+    .btn-material-sent:hover {
+        background-color: #1d4ed8;
+        color: #ffffff;
+    }
+
+    .btn-action-receive {
+        background-color: #10b981;
+        color: #ffffff;
+        border: none;
+        padding: 5px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 11px;
+        box-shadow: 0 1px 3px 0 rgba(16, 185, 129, 0.3);
+        transition: all 0.2s ease;
+    }
+
+    .btn-action-receive:hover {
+        background-color: #059669;
+        color: #ffffff;
+    }
+
+    .btn-action-reject {
+        background-color: #ef4444;
+        color: #ffffff;
+        border: none;
+        padding: 5px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 11px;
+        box-shadow: 0 1px 3px 0 rgba(239, 68, 68, 0.3);
+        transition: all 0.2s ease;
+    }
+
+    .btn-action-reject:hover {
+        background-color: #dc2626;
+        color: #ffffff;
+    }
+
+    #purchase_photos_section {
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        overflow: hidden;
+        margin-top: 24px;
+        box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+    }
+
+    #purchase_photos_section .panel-heading {
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 14px 18px;
+    }
+
+    #purchase_items_modal .modal-footer {
+        background-color: #f8fafc !important;
+        border-top: 1px solid #e2e8f0 !important;
+        padding: 14px 24px;
+    }
+
+    .btn-footer-save {
+        background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+        color: #ffffff !important;
+        border: none !important;
+        font-weight: 600 !important;
+        font-size: 12px !important;
+        padding: 7px 16px !important;
+        border-radius: 6px !important;
+        box-shadow: 0 2px 4px 0 rgba(16, 185, 129, 0.25) !important;
+        transition: all 0.2s ease !important;
+    }
+
+    .btn-footer-save:hover {
+        background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
+    }
+
+    .btn-footer-close {
+        background-color: #ffffff !important;
+        color: #475569 !important;
+        border: 1px solid #cbd5e1 !important;
+        font-weight: 600 !important;
+        font-size: 12px !important;
+        padding: 7px 18px !important;
+        border-radius: 6px !important;
+        transition: all 0.2s ease !important;
+    }
+
+    .btn-footer-close:hover {
+        background-color: #f1f5f9 !important;
+        color: #0f172a !important;
+    }
 </style>
 
 <!-- Dispatch Management Modal -->
@@ -620,7 +686,7 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                 </h4>
             </div>
             <div class="modal-body" style="padding: 20px; background: #f8fafc; max-height: calc(85vh - 120px); overflow-y: auto;">
-                
+
                 <!-- Loading State -->
                 <div id="dispatch_modal_loading" class="text-center" style="padding: 50px 0;">
                     <i class="fa fa-spinner fa-spin fa-2x text-primary"></i>
@@ -659,11 +725,11 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                             <span id="dispatch_stage1_status_badge" class="label label-default">Pending</span>
                         </div>
                         <div class="panel-body" style="padding: 18px; background: #ffffff;">
-                            
+
                             <!-- Form to Submit Dispatch -->
-                            <form id="dispatch_initiate_form" enctype="multipart/form-data">
+                            <form id="dispatch_initiate_form" enctype="multipart/form-data" <?= !empty($is_dispatcher_user) ? 'style="display: none;"' : '' ?>>
                                 <input type="hidden" name="purchase_id" id="dispatch_form_purchase_id" value="">
-                                
+
                                 <div class="row">
                                     <div class="col-sm-4">
                                         <div class="form-group">
@@ -679,10 +745,10 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                                     <div class="col-sm-5">
                                         <div class="form-group">
                                             <label class="control-label font-bold" style="color: #334155;">
-                                                Attachment Photo
+                                                Attachment Photo / Video
                                             </label>
-                                            <input type="file" name="dispatch_photos[]" id="dispatch_input_photos" class="form-control" multiple accept="image/*,.pdf">
-                                            <small class="text-muted" style="display: block; margin-top: 2px;">Upload boxes / materials packed photos</small>
+                                            <input type="file" name="dispatch_photos[]" id="dispatch_input_photos" class="form-control" multiple accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
+                                            <small class="text-muted" style="display: block; margin-top: 2px;">Upload boxes / materials packed photos or videos</small>
                                         </div>
                                     </div>
                                     <div class="col-sm-3">
@@ -737,117 +803,117 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                     </div>
 
                     <!-- 2. Site Dispatcher Task Section -->
-                    <?php if ($user_type == 1 || check_permission('site_dispatch')) { ?>
-                    <div class="panel panel-default mb-md" id="site_dispatcher_panel" style="border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                        <div class="panel-heading" style="background: #ffffff; border-bottom: 1px solid #e2e8f0; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center;">
-                            <span style="font-weight: 600; color: #1e293b; font-size: 14px;">
-                                <i class="fa fa-user-circle text-info"></i> 2. Site Dispatcher Task (Verification & Process)
-                            </span>
-                            <span id="site_dispatch_status_badge" class="label label-default">Pending</span>
-                        </div>
-                        <div class="panel-body" style="padding: 18px; background: #ffffff;">
+                    <?php if ($user_type == 1 || $dispatcher_role === 'site_dispatcher' || (empty($dispatcher_role) && check_permission('site_dispatch'))) { ?>
+                        <div class="panel panel-default mb-md" id="site_dispatcher_panel" style="border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                            <div class="panel-heading" style="background: #ffffff; border-bottom: 1px solid #e2e8f0; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center;">
+                                <span style="font-weight: 600; color: #1e293b; font-size: 14px;">
+                                    <i class="fa fa-user-circle text-info"></i> 2. Site Dispatcher Task (Verification & Process)
+                                </span>
+                                <span id="site_dispatch_status_badge" class="label label-default">Pending</span>
+                            </div>
+                            <div class="panel-body" style="padding: 18px; background: #ffffff;">
 
-                            <div id="site_dispatch_checklist_box" class="alert" style="background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; margin-bottom: 15px;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-                                    <div>
-                                        <strong style="font-size: 13px;"><i class="fa fa-check-square-o"></i> Verification Tasks:</strong>
-                                        <div style="margin-top: 5px; font-size: 13px;">
-                                            <span style="margin-right: 15px;">📦 Box Count Check: <strong id="site_check_box_count" style="color: #0f172a;">-</strong></span>
-                                            <span>📷 Uploaded Photos Check: <strong id="site_check_photo_count" style="color: #0f172a;">-</strong></span>
+                                <div id="site_dispatch_checklist_box" class="alert" style="background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; margin-bottom: 15px;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                                        <div>
+                                            <strong style="font-size: 13px;"><i class="fa fa-check-square-o"></i> Verification Tasks:</strong>
+                                            <div style="margin-top: 5px; font-size: 13px;">
+                                                <span style="margin-right: 15px;">📦 Box Count Check: <strong id="site_check_box_count" style="color: #0f172a;">-</strong></span>
+                                                <span>📷 Uploaded Photos Check: <strong id="site_check_photo_count" style="color: #0f172a;">-</strong></span>
+                                            </div>
+                                        </div>
+                                        <div id="site_dispatcher_action_buttons" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                                            <!-- Rendered dynamically -->
                                         </div>
                                     </div>
-                                    <div id="site_dispatcher_action_buttons" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                                        <!-- Rendered dynamically -->
+                                </div>
+
+                                <!-- Reject Remark Form (Shown when Site Dispatcher clicks Reject) -->
+                                <div id="site_reject_remark_container" style="display: none; margin-bottom: 15px; padding: 14px; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px;">
+                                    <label class="text-danger font-bold" style="font-size: 12px;">
+                                        Reason for Rejection <span class="text-danger">*</span>
+                                    </label>
+                                    <textarea id="site_reject_remark_text" class="form-control" rows="2" placeholder="Enter rejection reason..."></textarea>
+                                    <div style="margin-top: 8px; text-align: right; display: flex; gap: 6px; justify-content: flex-end;">
+                                        <button type="button" class="btn btn-default btn-xs" id="btn_cancel_site_reject">Cancel</button>
+                                        <button type="button" class="btn btn-danger btn-xs" id="btn_confirm_site_reject"><i class="fa fa-times"></i> Confirm Reject</button>
                                     </div>
                                 </div>
-                            </div>
 
-                            <!-- Reject Remark Form (Shown when Site Dispatcher clicks Reject) -->
-                            <div id="site_reject_remark_container" style="display: none; margin-bottom: 15px; padding: 14px; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px;">
-                                <label class="text-danger font-bold" style="font-size: 12px;">
-                                    Reason for Rejection <span class="text-danger">*</span>
-                                </label>
-                                <textarea id="site_reject_remark_text" class="form-control" rows="2" placeholder="Enter rejection reason..."></textarea>
-                                <div style="margin-top: 8px; text-align: right; display: flex; gap: 6px; justify-content: flex-end;">
-                                    <button type="button" class="btn btn-default btn-xs" id="btn_cancel_site_reject">Cancel</button>
-                                    <button type="button" class="btn btn-danger btn-xs" id="btn_confirm_site_reject"><i class="fa fa-times"></i> Confirm Reject</button>
+                                <!-- History / Log for Site Dispatcher -->
+                                <div id="site_dispatch_history" style="display: none; padding: 8px 12px; background: #f8fafc; border-radius: 6px; font-size: 12px; color: #334155;">
+                                    <p class="mb0" id="site_dispatch_history_text"></p>
                                 </div>
-                            </div>
 
-                            <!-- History / Log for Site Dispatcher -->
-                            <div id="site_dispatch_history" style="display: none; padding: 8px 12px; background: #f8fafc; border-radius: 6px; font-size: 12px; color: #334155;">
-                                <p class="mb0" id="site_dispatch_history_text"></p>
                             </div>
-
                         </div>
-                    </div>
                     <?php } ?>
 
                     <!-- 3. Field Dispatch Section (Received Field Dispatcher Request) -->
-                    <?php if ($user_type == 1 || check_permission('field_dispatch')) { ?>
-                    <div class="panel panel-default mb0" id="field_dispatcher_panel" style="border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-                        <div class="panel-heading" style="background: #ffffff; border-bottom: 1px solid #e2e8f0; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center;">
-                            <span style="font-weight: 600; color: #1e293b; font-size: 14px;">
-                                <i class="fa fa-map-marker text-danger"></i> 3. Field Dispatch (Received Field Dispatcher Request)
-                            </span>
-                            <span id="field_dispatch_status_badge" class="label label-default">Pending</span>
-                        </div>
-                        <div class="panel-body" style="padding: 18px; background: #ffffff;">
-
-                            <div id="field_dispatch_inactive_alert" class="alert alert-warning" style="margin-bottom: 0;">
-                                <i class="fa fa-info-circle"></i> Field Dispatch actions will unlock once the Site Dispatcher approves and processes the request to Field Dispatcher.
+                    <?php if ($user_type == 1 || $dispatcher_role === 'field_dispatcher' || (empty($dispatcher_role) && check_permission('field_dispatch'))) { ?>
+                        <div class="panel panel-default mb0" id="field_dispatcher_panel" style="border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                            <div class="panel-heading" style="background: #ffffff; border-bottom: 1px solid #e2e8f0; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center;">
+                                <span style="font-weight: 600; color: #1e293b; font-size: 14px;">
+                                    <i class="fa fa-map-marker text-danger"></i> 3. Field Dispatch (Received Field Dispatcher Request)
+                                </span>
+                                <span id="field_dispatch_status_badge" class="label label-default">Pending</span>
                             </div>
+                            <div class="panel-body" style="padding: 18px; background: #ffffff;">
 
-                            <div id="field_dispatch_active_section" style="display: none;">
-                                <form id="field_dispatch_form" enctype="multipart/form-data">
-                                    <div class="row">
-                                        <div class="col-sm-6">
-                                            <div class="form-group">
-                                                <label class="control-label font-bold" style="color: #334155;">
-                                                    Photo Upload Attached (Field Receiving / Delivery)
-                                                </label>
-                                                <input type="file" name="field_photos[]" id="field_input_photos" class="form-control" multiple accept="image/*,.pdf">
-                                                <small class="text-muted">Attach site delivery / received proof photos</small>
+                                <div id="field_dispatch_inactive_alert" class="alert alert-warning" style="margin-bottom: 0;">
+                                    <i class="fa fa-info-circle"></i> Field Dispatch actions will unlock once the Site Dispatcher approves and processes the request to Field Dispatcher.
+                                </div>
+
+                                <div id="field_dispatch_active_section" style="display: none;">
+                                    <form id="field_dispatch_form" enctype="multipart/form-data">
+                                        <div class="row">
+                                            <div class="col-sm-6">
+                                                <div class="form-group">
+                                                    <label class="control-label font-bold" style="color: #334155;">
+                                                        Photo / Video Upload Attached (Field Receiving / Delivery)
+                                                    </label>
+                                                    <input type="file" name="field_photos[]" id="field_input_photos" class="form-control" multiple accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
+                                                    <small class="text-muted">Attach site delivery / received proof photos or videos</small>
+                                                </div>
+                                            </div>
+                                            <div class="col-sm-6">
+                                                <div class="form-group">
+                                                    <label class="control-label font-bold" style="color: #334155;">
+                                                        Field Remark (Required if Rejecting)
+                                                    </label>
+                                                    <input type="text" name="field_remark" id="field_input_remark" class="form-control" placeholder="Optional notes or rejection remark">
+                                                </div>
                                             </div>
                                         </div>
-                                        <div class="col-sm-6">
-                                            <div class="form-group">
-                                                <label class="control-label font-bold" style="color: #334155;">
-                                                    Field Remark (Required if Rejecting)
-                                                </label>
-                                                <input type="text" name="field_remark" id="field_input_remark" class="form-control" placeholder="Optional notes or rejection remark">
-                                            </div>
+
+                                        <div style="display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-top: 5px;">
+                                            <span class="text-muted font-bold" style="font-size: 12px; margin-right: 5px;">Field Dispatch Action:</span>
+
+                                            <button type="button" class="btn btn-sm btn-danger field_action_btn" data-action="reject" title="Reject Field Request">
+                                                <i class="fa fa-times"></i> Reject
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-success field_action_btn" data-action="received" title="Mark as Received & Complete">
+                                                <i class="fa fa-check-circle"></i> Received
+                                            </button>
+                                        </div>
+                                    </form>
+
+                                    <!-- Field Uploaded Photos Preview -->
+                                    <div id="display_field_photos_section" style="margin-top: 15px; padding-top: 15px; border-top: 1px dashed #cbd5e1; display: none;">
+                                        <label class="font-bold" style="font-size: 12px; color: #475569;">Field Delivery Proof Photos:</label>
+                                        <div id="display_field_photos_container" style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px;">
+                                            <!-- Field thumbnails -->
                                         </div>
                                     </div>
 
-                                    <div style="display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-top: 5px;">
-                                        <span class="text-muted font-bold" style="font-size: 12px; margin-right: 5px;">Field Dispatch Action:</span>
-                                        
-                                        <button type="button" class="btn btn-sm btn-danger field_action_btn" data-action="reject" title="Reject Field Request">
-                                            <i class="fa fa-times"></i> Reject
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-success field_action_btn" data-action="received" title="Mark as Received & Complete">
-                                            <i class="fa fa-check-circle"></i> Received
-                                        </button>
-                                    </div>
-                                </form>
-
-                                <!-- Field Uploaded Photos Preview -->
-                                <div id="display_field_photos_section" style="margin-top: 15px; padding-top: 15px; border-top: 1px dashed #cbd5e1; display: none;">
-                                    <label class="font-bold" style="font-size: 12px; color: #475569;">Field Delivery Proof Photos:</label>
-                                    <div id="display_field_photos_container" style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px;">
-                                        <!-- Field thumbnails -->
+                                    <!-- Field Status Log -->
+                                    <div id="field_dispatch_history" style="margin-top: 12px; padding: 8px 12px; background: #f8fafc; border-radius: 6px; font-size: 12px; color: #334155; display: none;">
+                                        <p class="mb0" id="field_dispatch_history_text"></p>
                                     </div>
                                 </div>
 
-                                <!-- Field Status Log -->
-                                <div id="field_dispatch_history" style="margin-top: 12px; padding: 8px 12px; background: #f8fafc; border-radius: 6px; font-size: 12px; color: #334155; display: none;">
-                                    <p class="mb0" id="field_dispatch_history_text"></p>
-                                </div>
                             </div>
-
                         </div>
-                    </div>
                     <?php } ?>
 
                 </div>
@@ -892,7 +958,7 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                                 <th>Brand</th>
                                 <th>Remarks</th>
                                 <th style="width: 120px;">Material</th>
-                                <th>Delivery Status</th>
+                                <th> Status</th>
                                 <th>Received / Approved By & Date</th>
                                 <th style="width: 140px;">Action</th>
                             </tr>
@@ -940,7 +1006,7 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
 
             <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
                 <div class="form-inline" id="modal_delivery_status_footer_container" style="display: flex; align-items: center; gap: 8px;">
-                    <label style="margin-bottom: 0; font-weight: 600; color: #334155; font-size: 13px;">Delivery Status: </label>
+                    <label style="margin-bottom: 0; font-weight: 600; color: #334155; font-size: 13px;">Store Status: </label>
                     <select class="form-control input-sm modal_delivery_status_select" style="font-weight: 600; width: 140px; border-radius: 6px; border: 1px solid #cbd5e1; height: 32px; padding: 4px 8px; color: #1e293b; background-color: #ffffff;">
                         <option value="Pending">Pending</option>
                         <option value="Partial">Partial</option>
@@ -951,9 +1017,9 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                     </button>
                 </div>
             </div>
-            </div>
         </div>
     </div>
+</div>
 </div>
 
 <!-- PDF Preview & Download Modal -->
@@ -990,16 +1056,17 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
     </div>
 </div>
 
-<!-- Photo Lightbox Modal -->
+<!-- Photo / Video Lightbox Modal -->
 <div class="modal fade" id="photo_lightbox_modal" tabindex="-1" role="dialog">
     <div class="modal-dialog modal-lg" role="document" style="width: 70%; max-width: 900px;">
         <div class="modal-content">
             <div class="modal-header bg-primary" style="background-color: #337ab7; color: white; padding: 10px 15px;">
                 <button type="button" class="close" data-dismiss="modal" style="color: white; opacity: 1;">&times;</button>
-                <h4 class="modal-title" style="color: white;"><i class="fa fa-image"></i> Photo Preview</h4>
+                <h4 class="modal-title" style="color: white;"><i class="fa fa-image"></i> <span id="lightbox_modal_title">Photo / Video Preview</span></h4>
             </div>
             <div class="modal-body text-center" style="background: #111; padding: 20px;">
                 <img id="lightbox_image" src="" class="img-responsive" style="max-height: 550px; margin: 0 auto; border-radius: 4px; box-shadow: 0 0 15px rgba(0,0,0,0.7);">
+                <video id="lightbox_video" src="" controls style="display: none; width: 100%; max-height: 550px; margin: 0 auto; border-radius: 4px; background: #000;"></video>
             </div>
             <div class="modal-footer" style="padding: 10px 15px;">
                 <a href="" id="lightbox_download_btn" class="btn btn-success btn-sm" target="_blank" download><i class="fa fa-download"></i> Download</a>
@@ -1042,7 +1109,7 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
 </div>
 
 <script>
-    var isDispatcherUser = <?= ($user_type != 1 && (check_permission('site_dispatch') || check_permission('field_dispatch')) && !check_permission('onsite_purchase_request_edit')) ? 'true' : 'false' ?>;
+    var isDispatcherUser = <?= !empty($is_dispatcher_user) ? 'true' : 'false' ?>;
     var isListAllowed = <?= ($user_type == 1 || check_permission('on_site_purchase_request_list') || check_permission('create_on_site_purchase_request') || check_permission('on_site_request_accept_reject') || check_permission('item_received_approved') || check_permission('onsite_purchase_request_only_view') || check_permission('onsite_purchase_request_edit')) ? 'true' : 'false' ?>;
     var isCreateAllowed = <?= ($user_type == 1 || check_permission('create_on_site_purchase_request')) ? 'true' : 'false' ?>;
     var isAcceptRejectAllowed = <?= ($user_type == 1 || check_permission('on_site_request_accept_reject')) ? 'true' : 'false' ?>;
@@ -1109,7 +1176,13 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
             photos = [];
         }
 
+        window.currentActivePhotosCount = count;
         $('#modal_photo_count_text').text(count);
+        if (count > 0) {
+            $('#photo_section_subtitle').html('<span class="text-success font-bold"><i class="fa fa-check-circle"></i> ' + count + ' Photo(s) Attached</span>');
+        } else {
+            $('#photo_section_subtitle').text('Upload photos for this purchase request');
+        }
 
         if (photos.length > 0) {
             $.each(photos, function(index, p) {
@@ -1279,7 +1352,11 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
 
             var items = [];
             if (typeof rawItems === 'string') {
-                try { items = JSON.parse(rawItems); } catch (e) { items = []; }
+                try {
+                    items = JSON.parse(rawItems);
+                } catch (e) {
+                    items = [];
+                }
             } else if (Array.isArray(rawItems)) {
                 items = rawItems;
             }
@@ -1324,7 +1401,10 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                     url: "<?= base_url('admin/client/accept_reject_purchase_request_ajax') ?>",
                     type: "POST",
                     dataType: "json",
-                    data: { purchase_id: purchaseId, action: actionType },
+                    data: {
+                        purchase_id: purchaseId,
+                        action: actionType
+                    },
                     success: function(res) {
                         if (res.success || res.status) {
                             var $row = $('tr[data-purchase-row-id="' + purchaseId + '"]');
@@ -1338,7 +1418,9 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                             alert(res.message || 'Failed to update request');
                         }
                     },
-                    error: function() { alert('AJAX Error updating request status'); }
+                    error: function() {
+                        alert('AJAX Error updating request status');
+                    }
                 });
             }
         });
@@ -1368,14 +1450,21 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                     url: "<?= base_url('admin/client/on_site_purchase_request_status_ajax') ?>",
                     type: "POST",
                     dataType: "json",
-                    data: { request_id: itemId, status: status },
+                    data: {
+                        request_id: itemId,
+                        status: status
+                    },
                     success: function(res) {
                         if (res.success || res.status) {
                             var masterBtn = $('.view_items_btn[data-purchase_id="' + res.purchase_id + '"]');
                             if (masterBtn.length) {
                                 var itemsData = masterBtn.data('items');
                                 if (typeof itemsData === 'string') {
-                                    try { itemsData = JSON.parse(itemsData); } catch(e) { itemsData = []; }
+                                    try {
+                                        itemsData = JSON.parse(itemsData);
+                                    } catch (e) {
+                                        itemsData = [];
+                                    }
                                 }
                                 if (itemsData && Array.isArray(itemsData)) {
                                     $.each(itemsData, function(i, itemObj) {
@@ -1395,7 +1484,9 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                             alert(res.message || 'Action failed');
                         }
                     },
-                    error: function() { alert('AJAX Error'); }
+                    error: function() {
+                        alert('AJAX Error');
+                    }
                 });
             }
         });
@@ -1416,7 +1507,11 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                     url: "<?= base_url('admin/client/accept_reject_purchase_request_ajax') ?>",
                     type: "POST",
                     dataType: "json",
-                    data: { purchase_id: targetId, action: 'reject', remark: remark },
+                    data: {
+                        purchase_id: targetId,
+                        action: 'reject',
+                        remark: remark
+                    },
                     success: function(res) {
                         if (res.success || res.status) {
                             $('#rejection_remark_modal').modal('hide');
@@ -1440,14 +1535,20 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                             alert(res.message || 'Rejection failed');
                         }
                     },
-                    error: function() { alert('AJAX Error'); }
+                    error: function() {
+                        alert('AJAX Error');
+                    }
                 });
             } else {
                 $.ajax({
                     url: "<?= base_url('admin/client/on_site_purchase_request_status_ajax') ?>",
                     type: "POST",
                     dataType: "json",
-                    data: { request_id: targetId, status: 'Reject', approval_remarks: remark },
+                    data: {
+                        request_id: targetId,
+                        status: 'Reject',
+                        approval_remarks: remark
+                    },
                     success: function(res) {
                         if (res.success || res.status) {
                             $('#rejection_remark_modal').modal('hide');
@@ -1455,7 +1556,11 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                             if (masterBtn.length) {
                                 var itemsData = masterBtn.data('items');
                                 if (typeof itemsData === 'string') {
-                                    try { itemsData = JSON.parse(itemsData); } catch(e) { itemsData = []; }
+                                    try {
+                                        itemsData = JSON.parse(itemsData);
+                                    } catch (e) {
+                                        itemsData = [];
+                                    }
                                 }
                                 if (itemsData && Array.isArray(itemsData)) {
                                     $.each(itemsData, function(i, itemObj) {
@@ -1475,7 +1580,9 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                             alert(res.message || 'Rejection failed');
                         }
                     },
-                    error: function() { alert('AJAX Error'); }
+                    error: function() {
+                        alert('AJAX Error');
+                    }
                 });
             }
         });
@@ -1501,7 +1608,10 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                 url: "<?= base_url('admin/client/update_on_site_purchase_parent_status_ajax') ?>",
                 type: "POST",
                 dataType: "json",
-                data: { purchase_id: purchaseId, delivery_status: deliveryStatusVal },
+                data: {
+                    purchase_id: purchaseId,
+                    delivery_status: deliveryStatusVal
+                },
                 success: function(res) {
                     btn.prop('disabled', false);
                     select.prop('disabled', false);
@@ -1554,7 +1664,10 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                 url: "<?= base_url('admin/client/on_site_purchase_item_order_ajax') ?>",
                 type: "POST",
                 dataType: "json",
-                data: { item_id: itemId, is_ordered: isOrdered },
+                data: {
+                    item_id: itemId,
+                    is_ordered: isOrdered
+                },
                 success: function(res) {
                     btn.prop('disabled', false);
                     if (res.success || res.status) {
@@ -1594,6 +1707,11 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
         $(document).on('change', '#modal_photo_upload_input', function() {
             var files = this.files;
             if (!files || files.length === 0) return;
+            if (!currentActivePurchaseId) {
+                alert('Please select a purchase request first.');
+                $(this).val('');
+                return;
+            }
 
             var formData = new FormData();
             formData.append('purchase_id', currentActivePurchaseId);
@@ -1612,12 +1730,14 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                 dataType: "json",
                 success: function(res) {
                     $('#photo_upload_spinner').hide();
-                    if (res.status) {
+                    $('#modal_photo_upload_input').val('');
+                    if (res.success || res.status) {
                         renderModalPhotos(res.photos);
-                        var $rowBtn = $('tr[data-purchase-row-id="' + currentActivePurchaseId + '"]').find('.view_items_btn');
-                        if ($rowBtn.length) {
-                            $rowBtn.data('photos', JSON.stringify(res.photos));
-                            $rowBtn.find('.photo_count_badge').text(res.photos.length);
+                        var targetPid = res.purchase_id || currentActivePurchaseId;
+                        var $row = $('tr[data-purchase-row-id="' + targetPid + '"]');
+                        if ($row.length) {
+                            $row.find('.view_items_btn').data('photos', JSON.stringify(res.photos));
+                            $row.find('.photo_count_badge').text(res.photos.length);
                         }
                     } else {
                         alert(res.message || 'Photo upload failed');
@@ -1625,6 +1745,7 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                 },
                 error: function() {
                     $('#photo_upload_spinner').hide();
+                    $('#modal_photo_upload_input').val('');
                     alert('AJAX error during photo upload');
                 }
             });
@@ -1638,32 +1759,58 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                 url: "<?= base_url('admin/client/delete_on_site_purchase_photo_ajax') ?>",
                 type: "POST",
                 dataType: "json",
-                data: { purchase_id: currentActivePurchaseId, file_name: fileName },
+                data: {
+                    purchase_id: currentActivePurchaseId,
+                    file_name: fileName
+                },
                 success: function(res) {
-                    if (res.status) {
+                    if (res.success || res.status) {
                         renderModalPhotos(res.photos);
-                        var $rowBtn = $('tr[data-purchase-row-id="' + currentActivePurchaseId + '"]').find('.view_items_btn');
-                        if ($rowBtn.length) {
-                            $rowBtn.data('photos', JSON.stringify(res.photos));
-                            $rowBtn.find('.photo_count_badge').text(res.photos.length);
+                        var targetPid = res.purchase_id || currentActivePurchaseId;
+                        var $row = $('tr[data-purchase-row-id="' + targetPid + '"]');
+                        if ($row.length) {
+                            $row.find('.view_items_btn').data('photos', JSON.stringify(res.photos));
+                            $row.find('.photo_count_badge').text(res.photos.length);
                         }
                     } else {
                         alert(res.message || 'Photo delete failed');
                     }
                 },
-                error: function() { alert('AJAX error deleting photo'); }
+                error: function() {
+                    alert('AJAX error deleting photo');
+                }
             });
         });
     });
 
-        $(document).on('click', '.preview-lightbox', function() {
-            var imgUrl = $(this).data('src') || $(this).attr('src');
-            $('#lightbox_image').attr('src', imgUrl);
-            $('#lightbox_download_btn').attr('href', imgUrl);
-            $('#photo_lightbox_modal').modal('show');
-        });
+    $(document).on('click', '.preview-lightbox', function() {
+        var mediaUrl = $(this).data('src') || $(this).attr('src');
+        var mediaType = $(this).data('type') || '';
+        var isVid = mediaType === 'video' || /\.(mp4|mov|webm|avi|mkv|m4v|3gp)(\?|$)/i.test(mediaUrl || '');
+        if (isVid) {
+            $('#lightbox_modal_title').text('Video Preview');
+            $('#lightbox_image').hide().attr('src', '');
+            var vidEl = $('#lightbox_video').attr('src', mediaUrl).show()[0];
+            if (vidEl && vidEl.play) { vidEl.play().catch(function(){}); }
+        } else {
+            var vid = $('#lightbox_video')[0];
+            if (vid && vid.pause) { vid.pause(); }
+            $('#lightbox_video').hide().attr('src', '');
+            $('#lightbox_modal_title').text('Photo Preview');
+            $('#lightbox_image').attr('src', mediaUrl).show();
+        }
+        $('#lightbox_download_btn').attr('href', mediaUrl);
+        $('#photo_lightbox_modal').modal('show');
+    });
 
-// ==========================================
+    $('#photo_lightbox_modal').on('hidden.bs.modal', function() {
+        var vid = $('#lightbox_video')[0];
+        if (vid && vid.pause) { vid.pause(); }
+        $('#lightbox_video').hide().attr('src', '');
+        $('#lightbox_image').attr('src', '').show();
+    });
+
+    // ==========================================
     // DISPATCH MANAGEMENT WORKFLOW
     // ==========================================
 
@@ -1744,7 +1891,9 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
         $.ajax({
             url: "<?= base_url('admin/client/get_on_site_purchase_dispatch_ajax') ?>",
             type: "POST",
-            data: { purchase_id: purchaseId },
+            data: {
+                purchase_id: purchaseId
+            },
             dataType: "json",
             success: function(res) {
                 $('#dispatch_modal_loading').hide();
@@ -1800,16 +1949,24 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                 $('#display_dispatch_remarks_box').hide();
             }
 
-            // Render Photos
+            // Render Photos / Videos
             var photosHtml = '';
             if (d.dispatch_photos && d.dispatch_photos.length > 0) {
                 $.each(d.dispatch_photos, function(idx, p) {
                     var fullUrl = '<?= base_url() ?>' + p.path;
+                    var isVid = !!p.is_video || /\.(mp4|mov|webm|avi|mkv|m4v|3gp)$/i.test(p.path || p.fileName || '');
                     if (p.is_image) {
                         photosHtml += `
                             <div style="position: relative; border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px; background: white;">
-                                <img src="${fullUrl}" class="preview-lightbox" data-src="${fullUrl}" style="width: 75px; height: 75px; object-fit: cover; border-radius: 4px; cursor: pointer;">
+                                <img src="${fullUrl}" class="preview-lightbox" data-src="${fullUrl}" data-type="image" style="width: 75px; height: 75px; object-fit: cover; border-radius: 4px; cursor: pointer;">
                             </div>
+                        `;
+                    } else if (isVid) {
+                        photosHtml += `
+                            <button type="button" class="btn btn-warning btn-xs preview-lightbox" data-src="${fullUrl}" data-type="video" style="height: 75px; display: inline-flex; align-items: center; padding: 8px 12px; border-radius: 6px; background: #7c3aed; border-color: #6d28d9; color: #fff;">
+                                <i class="fa fa-video-camera fa-lg"></i>
+                                <span style="margin-left: 8px; font-size: 11px; max-width: 80px; overflow: hidden; text-overflow: ellipsis;">${p.fileName || 'Video'}</span>
+                            </button>
                         `;
                     } else {
                         photosHtml += `
@@ -1821,7 +1978,7 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
                     }
                 });
             } else {
-                photosHtml = '<span class="text-muted" style="font-size: 12px; font-style: italic;">No photos attached</span>';
+                photosHtml = '<span class="text-muted" style="font-size: 12px; font-style: italic;">No photos/videos attached</span>';
             }
             $('#display_dispatch_photos_container').html(photosHtml);
             $('#dispatch_submitted_view').show();
@@ -1829,7 +1986,7 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
 
             // Section 2: Site Dispatcher
             $('#site_check_box_count').text(d.no_of_boxes + ' Boxes');
-            $('#site_check_photo_count').text((d.dispatch_photos ? d.dispatch_photos.length : 0) + ' Photos');
+            $('#site_check_photo_count').text((d.dispatch_photos ? d.dispatch_photos.length : 0) + ' File(s)');
 
             var siteStatus = d.site_dispatch_status || 'Pending';
             var siteStatusClass = 'label-default';
@@ -1883,16 +2040,24 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
 
                 $('#field_dispatch_status_badge').attr('class', 'label ' + fieldStatusClass).text(fieldStatus);
 
-                // Field Photos preview
+                // Field Photos / Videos preview
                 if (d.field_dispatch_photos && d.field_dispatch_photos.length > 0) {
                     var fPhotosHtml = '';
                     $.each(d.field_dispatch_photos, function(idx, p) {
                         var fullUrl = '<?= base_url() ?>' + p.path;
+                        var isVid = !!p.is_video || /\.(mp4|mov|webm|avi|mkv|m4v|3gp)$/i.test(p.path || p.fileName || '');
                         if (p.is_image) {
                             fPhotosHtml += `
                                 <div style="position: relative; border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px; background: white;">
-                                    <img src="${fullUrl}" class="preview-lightbox" data-src="${fullUrl}" style="width: 75px; height: 75px; object-fit: cover; border-radius: 4px; cursor: pointer;">
+                                    <img src="${fullUrl}" class="preview-lightbox" data-src="${fullUrl}" data-type="image" style="width: 75px; height: 75px; object-fit: cover; border-radius: 4px; cursor: pointer;">
                                 </div>
+                            `;
+                        } else if (isVid) {
+                            fPhotosHtml += `
+                                <button type="button" class="btn btn-warning btn-xs preview-lightbox" data-src="${fullUrl}" data-type="video" style="height: 75px; display: inline-flex; align-items: center; padding: 8px 12px; border-radius: 6px; background: #7c3aed; border-color: #6d28d9; color: #fff;">
+                                    <i class="fa fa-video-camera fa-lg"></i>
+                                    <span style="margin-left: 8px; font-size: 11px; max-width: 80px; overflow: hidden; text-overflow: ellipsis;">${p.fileName || 'Video'}</span>
+                                </button>
                             `;
                         } else {
                             fPhotosHtml += `
@@ -2128,6 +2293,4 @@ if (!$this->db->table_exists('tbl_client_on_site_purchase_dispatch')) {
             }
         });
     });
-
-
 </script>

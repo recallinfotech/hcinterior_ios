@@ -1,5 +1,11 @@
-import React, { useState, useMemo } from 'react';
-import { DispatchItem, DispatchQuery, ClientProject } from '../../types';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import {
+  DispatchItem,
+  DispatchQuery,
+  ClientProject,
+  BOM3MediaFile,
+  DispatchItemPermissions,
+} from '../../types';
 import {
   User,
   FileText,
@@ -15,6 +21,10 @@ import {
   MessageSquare,
   Truck,
   Image as ImageIcon,
+  Video,
+  Upload,
+  AlertCircle,
+  Eye,
   Plus,
   Send,
   Paperclip,
@@ -22,8 +32,284 @@ import {
   ChevronDown,
   ChevronUp,
   Filter,
+  ShieldCheck,
+  XCircle,
+  Lock,
+  Camera,
+  MapPin,
 } from 'lucide-react';
-import { addDispatchQuery } from '../../services/clientApi';
+import {
+  addDispatchQuery,
+  fetchDispatchListWithPermissions,
+  submitDispatchItemApprove,
+  submitDispatchItemFieldCheck,
+  submitDispatchItemReceivedStatus,
+  submitDispatchQueryResolve,
+  uploadDispatchItemStepMediaWithProgress,
+  uploadDispatchQueryMediaWithProgress,
+  uploadDispatchQueryResolveMediaWithProgress,
+  UploadDispatchQueryMediaResult,
+} from '../../services/clientApi';
+
+const DISPATCH_QUERY_TYPES = [
+  'Size Issue — Cut list Error',
+  'Validation Error / Additional Requirement',
+  'Material missing / damaged',
+  'Scratch Issue',
+] as const;
+
+const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+const VIDEO_EXTS = ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'];
+const ALLOWED_QUERY_FILE_EXTS = [...IMAGE_EXTS, ...VIDEO_EXTS, 'pdf'];
+const ALLOWED_STEP_MEDIA_EXTS = [...IMAGE_EXTS, ...VIDEO_EXTS];
+
+function getMediaKind(fileNameOrUrl?: string): 'image' | 'video' | 'pdf' | 'other' {
+  if (!fileNameOrUrl) return 'other';
+  const clean = fileNameOrUrl.split('?')[0].split('#')[0];
+  const ext = clean.split('.').pop()?.toLowerCase() || '';
+  if (IMAGE_EXTS.includes(ext)) return 'image';
+  if (VIDEO_EXTS.includes(ext)) return 'video';
+  if (ext === 'pdf') return 'pdf';
+  return 'other';
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 KB';
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+type DispatchStepTabId = 'step2' | 'step3' | 'step4' | 'step5' | 'step6' | 'overview';
+
+interface StepMediaUploaderProps {
+  authToken: string;
+  designId: number | string;
+  queryId?: number | string;
+  clientId: number | string;
+  step: 'approve' | 'field_check' | 'status' | 'resolve_query';
+  required?: boolean;
+  label: string;
+  helperText?: string;
+  uploadedFiles: BOM3MediaFile[];
+  isUploading: boolean;
+  onUploadingChange: (busy: boolean) => void;
+  onUploadedChange: (files: BOM3MediaFile[]) => void;
+  onPreview: (url: string, fileName: string, kind: 'image' | 'video' | 'pdf' | 'other') => void;
+}
+
+const StepMediaUploaderBox: React.FC<StepMediaUploaderProps> = ({
+  authToken,
+  designId,
+  queryId,
+  clientId,
+  step,
+  required = true,
+  label,
+  helperText,
+  uploadedFiles,
+  isUploading,
+  onUploadingChange,
+  onUploadedChange,
+  onPreview,
+}) => {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [statusText, setStatusText] = useState('');
+  const [errorText, setErrorText] = useState('');
+  const [lastSelectedFiles, setLastSelectedFiles] = useState<File[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (abortRef.current) abortRef.current.abort();
+    };
+  }, []);
+
+  const allowedExts = step === 'resolve_query' ? ALLOWED_QUERY_FILE_EXTS : ALLOWED_STEP_MEDIA_EXTS;
+
+  const runUpload = async (fileList: File[]) => {
+    if (abortRef.current) abortRef.current.abort();
+
+    for (const f of fileList) {
+      const ext = f.name.split('.').pop()?.toLowerCase() || '';
+      if (!allowedExts.includes(ext)) {
+        setErrorText(
+          step === 'resolve_query'
+            ? `Unsupported file: ${f.name}. Allowed: Images, Videos, or PDF.`
+            : `Unsupported file: ${f.name}. Allowed: JPG, PNG, WEBP, GIF, MP4, MOV, WEBM, AVI, MKV.`
+        );
+        onUploadedChange([]);
+        onUploadingChange(false);
+        return;
+      }
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLastSelectedFiles(fileList);
+    setErrorText('');
+    setProgress(0);
+    setStatusText(`Uploading ${fileList.length} file(s)...`);
+    onUploadedChange([]);
+    onUploadingChange(true);
+
+    const onProg = (pct: number, loaded: number, total: number) => {
+      if (controller.signal.aborted) return;
+      setProgress(pct);
+      setStatusText(
+        pct >= 100
+          ? 'Processing upload on server...'
+          : `Uploading ${pct}% (${formatBytes(loaded)} / ${formatBytes(total)})`
+      );
+    };
+
+    const res =
+      step === 'resolve_query'
+        ? await uploadDispatchQueryResolveMediaWithProgress(
+            authToken,
+            fileList,
+            queryId ?? designId,
+            clientId,
+            onProg,
+            controller.signal
+          )
+        : await uploadDispatchItemStepMediaWithProgress(
+            authToken,
+            fileList,
+            designId,
+            clientId,
+            step,
+            onProg,
+            controller.signal
+          );
+
+    if (controller.signal.aborted) return;
+    onUploadingChange(false);
+
+    if (res.status && res.files && res.files.length > 0) {
+      setProgress(100);
+      setStatusText(res.message || `${res.files.length} file(s) uploaded.`);
+      onUploadedChange(res.files);
+    } else {
+      setProgress(0);
+      setStatusText('');
+      setErrorText(res.message || 'Upload failed. Please try again.');
+      onUploadedChange([]);
+    }
+  };
+
+  return (
+    <div>
+      <label className="block text-slate-700 font-bold mb-1">
+        {label} {required && <span className="text-red-500">*</span>}
+      </label>
+      <div className="border border-slate-300 rounded-lg p-2.5 bg-slate-50/70 space-y-2">
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept={
+            step === 'resolve_query'
+              ? 'image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp'
+              : 'image/*,video/*,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp'
+          }
+          onChange={(e) => {
+            const files: File[] = e.target.files ? Array.from<File>(e.target.files) : [];
+            if (files.length === 0) return;
+            runUpload(files);
+          }}
+          className="block w-full text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100 cursor-pointer"
+        />
+        {helperText && <p className="text-[10px] text-slate-500">{helperText}</p>}
+
+        {(isUploading || uploadedFiles.length > 0 || errorText) && (
+          <div
+            role="status"
+            className={`rounded-md border p-2 space-y-1.5 ${
+              errorText
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : uploadedFiles.length > 0
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-sky-50 border-sky-200 text-sky-800'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+              <span className="flex items-center space-x-1.5 truncate">
+                {isUploading && <Upload className="w-3.5 h-3.5 animate-pulse text-sky-600 shrink-0" />}
+                {!isUploading && uploadedFiles.length > 0 && (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                )}
+                {errorText && <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />}
+                <span className="truncate">{errorText || statusText}</span>
+              </span>
+              {isUploading && <span className="font-mono shrink-0">{progress}%</span>}
+            </div>
+
+            {isUploading && (
+              <progress
+                value={progress}
+                max={100}
+                className="w-full h-2 accent-sky-600 rounded overflow-hidden"
+              />
+            )}
+
+            {errorText && lastSelectedFiles.length > 0 && (
+              <button
+                type="button"
+                onClick={() => runUpload(lastSelectedFiles)}
+                className="text-[11px] font-bold text-red-700 underline hover:text-red-900 cursor-pointer"
+              >
+                Retry Upload
+              </button>
+            )}
+
+            {uploadedFiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {uploadedFiles.map((f, idx) => {
+                  const mediaUrl = f.url || f.path;
+                  const kind = f.is_video ? 'video' : f.is_image ? 'image' : getMediaKind(f.fileName || mediaUrl);
+                  return kind === 'image' ? (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => onPreview(mediaUrl, f.fileName, 'image')}
+                      className="w-12 h-12 rounded border border-emerald-300 overflow-hidden bg-white cursor-pointer"
+                    >
+                      <img src={mediaUrl} alt={f.fileName} className="w-full h-full object-cover" />
+                    </button>
+                  ) : kind === 'video' ? (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => onPreview(mediaUrl, f.fileName, kind)}
+                      className="px-2 py-1 rounded bg-purple-600 text-white text-[10px] font-bold flex items-center space-x-1 cursor-pointer"
+                    >
+                      <Video className="w-3 h-3" />
+                      <span className="truncate max-w-[110px]">{f.fileName || 'Video'}</span>
+                    </button>
+                  ) : (
+                    <a
+                      key={idx}
+                      href={mediaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2 py-1 rounded bg-sky-600 text-white text-[10px] font-bold flex items-center space-x-1 cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span className="truncate max-w-[110px]">{f.fileName || 'File'}</span>
+                    </a>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 interface DispatchSectionProps {
   dispatchItems: DispatchItem[];
@@ -31,6 +317,8 @@ interface DispatchSectionProps {
   client?: ClientProject;
   showAllClients?: boolean;
   authToken?: string;
+  userPermissions?: DispatchItemPermissions | null;
+  onPermissionsSync?: (perms: DispatchItemPermissions) => void;
   showToast?: (msg: string) => void;
   onRefresh?: () => Promise<void>;
 }
@@ -41,15 +329,87 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
   client,
   showAllClients = true,
   authToken = '',
+  userPermissions = null,
+  onPermissionsSync,
   showToast,
   onRefresh,
 }) => {
   const [items, setItems] = useState<DispatchItem[]>(dispatchItems);
+  const [perms, setPerms] = useState<DispatchItemPermissions | null>(userPermissions || null);
 
-  // Synchronize items when props update
-  React.useEffect(() => {
+  useEffect(() => {
     setItems(dispatchItems);
   }, [dispatchItems]);
+
+  useEffect(() => {
+    if (userPermissions) {
+      setPerms(userPermissions);
+    }
+  }, [userPermissions]);
+
+  // Ensure live Operation Permissions are fetched whenever mobile Dispatch opens
+  useEffect(() => {
+    if (!authToken) return;
+    let active = true;
+    fetchDispatchListWithPermissions(authToken)
+      .then((res) => {
+        if (!active || !res.ok) return;
+        setItems(res.items);
+        if (res.permissions) {
+          setPerms(res.permissions);
+          onPermissionsSync?.(res.permissions);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authToken]);
+
+  const effectivePerms: DispatchItemPermissions = useMemo(() => {
+    if (perms) return perms;
+    return {
+      is_admin: false,
+      step1_photos: false,
+      step2_approve: false,
+      step3_field_check: false,
+      step4_status: false,
+      step5_query: false,
+      step6_resolve_query: false,
+      has_any_mobile_step: false,
+    };
+  }, [perms]);
+
+  const availableTabs = useMemo(() => {
+    const tabs: Array<{ id: DispatchStepTabId; label: string; shortLabel: string }> = [];
+    if (effectivePerms.step2_approve) {
+      tabs.push({ id: 'step2', label: 'Step 2: Accept Request', shortLabel: 'Accept' });
+    }
+    if (effectivePerms.step3_field_check) {
+      tabs.push({ id: 'step3', label: 'Step 3: Field Check', shortLabel: 'Field Check' });
+    }
+    if (effectivePerms.step4_status) {
+      tabs.push({ id: 'step4', label: 'Step 4: Dispatch Status', shortLabel: 'Status' });
+    }
+    if (effectivePerms.step5_query) {
+      tabs.push({ id: 'step5', label: 'Step 5: Item Query', shortLabel: 'Item Query' });
+    }
+    if (effectivePerms.step6_resolve_query) {
+      tabs.push({ id: 'step6', label: 'Step 6: Resolve Query', shortLabel: 'Resolve Query' });
+    }
+    if (effectivePerms.step1_photos || tabs.length > 1) {
+      tabs.push({ id: 'overview', label: 'All Items Overview', shortLabel: 'All Items' });
+    }
+    return tabs;
+  }, [effectivePerms]);
+
+  const [activeStepTab, setActiveStepTab] = useState<DispatchStepTabId>('step2');
+
+  useEffect(() => {
+    if (availableTabs.length > 0 && !availableTabs.some((t) => t.id === activeStepTab)) {
+      setActiveStepTab(availableTabs[0].id);
+    }
+  }, [availableTabs, activeStepTab]);
 
   const [dataMode, setDataMode] = useState<'all' | 'clientWise'>(
     showAllClients ? 'all' : 'clientWise'
@@ -93,13 +453,302 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
 
   // Modal 1: Add Query Modal
   const [queryModalItem, setQueryModalItem] = useState<DispatchItem | null>(null);
+  const [queryType, setQueryType] = useState('');
+  const [boxNo, setBoxNo] = useState('');
+  const [receivedSize, setReceivedSize] = useState('');
+  const [requiredSize, setRequiredSize] = useState('');
+  const [boxNoOrArea, setBoxNoOrArea] = useState('');
+  const [reasonOfRequirement, setReasonOfRequirement] = useState('');
   const [queryRemark, setQueryRemark] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState('');
+  const [uploadState, setUploadState] = useState<'idle' | 'uploading' | 'done' | 'error'>('idle');
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadLoadedBytes, setUploadLoadedBytes] = useState(0);
+  const [uploadTotalBytes, setUploadTotalBytes] = useState(0);
+  const [uploadStatusText, setUploadStatusText] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const [uploadedMedia, setUploadedMedia] = useState<UploadDispatchQueryMediaResult | null>(null);
+  const [queryFormError, setQueryFormError] = useState('');
   const [isSubmittingQuery, setIsSubmittingQuery] = useState(false);
 
-  // Modal 2: Dispatch Received Status Modal
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const queryDialogRef = useRef<HTMLDialogElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Media preview modal (video / image)
+  const [previewMedia, setPreviewMedia] = useState<{
+    url: string;
+    fileName: string;
+    kind: 'image' | 'video' | 'pdf' | 'other';
+  } | null>(null);
+  const previewDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  useEffect(() => {
+    const el = queryDialogRef.current;
+    if (!el) return;
+    if (queryModalItem) {
+      if (!el.open) el.showModal();
+    } else if (el.open) {
+      el.close();
+    }
+  }, [queryModalItem]);
+
+  useEffect(() => {
+    const el = previewDialogRef.current;
+    if (!el) return;
+    if (previewMedia) {
+      if (!el.open) el.showModal();
+    } else if (el.open) {
+      el.close();
+    }
+  }, [previewMedia]);
+
+  useEffect(() => {
+    return () => {
+      if (uploadAbortRef.current) {
+        uploadAbortRef.current.abort();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl) {
+        URL.revokeObjectURL(localPreviewUrl);
+      }
+    };
+  }, [localPreviewUrl]);
+
+  const resetQueryFormState = () => {
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+    }
+    setQueryType('');
+    setBoxNo('');
+    setReceivedSize('');
+    setRequiredSize('');
+    setBoxNoOrArea('');
+    setReasonOfRequirement('');
+    setQueryRemark('');
+    setSelectedFile(null);
+    setLocalPreviewUrl('');
+    setUploadState('idle');
+    setUploadProgress(0);
+    setUploadLoadedBytes(0);
+    setUploadTotalBytes(0);
+    setUploadStatusText('');
+    setUploadError('');
+    setUploadedMedia(null);
+    setQueryFormError('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const openAddQueryModal = (item: DispatchItem) => {
+    resetQueryFormState();
+    setQueryModalItem(item);
+  };
+
+  const closeAddQueryModal = () => {
+    resetQueryFormState();
+    setQueryModalItem(null);
+  };
+
+  const handleQueryTypeChange = (nextType: string) => {
+    setQueryType(nextType);
+    setQueryFormError('');
+    // Reset inactive conditional fields so stale inputs never leak
+    if (nextType !== 'Size Issue — Cut list Error') {
+      setBoxNo('');
+      setReceivedSize('');
+    }
+    if (nextType !== 'Validation Error / Additional Requirement') {
+      setBoxNoOrArea('');
+      setReasonOfRequirement('');
+    }
+    if (nextType !== 'Size Issue — Cut list Error' && nextType !== 'Validation Error / Additional Requirement') {
+      setRequiredSize('');
+    }
+  };
+
+  const startMediaUpload = async (file: File, targetItem: DispatchItem) => {
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+    }
+
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    if (!ALLOWED_QUERY_FILE_EXTS.includes(ext)) {
+      setSelectedFile(null);
+      setLocalPreviewUrl('');
+      setUploadedMedia(null);
+      setUploadState('error');
+      setUploadProgress(0);
+      setUploadError(
+        'Invalid file type. Allowed: Images (JPG, PNG, WEBP, GIF), Videos (MP4, MOV, WEBM, AVI, MKV), or PDF.'
+      );
+      return;
+    }
+
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
+    const dispatchId = targetItem.id;
+    const clientId = targetItem.client_id || targetItem.clientId || '';
+    const objectUrl = URL.createObjectURL(file);
+
+    setSelectedFile(file);
+    setLocalPreviewUrl(objectUrl);
+    setUploadedMedia(null);
+    setUploadError('');
+    setQueryFormError('');
+    setUploadState('uploading');
+    setUploadProgress(0);
+    setUploadLoadedBytes(0);
+    setUploadTotalBytes(file.size);
+    setUploadStatusText(`Uploading 0% (0 KB / ${formatBytes(file.size)})`);
+
+    const res = await uploadDispatchQueryMediaWithProgress(
+      authToken,
+      file,
+      dispatchId,
+      clientId,
+      (pct, loaded, total) => {
+        if (controller.signal.aborted) return;
+        setUploadProgress(pct);
+        setUploadLoadedBytes(loaded);
+        setUploadTotalBytes(total);
+        setUploadStatusText(
+          pct >= 100
+            ? 'Processing uploaded file on server...'
+            : `Uploading ${pct}% (${formatBytes(loaded)} / ${formatBytes(total)})`
+        );
+      },
+      controller.signal
+    );
+
+    if (controller.signal.aborted) {
+      return;
+    }
+
+    if (res.status && res.file_name) {
+      setUploadedMedia(res);
+      setUploadState('done');
+      setUploadProgress(100);
+      setUploadStatusText(`Uploaded & processed (${file.name})`);
+    } else {
+      setUploadedMedia(null);
+      setUploadState('error');
+      setUploadProgress(0);
+      setUploadError(res.message || 'File upload failed. Please try again.');
+    }
+  };
+
+  const handleQueryFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !queryModalItem) return;
+    startMediaUpload(file, queryModalItem);
+  };
+
+  const isQueryFormReady = useMemo(() => {
+    if (isSubmittingQuery || uploadState === 'uploading') return false;
+    if (!DISPATCH_QUERY_TYPES.includes(queryType as any)) return false;
+    if (queryType === 'Size Issue — Cut list Error') {
+      if (!boxNo.trim() || !receivedSize.trim() || !requiredSize.trim()) return false;
+    } else if (queryType === 'Validation Error / Additional Requirement') {
+      if (!boxNoOrArea.trim() || !reasonOfRequirement.trim() || !requiredSize.trim()) return false;
+    }
+    if (!queryRemark.trim()) return false;
+    if (uploadState !== 'done' || !uploadedMedia?.file_name) return false;
+    return true;
+  }, [
+    isSubmittingQuery,
+    uploadState,
+    queryType,
+    boxNo,
+    receivedSize,
+    requiredSize,
+    boxNoOrArea,
+    reasonOfRequirement,
+    queryRemark,
+    uploadedMedia,
+  ]);
+
+  // Modal 2: Step 2 Approve / Reject Request Modal
+  const [approveModalItem, setApproveModalItem] = useState<DispatchItem | null>(null);
+  const [approveDecision, setApproveDecision] = useState<'Approved' | 'Reject'>('Approved');
+  const [approveRemark, setApproveRemark] = useState('');
+  const [approveMedia, setApproveMedia] = useState<BOM3MediaFile[]>([]);
+  const [approveUploading, setApproveUploading] = useState(false);
+  const [approveSubmitting, setApproveSubmitting] = useState(false);
+  const [approveError, setApproveError] = useState('');
+  const [approveModalNonce, setApproveModalNonce] = useState(0);
+  const approveDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  // Modal 3: Step 3 Field Dispatcher Check Modal
+  const [fieldModalItem, setFieldModalItem] = useState<DispatchItem | null>(null);
+  const [fieldRemark, setFieldRemark] = useState('');
+  const [fieldMedia, setFieldMedia] = useState<BOM3MediaFile[]>([]);
+  const [fieldUploading, setFieldUploading] = useState(false);
+  const [fieldSubmitting, setFieldSubmitting] = useState(false);
+  const [fieldError, setFieldError] = useState('');
+  const [fieldModalNonce, setFieldModalNonce] = useState(0);
+  const fieldDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  // Modal 4: Step 4 Dispatch Status (Item Received) Modal
   const [statusModalItem, setStatusModalItem] = useState<DispatchItem | null>(null);
   const [receivedChoice, setReceivedChoice] = useState<'Select' | 'Yes' | 'No'>('Select');
+  const [receivedDate, setReceivedDate] = useState('');
+  const [receivedMedia, setReceivedMedia] = useState<BOM3MediaFile[]>([]);
+  const [receivedUploading, setReceivedUploading] = useState(false);
+  const [receivedSubmitting, setReceivedSubmitting] = useState(false);
+  const [receivedError, setReceivedError] = useState('');
+  const [statusModalNonce, setStatusModalNonce] = useState(0);
+  const statusDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  // Modal 5: Step 6 Resolve Item Query Modal
+  const [resolveTarget, setResolveTarget] = useState<{ item: DispatchItem; query: DispatchQuery } | null>(null);
+  const [resolveRemarks, setResolveRemarks] = useState('');
+  const [resolveMedia, setResolveMedia] = useState<BOM3MediaFile[]>([]);
+  const [resolveUploading, setResolveUploading] = useState(false);
+  const [resolveSubmitting, setResolveSubmitting] = useState(false);
+  const [resolveError, setResolveError] = useState('');
+  const [resolveModalNonce, setResolveModalNonce] = useState(0);
+  const resolveDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  useEffect(() => {
+    const el = approveDialogRef.current;
+    if (!el) return;
+    if (approveModalItem) {
+      if (!el.open) el.showModal();
+    } else if (el.open) el.close();
+  }, [approveModalItem]);
+
+  useEffect(() => {
+    const el = fieldDialogRef.current;
+    if (!el) return;
+    if (fieldModalItem) {
+      if (!el.open) el.showModal();
+    } else if (el.open) el.close();
+  }, [fieldModalItem]);
+
+  useEffect(() => {
+    const el = statusDialogRef.current;
+    if (!el) return;
+    if (statusModalItem) {
+      if (!el.open) el.showModal();
+    } else if (el.open) el.close();
+  }, [statusModalItem]);
+
+  useEffect(() => {
+    const el = resolveDialogRef.current;
+    if (!el) return;
+    if (resolveTarget) {
+      if (!el.open) el.showModal();
+    } else if (el.open) el.close();
+  }, [resolveTarget]);
 
   // Remarks state for section
   const [remarkInput, setRemarkInput] = useState('');
@@ -107,18 +756,38 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
 
   // Unique client list
   const uniqueClients = useMemo(() => {
-    const map = new Map<string, { id: string; name: string }>();
+    const map = new Map<string, { id: string; name: string; address?: string; projectManager?: string }>();
     if (client) {
-      map.set(client.id, { id: client.id, name: client.name });
+      map.set(client.id, {
+        id: client.id,
+        name: client.name,
+        address: client.address,
+        projectManager: client.assignedTeam?.projectManager,
+      });
     }
     clients.forEach((c) => {
       if (c.id && !map.has(c.id)) {
-        map.set(c.id, { id: c.id, name: c.name });
+        map.set(c.id, {
+          id: c.id,
+          name: c.name,
+          address: c.address,
+          projectManager: c.assignedTeam?.projectManager,
+        });
       }
     });
     items.forEach((item) => {
-      if (item.clientId && !map.has(item.clientId)) {
-        map.set(item.clientId, { id: item.clientId, name: item.clientName || 'Client ' + item.clientId });
+      if (!item.clientId) return;
+      const existing = map.get(item.clientId);
+      if (!existing) {
+        map.set(item.clientId, {
+          id: item.clientId,
+          name: item.clientName || 'Client ' + item.clientId,
+          address: item.client_address || '',
+          projectManager: item.project_manager || '',
+        });
+      } else {
+        if (!existing.address && item.client_address) existing.address = item.client_address;
+        if (!existing.projectManager && item.project_manager) existing.projectManager = item.project_manager;
       }
     });
     return Array.from(map.values());
@@ -176,42 +845,101 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
   // Add dispatch query submit
   const handleQuerySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!queryModalItem || !queryRemark.trim()) return;
+    if (!queryModalItem) return;
+
+    setQueryFormError('');
+
+    if (!DISPATCH_QUERY_TYPES.includes(queryType as any)) {
+      setQueryFormError('Please select a Query Type.');
+      return;
+    }
+
+    if (queryType === 'Size Issue — Cut list Error') {
+      if (!boxNo.trim() || !receivedSize.trim() || !requiredSize.trim()) {
+        setQueryFormError('Please fill Box No, Received Size, and Required Size.');
+        return;
+      }
+    } else if (queryType === 'Validation Error / Additional Requirement') {
+      if (!boxNoOrArea.trim() || !reasonOfRequirement.trim() || !requiredSize.trim()) {
+        setQueryFormError('Please fill Box No or Area, Reason of Requirement, and Required Size.');
+        return;
+      }
+    }
+
+    if (!queryRemark.trim()) {
+      setQueryFormError('Please enter Remarks.');
+      return;
+    }
+
+    if (uploadState === 'uploading') {
+      setQueryFormError('Please wait for the file upload to complete before submitting.');
+      return;
+    }
+
+    if (uploadState !== 'done' || !uploadedMedia?.file_name) {
+      setQueryFormError('Upload File is mandatory. Please select an image, video, or PDF and wait until upload finishes.');
+      return;
+    }
 
     const dispatchId = queryModalItem.id;
-    const clientId = queryModalItem.client_id || queryModalItem.clientId;
+    const clientId = queryModalItem.client_id || queryModalItem.clientId || '';
 
     setIsSubmittingQuery(true);
     try {
-      const res = await addDispatchQuery(
-        authToken,
+      const res = await addDispatchQuery(authToken, {
         dispatchId,
         clientId,
-        queryRemark.trim(),
-        selectedFile
-      );
+        queryType,
+        boxNo: boxNo.trim(),
+        boxNoOrArea: boxNoOrArea.trim(),
+        receivedSize: receivedSize.trim(),
+        requiredSize: requiredSize.trim(),
+        reasonOfRequirement: reasonOfRequirement.trim(),
+        remarks: queryRemark.trim(),
+        uploadedFileName: uploadedMedia.file_name,
+      });
 
       if (res && res.status) {
         showToast?.('Dispatch query added successfully!');
+        const fallbackBoxNo =
+          queryType === 'Size Issue — Cut list Error'
+            ? boxNo.trim()
+            : queryType === 'Validation Error / Additional Requirement'
+              ? boxNoOrArea.trim()
+              : '';
         const newQueryData: DispatchQuery = res.data
           ? {
               id: res.data.id || Math.random(),
               dispatch_id: res.data.dispatch_id || dispatchId,
               client_id: res.data.client_id || clientId,
+              query_type: res.data.query_type || queryType,
+              box_no: res.data.box_no || fallbackBoxNo,
+              received_size: res.data.received_size || (queryType === 'Size Issue — Cut list Error' ? receivedSize.trim() : ''),
+              required_size: res.data.required_size || requiredSize.trim(),
+              reason_of_requirement:
+                res.data.reason_of_requirement ||
+                (queryType === 'Validation Error / Additional Requirement' ? reasonOfRequirement.trim() : ''),
               remarks: res.data.remarks || queryRemark.trim(),
               uploaded_by: res.data.uploaded_by,
               uploaded_by_name: res.data.uploaded_by_name || 'Me',
-              file_name: res.data.file_name || (selectedFile ? selectedFile.name : ''),
-              file_url: res.data.file_url || '',
+              file_name: res.data.file_name || uploadedMedia.file_name || selectedFile?.name || '',
+              file_url: res.data.file_url || uploadedMedia.file_url || '',
               created_date: res.data.created_date || new Date().toISOString().slice(0, 19).replace('T', ' '),
             }
           : {
               id: Math.random(),
               dispatch_id: dispatchId,
               client_id: clientId,
+              query_type: queryType,
+              box_no: fallbackBoxNo,
+              received_size: queryType === 'Size Issue — Cut list Error' ? receivedSize.trim() : '',
+              required_size: requiredSize.trim(),
+              reason_of_requirement:
+                queryType === 'Validation Error / Additional Requirement' ? reasonOfRequirement.trim() : '',
               remarks: queryRemark.trim(),
               uploaded_by_name: 'Me',
-              file_name: selectedFile ? selectedFile.name : '',
+              file_name: uploadedMedia.file_name || selectedFile?.name || '',
+              file_url: uploadedMedia.file_url || '',
               created_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
             };
 
@@ -233,43 +961,206 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
         // Expand queries for this item so user sees their new query
         setExpandedQueriesItemIds((prev) => new Set(prev).add(dispatchId));
 
-        setQueryRemark('');
-        setSelectedFile(null);
-        setQueryModalItem(null);
+        closeAddQueryModal();
 
         // Optionally refresh in background
         if (onRefresh) {
           onRefresh();
         }
       } else {
-        alert(res?.message || 'Failed to add dispatch query. Please try again.');
+        setQueryFormError(res?.message || 'Failed to add dispatch query. Please try again.');
       }
     } catch (err: any) {
       console.error('Add dispatch query error:', err);
-      alert('Error submitting query: ' + (err?.message || 'Network error'));
+      setQueryFormError('Error submitting query: ' + (err?.message || 'Network error'));
     } finally {
       setIsSubmittingQuery(false);
     }
   };
 
-  const handleStatusUpdate = (e: React.FormEvent) => {
+  const getNumericClientId = (item: DispatchItem): number | string => {
+    return item.client_id || String(item.clientId || '').replace(/\D/g, '') || '';
+  };
+
+  const openApproveModal = (item: DispatchItem) => {
+    setApproveModalItem(item);
+    setApproveDecision('Approved');
+    setApproveRemark('');
+    setApproveMedia([]);
+    setApproveUploading(false);
+    setApproveError('');
+    setApproveModalNonce((n) => n + 1);
+  };
+
+  const openFieldCheckModal = (item: DispatchItem) => {
+    setFieldModalItem(item);
+    setFieldRemark('');
+    setFieldMedia([]);
+    setFieldUploading(false);
+    setFieldError('');
+    setFieldModalNonce((n) => n + 1);
+  };
+
+  const openStatusModal = (item: DispatchItem) => {
+    setStatusModalItem(item);
+    setReceivedChoice('Select');
+    setReceivedDate('');
+    setReceivedMedia([]);
+    setReceivedUploading(false);
+    setReceivedError('');
+    setStatusModalNonce((n) => n + 1);
+  };
+
+  const handleApproveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (statusModalItem && receivedChoice !== 'Select') {
-      const isReceived = receivedChoice === 'Yes';
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === statusModalItem.id
-            ? { ...i, status: isReceived ? 'Received' : 'Pending', is_recived: isReceived ? 1 : 0 }
-            : i
-        )
-      );
-      setRemarksList((prev) => [
-        `Status updated for ${statusModalItem.itemName}: Item Received = ${receivedChoice}`,
-        ...prev,
-      ]);
-      showToast?.(`Status updated: Item Received = ${receivedChoice}`);
-      setStatusModalItem(null);
-      setReceivedChoice('Select');
+    if (!approveModalItem) return;
+    setApproveError('');
+    if (approveUploading) {
+      setApproveError('Please wait for file upload to finish.');
+      return;
+    }
+    if (approveDecision === 'Approved' && approveMedia.length === 0) {
+      setApproveError('Please upload at least one photo or video before accepting.');
+      return;
+    }
+    if (approveDecision === 'Reject' && !approveRemark.trim()) {
+      setApproveError('Please enter rejection remarks.');
+      return;
+    }
+
+    setApproveSubmitting(true);
+    try {
+      const res = await submitDispatchItemApprove(authToken, {
+        designId: approveModalItem.id,
+        clientId: getNumericClientId(approveModalItem),
+        status: approveDecision,
+        remark: approveRemark.trim(),
+        approveMedia,
+      });
+      if (res.status) {
+        showToast?.(res.message);
+        setApproveModalItem(null);
+        await handleRefreshClick();
+      } else {
+        setApproveError(res.message);
+      }
+    } finally {
+      setApproveSubmitting(false);
+    }
+  };
+
+  const handleFieldCheckSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fieldModalItem) return;
+    setFieldError('');
+    if (fieldUploading) {
+      setFieldError('Please wait for file upload to finish.');
+      return;
+    }
+    if (fieldMedia.length === 0) {
+      setFieldError('Please upload at least one Field Check photo or video.');
+      return;
+    }
+    if (!fieldRemark.trim()) {
+      setFieldError('Please enter Field Dispatch check remarks.');
+      return;
+    }
+
+    setFieldSubmitting(true);
+    try {
+      const res = await submitDispatchItemFieldCheck(authToken, {
+        designId: fieldModalItem.id,
+        clientId: getNumericClientId(fieldModalItem),
+        fieldDispatchRemark: fieldRemark.trim(),
+        fieldDispatchMedia: fieldMedia,
+      });
+      if (res.status) {
+        showToast?.(res.message);
+        setFieldModalItem(null);
+        await handleRefreshClick();
+      } else {
+        setFieldError(res.message);
+      }
+    } finally {
+      setFieldSubmitting(false);
+    }
+  };
+
+  const handleStatusUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!statusModalItem || receivedChoice === 'Select') return;
+    setReceivedError('');
+
+    if (receivedUploading) {
+      setReceivedError('Please wait for upload to complete.');
+      return;
+    }
+    const isReceivedVal: 0 | 1 = receivedChoice === 'Yes' ? 1 : 0;
+    if (isReceivedVal === 1 && receivedMedia.length === 0) {
+      setReceivedError('Please upload at least one photo or video before marking item Received.');
+      return;
+    }
+
+    setReceivedSubmitting(true);
+    try {
+      const res = await submitDispatchItemReceivedStatus(authToken, {
+        designId: statusModalItem.id,
+        clientId: getNumericClientId(statusModalItem),
+        isReceived: isReceivedVal,
+        receivedDate: receivedDate || undefined,
+        receivedMedia,
+      });
+      if (res.status) {
+        showToast?.(res.message);
+        setStatusModalItem(null);
+        await handleRefreshClick();
+      } else {
+        setReceivedError(res.message);
+      }
+    } finally {
+      setReceivedSubmitting(false);
+    }
+  };
+
+  const openResolveQueryModal = (item: DispatchItem, query: DispatchQuery) => {
+    setResolveTarget({ item, query });
+    setResolveRemarks('');
+    setResolveMedia([]);
+    setResolveUploading(false);
+    setResolveError('');
+    setResolveModalNonce((n) => n + 1);
+  };
+
+  const handleResolveQuerySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resolveTarget) return;
+    setResolveError('');
+    if (resolveUploading) {
+      setResolveError('Please wait for resolution proof upload to complete.');
+      return;
+    }
+    if (!resolveRemarks.trim()) {
+      setResolveError('Please enter Resolution Remarks.');
+      return;
+    }
+
+    setResolveSubmitting(true);
+    try {
+      const res = await submitDispatchQueryResolve(authToken, {
+        queryId: resolveTarget.query.id,
+        clientId: getNumericClientId(resolveTarget.item),
+        resolveRemarks: resolveRemarks.trim(),
+        resolveMedia,
+      });
+      if (res.status) {
+        showToast?.(res.message);
+        setResolveTarget(null);
+        await handleRefreshClick();
+      } else {
+        setResolveError(res.message);
+      }
+    } finally {
+      setResolveSubmitting(false);
     }
   };
 
@@ -309,6 +1200,8 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
         (i) =>
           i.clientId.toLowerCase().includes(q) ||
           i.clientName.toLowerCase().includes(q) ||
+          (i.project_manager && i.project_manager.toLowerCase().includes(q)) ||
+          (i.client_address && i.client_address.toLowerCase().includes(q)) ||
           i.itemName.toLowerCase().includes(q) ||
           (i.upload_url && i.upload_url.toLowerCase().includes(q)) ||
           (i.remark && i.remark.toLowerCase().includes(q))
@@ -348,8 +1241,21 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
       });
     }
 
+    // Apply Step-based workflow filtering matching Web CRM Panels 2-6
+    if (activeStepTab === 'step3') {
+      list = list.filter((i) => (i.status || '') === 'Approved');
+    } else if (activeStepTab === 'step5') {
+      list = list.filter((i) => {
+        const isStep4Done = (i.status || '') === 'Approved' && Number(i.is_recived) === 1;
+        const hasHistory = (i.total_queries ?? (i.queries?.length || 0)) > 0;
+        return isStep4Done || hasHistory;
+      });
+    } else if (activeStepTab === 'step6') {
+      list = list.filter((i) => (i.total_queries ?? (i.queries?.length || 0)) > 0);
+    }
+
     return list;
-  }, [items, dataMode, selectedClientFilterId, uniqueClients, client, activeSearch, activeStatus, activeIsReceived, activeFromDate, activeToDate]);
+  }, [items, dataMode, selectedClientFilterId, uniqueClients, client, activeSearch, activeStatus, activeIsReceived, activeFromDate, activeToDate, activeStepTab]);
 
   // Pagination calculation
   const totalItems = filteredItems.length;
@@ -384,7 +1290,7 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
             <div className="flex items-center space-x-2">
               <Truck className="w-5 h-5 text-emerald-600" />
               <h2 className="text-base font-bold text-slate-900">
-                Dispatch List
+                Modular Dispatch List
               </h2>
               {onRefresh && (
                 <button
@@ -448,16 +1354,29 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
               </div>
               <div className="min-w-0 flex-1">
                 <span className="text-[10px] text-emerald-700 font-bold uppercase block tracking-wider">Active Client Selection</span>
-                <span className="font-bold text-slate-900 text-xs truncate block">
-                  {selectedClientFilterId
-                    ? uniqueClients.find((c) => c.id === selectedClientFilterId)?.name || 'Selected Client'
-                    : 'Select client'}
-                  {selectedClientFilterId ? (
-                    <span className="text-emerald-600 font-mono text-xs font-normal ml-1.5">
-                      ({selectedClientFilterId})
-                    </span>
-                  ) : null}
-                </span>
+                {(() => {
+                  const selC = selectedClientFilterId ? uniqueClients.find((c) => c.id === selectedClientFilterId) : undefined;
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <span className="font-bold text-slate-900 text-xs break-words">
+                          {selectedClientFilterId ? (selC?.name || 'Selected Client') : 'Select client'}
+                        </span>
+                        {selectedClientFilterId && (
+                          <span className="inline-flex items-center rounded bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800">
+                            {selectedClientFilterId}
+                          </span>
+                        )}
+                      </div>
+                      {selC && (
+                        <div className="mt-1 space-y-0.5 text-[11px] text-slate-700">
+                          <div><span className="font-semibold">PM:</span> {selC.projectManager || '-'}</div>
+                          <div className="text-slate-600 break-words"><span className="font-semibold">Address:</span> {selC.address || '-'}</div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
 
@@ -534,7 +1453,7 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                 className="w-full bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
               >
                 <option value="All">All Status</option>
-                <option value="Approved">Approved</option>
+                <option value="Approved">Accepted</option>
                 <option value="Pending">Pending</option>
                 <option value="Received">Received</option>
               </select>
@@ -591,20 +1510,109 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
         )}
       </div>
 
+      {/* Step Workflow Tabs (Filtered strictly by Operation Permissions) */}
+      {availableTabs.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200">
+          {availableTabs.map((tab) => {
+            const isActive = activeStepTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveStepTab(tab.id);
+                  setCurrentPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-white text-slate-700 hover:bg-slate-200/70 border border-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 flex items-center space-x-2">
+          <Lock className="w-4 h-4 shrink-0 text-amber-600" />
+          <span>No Dispatch Item workflow permissions are enabled for your role in Operation Permission Matrix.</span>
+        </div>
+      )}
+
       {/* Card List View */}
       <div className="space-y-3">
-        {currentPaginatedItems.length === 0 ? (
-          <div className="bg-slate-50 rounded-xl p-8 text-center text-slate-400 italic border border-slate-200">
-            No dispatch records found.
+        {availableTabs.length === 0 ? null : currentPaginatedItems.length === 0 ? (
+          <div className="bg-slate-50 rounded-xl p-6 text-center text-slate-500 text-xs border border-slate-200 space-y-1">
+            {activeStepTab === 'step3' ? (
+              <p>No accepted dispatch items waiting for Field Dispatcher Check.</p>
+            ) : activeStepTab === 'step5' ? (
+              <p>
+                Item Query is locked until items are <strong>Accepted</strong>, <strong>Field Dispatched</strong>, and marked <strong>Received</strong> in Step 4.
+              </p>
+            ) : activeStepTab === 'step6' ? (
+              <p>No raised dispatch item queries found to resolve.</p>
+            ) : (
+              <p className="italic text-slate-400">No dispatch records found.</p>
+            )}
           </div>
         ) : (
           currentPaginatedItems.map((item) => {
             const hasUploadFiles = Array.isArray(item.upload_file) && item.upload_file.length > 0;
             const primaryUploadFile = hasUploadFiles ? item.upload_file![0] : item.imageUrl;
             const statusLower = (item.status || '').toLowerCase();
+            const isApproved = (item.status || '') === 'Approved';
+            const isRejected = (item.status || '') === 'Reject';
+            const isStep2Done = isApproved || isRejected;
+            const fieldStatus = item.field_dispatch_status || 'Pending';
+            const isFieldChecked = fieldStatus === 'Field Dispatched';
+            const isReceivedDone = Number(item.is_recived) === 1;
             const queryList = item.queries || [];
             const queryCount = item.total_queries ?? queryList.length;
-            const isQueriesExpanded = expandedQueriesItemIds.has(item.id);
+            const isQueriesExpanded = expandedQueriesItemIds.has(item.id) || activeStepTab === 'step6';
+            const canRaiseQueryOnItem = isApproved && isReceivedDone;
+
+            const renderProofStrip = (title: string, mediaList?: BOM3MediaFile[], tone: 'emerald' | 'sky' | 'amber' = 'emerald') => {
+              if (!mediaList || mediaList.length === 0) return null;
+              const toneClass =
+                tone === 'sky'
+                  ? 'bg-sky-50/70 border-sky-200 text-sky-900'
+                  : tone === 'amber'
+                    ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                    : 'bg-emerald-50/70 border-emerald-200 text-emerald-900';
+              return (
+                <div className={`border rounded-lg p-2 space-y-1.5 ${toneClass}`}>
+                  <div className="text-[10px] font-bold uppercase tracking-wider">{title}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {mediaList.map((m, idx) => {
+                      const url = m.url || m.path;
+                      const kind = m.is_video ? 'video' : m.is_image ? 'image' : getMediaKind(m.fileName || url);
+                      return kind === 'image' ? (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setPreviewMedia({ url, fileName: m.fileName || 'Image', kind: 'image' })}
+                          className="w-11 h-11 rounded border border-slate-300 overflow-hidden bg-white cursor-pointer"
+                        >
+                          <img src={url} alt={m.fileName} className="w-full h-full object-cover" />
+                        </button>
+                      ) : (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setPreviewMedia({ url, fileName: m.fileName || 'Video', kind })}
+                          className="px-2 py-1 rounded bg-purple-600 text-white text-[10px] font-bold flex items-center space-x-1 cursor-pointer"
+                        >
+                          <Video className="w-3 h-3" />
+                          <span>Video</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            };
 
             return (
               <div
@@ -614,53 +1622,148 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                 {/* Header: Client info, Status, & Queries Badge */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start space-x-3 min-w-0 flex-1">
-                    <div className="w-12 h-12 rounded-lg overflow-hidden border border-slate-300 shrink-0 bg-white shadow-2xs">
+                    <div className="w-12 h-12 rounded-lg overflow-hidden border border-slate-300 shrink-0 bg-white shadow-2xs flex items-center justify-center">
                       {primaryUploadFile ? (
-                        <img
-                          src={primaryUploadFile}
-                          alt={item.itemName}
-                          className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = 'none';
-                          }}
-                        />
+                        getMediaKind(primaryUploadFile) === 'video' ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewMedia({
+                                url: primaryUploadFile,
+                                fileName: item.itemName || 'Dispatch Video',
+                                kind: 'video',
+                              })
+                            }
+                            className="w-full h-full flex items-center justify-center bg-purple-100 text-purple-700 hover:bg-purple-200 cursor-pointer"
+                            title="Play Dispatch Video"
+                          >
+                            <Video className="w-5 h-5" />
+                          </button>
+                        ) : getMediaKind(primaryUploadFile) === 'pdf' ? (
+                          <button
+                            type="button"
+                            onClick={() => openUrl(primaryUploadFile)}
+                            className="w-full h-full flex items-center justify-center bg-sky-50 text-sky-600 hover:bg-sky-100 cursor-pointer"
+                            title="Open Attachment"
+                          >
+                            <FileText className="w-5 h-5" />
+                          </button>
+                        ) : (
+                          <img
+                            src={primaryUploadFile}
+                            alt={item.itemName}
+                            className="w-full h-full object-cover cursor-pointer"
+                            onClick={() =>
+                              setPreviewMedia({
+                                url: primaryUploadFile,
+                                fileName: item.itemName || 'Dispatch Image',
+                                kind: 'image',
+                              })
+                            }
+                            onError={(e) => {
+                              (e.target as HTMLElement).style.display = 'none';
+                            }}
+                          />
+                        )
                       ) : (
-                        <ImageIcon className="w-5 h-5 text-slate-400 m-auto mt-3" />
+                        <ImageIcon className="w-5 h-5 text-slate-400" />
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
                         Client
                       </span>
-                      <span className="font-extrabold text-sky-700 text-sm truncate block">
-                        {item.clientName}
-                        <span className="font-mono text-xs text-slate-500 font-normal ml-1">
-                          ({item.clientId})
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <span className="font-extrabold text-sky-700 text-sm break-words leading-snug">
+                          {item.clientName}
                         </span>
-                      </span>
-                      <h4 className="font-bold text-slate-900 text-xs mt-0.5 truncate">
-                        {item.itemName}
-                      </h4>
+                        <span className="inline-flex items-center rounded-md bg-sky-50 border border-sky-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-700 shrink-0">
+                          {item.clientId && item.clientId !== 'N/A' ? item.clientId : (item.client_id ? `HC${item.client_id}` : '-')}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <h4 className="font-bold text-slate-900 text-xs break-words">
+                          {item.itemName}
+                        </h4>
+                        {item.modular_type && (
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border ${
+                              item.modular_type === 'Full'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-sky-50 text-sky-700 border-sky-200'
+                            }`}
+                          >
+                            {item.modular_type}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1.5 space-y-0.5 text-[11px]">
+                        <p className="text-slate-700 flex items-start gap-1">
+                          <User className="w-3 h-3 text-sky-600 shrink-0 mt-0.5" />
+                          <span>
+                            <span className="font-semibold">PM:</span> {item.project_manager || '-'}
+                          </span>
+                        </p>
+                        <p className="text-slate-500 flex items-start gap-1">
+                          <MapPin className="w-3 h-3 text-rose-500 shrink-0 mt-0.5" />
+                          <span className="break-words">
+                            <span className="font-semibold text-slate-600">Address:</span> {item.client_address || '-'}
+                          </span>
+                        </p>
+                      </div>
                     </div>
                   </div>
 
                   <div className="flex flex-col items-end space-y-1 shrink-0">
                     <span
-                      className={`px-2.5 py-1 rounded-md text-white text-[10px] font-extrabold uppercase shadow-xs flex items-center space-x-1 ${
-                        statusLower === 'approved' || statusLower === 'received'
+                      className={`px-2.5 py-0.5 rounded-md text-white text-[10px] font-extrabold uppercase shadow-xs flex items-center space-x-1 ${
+                        statusLower === 'approved'
                           ? 'bg-emerald-600'
-                          : 'bg-amber-500'
+                          : statusLower === 'reject'
+                            ? 'bg-red-600'
+                            : 'bg-amber-500'
                       }`}
                     >
-                      {statusLower === 'approved' || statusLower === 'received' ? (
+                      {statusLower === 'approved' ? (
                         <CheckCircle2 className="w-3 h-3" />
+                      ) : statusLower === 'reject' ? (
+                        <XCircle className="w-3 h-3" />
                       ) : (
                         <Clock className="w-3 h-3" />
                       )}
-                      <span>{item.status || 'Pending'}</span>
+                      <span>
+                        {statusLower === 'approved'
+                          ? 'Accepted'
+                          : statusLower === 'reject'
+                            ? 'Rejected'
+                            : item.status || 'Pending'}
+                      </span>
                     </span>
 
-                    {queryCount > 0 && (
+                    {isApproved && (
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center space-x-1 border ${
+                          isFieldChecked
+                            ? 'bg-sky-100 text-sky-800 border-sky-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        <Truck className="w-3 h-3" />
+                        <span>{isFieldChecked ? 'Field Dispatched' : 'Field Check Pending'}</span>
+                      </span>
+                    )}
+
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                        isReceivedDone
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {isReceivedDone ? `Received${item.recived_date ? ` (${item.recived_date.slice(0, 10)})` : ''}` : 'Not Received'}
+                    </span>
+
+                    {queryCount > 0 && (effectivePerms.step5_query || effectivePerms.step6_resolve_query) && (
                       <button
                         onClick={() => toggleQueries(item.id)}
                         className="text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-full flex items-center space-x-1 transition-colors cursor-pointer"
@@ -683,7 +1786,7 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                   </div>
 
                   <div>
-                    <span className="text-slate-400 block text-[10px] font-semibold">Approved Date</span>
+                    <span className="text-slate-400 block text-[10px] font-semibold">Accepted Date</span>
                     <span className="font-medium text-slate-700">
                       {item.status_approve_date || 'N/A'}
                     </span>
@@ -697,6 +1800,35 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                   </div>
                 </div>
 
+                {statusLower === 'reject' && item.remark && (
+                  <div className="bg-red-50 border border-red-200 rounded-lg p-2 text-[11px] text-red-700">
+                    <strong>Rejection Remark:</strong> {item.remark}
+                  </div>
+                )}
+
+                {renderProofStrip('Step 2: Acceptance Proof', item.approve_media, 'emerald')}
+
+                {(isFieldChecked || (item.field_dispatch_media && item.field_dispatch_media.length > 0) || item.field_dispatch_remark) && (
+                  <div className="space-y-1.5">
+                    {renderProofStrip('Step 3: Field Check Proof', item.field_dispatch_media, 'sky')}
+                    {(item.field_dispatch_remark || item.field_dispatch_by_name) && (
+                      <div className="bg-sky-50/70 border border-sky-200 rounded-lg p-2 text-[11px] text-slate-700 space-y-0.5">
+                        {item.field_dispatch_remark && (
+                          <div><strong>Field Remark:</strong> {item.field_dispatch_remark}</div>
+                        )}
+                        {(item.field_dispatch_by_name || item.field_dispatch_at) && (
+                          <div className="text-[10px] text-slate-500">
+                            Checked by: {item.field_dispatch_by_name || 'User'}
+                            {item.field_dispatch_at ? ` (${item.field_dispatch_at})` : ''}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {renderProofStrip('Step 4: Item Received Proof', item.received_media, 'amber')}
+
                 {/* Queries Thread (Collapsible Accordion) */}
                 {isQueriesExpanded && queryList.length > 0 && (
                   <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3 space-y-2.5 animate-in fade-in duration-200">
@@ -705,112 +1837,404 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                         <MessageSquare className="w-3.5 h-3.5 text-rose-600" />
                         <span>Dispatch Queries Thread ({queryList.length})</span>
                       </span>
-                      <button
-                        onClick={() => {
-                          setQueryModalItem(item);
-                          setQueryRemark('');
-                        }}
-                        className="text-[10px] font-bold text-rose-700 hover:text-rose-900 bg-white border border-rose-300 px-2 py-0.5 rounded transition-colors cursor-pointer flex items-center space-x-1"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>Add Query</span>
-                      </button>
+                      {effectivePerms.step5_query && canRaiseQueryOnItem && (
+                        <button
+                          type="button"
+                          onClick={() => openAddQueryModal(item)}
+                          className="text-[10px] font-bold text-rose-700 hover:text-rose-900 bg-white border border-rose-300 px-2 py-0.5 rounded transition-colors cursor-pointer flex items-center space-x-1"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Add Query</span>
+                        </button>
+                      )}
                     </div>
 
-                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1 text-xs">
-                      {queryList.map((q) => (
-                        <div
-                          key={q.id}
-                          className="bg-white p-2.5 rounded-lg border border-rose-200 shadow-2xs space-y-1"
-                        >
-                          <div className="flex items-center justify-between text-[10px]">
-                            <span className="font-bold text-slate-800 flex items-center space-x-1">
-                              <User className="w-3 h-3 text-rose-500" />
-                              <span>{q.uploaded_by_name || 'Staff User'}</span>
-                            </span>
-                            <span className="text-slate-400 font-mono">
-                              {q.created_date || ''}
-                            </span>
-                          </div>
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs">
+                      {queryList.map((q) => {
+                        const mediaKind = getMediaKind(q.file_name || q.file_url);
+                        const boxLabel =
+                          q.query_type === 'Validation Error / Additional Requirement'
+                            ? 'Box No or Area'
+                            : 'Box No';
+                        const isQueryResolved = (q.status || 'Pending') === 'Resolved';
+                        const canShowResolveBtn =
+                          !isQueryResolved &&
+                          Boolean(effectivePerms.step6_resolve_query) &&
+                          (activeStepTab === 'step6' || activeStepTab === 'overview');
 
-                          <p className="text-slate-700 text-xs font-medium pl-1 leading-relaxed">
-                            {q.remarks}
-                          </p>
-
-                          {q.file_url && (
-                            <div className="pt-1 flex items-center space-x-1">
-                              <button
-                                onClick={() => openUrl(q.file_url)}
-                                className="text-[10px] font-bold text-sky-600 hover:underline flex items-center space-x-1 bg-sky-50 px-2 py-0.5 rounded border border-sky-200 cursor-pointer"
-                              >
-                                <Paperclip className="w-3 h-3 text-sky-500" />
-                                <span className="truncate max-w-[200px]">{q.file_name || 'Attached File'}</span>
-                                <ExternalLink className="w-3 h-3 shrink-0" />
-                              </button>
+                        return (
+                          <div
+                            key={q.id}
+                            className={`bg-white p-2.5 rounded-lg border shadow-2xs space-y-1.5 ${
+                              isQueryResolved ? 'border-emerald-300' : 'border-rose-200'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[10px]">
+                              <span className="font-bold text-slate-800 flex items-center space-x-1">
+                                <User className="w-3 h-3 text-rose-500" />
+                                <span>{q.uploaded_by_name || 'Staff User'}</span>
+                              </span>
+                              <div className="flex items-center space-x-1.5">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded font-bold text-[9px] uppercase ${
+                                    isQueryResolved
+                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                      : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                  }`}
+                                >
+                                  {isQueryResolved ? 'Resolved' : 'Pending'}
+                                </span>
+                                <span className="text-slate-400 font-mono">
+                                  {q.created_date || ''}
+                                </span>
+                              </div>
                             </div>
-                          )}
-                        </div>
-                      ))}
+
+                            {q.query_type && (
+                              <div>
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                  {q.query_type}
+                                </span>
+                              </div>
+                            )}
+
+                            {(q.box_no || q.received_size || q.required_size || q.reason_of_requirement) && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-slate-50 border border-slate-200 rounded-md p-2 text-[11px]">
+                                {q.box_no && (
+                                  <div>
+                                    <span className="text-slate-500 font-semibold">{boxLabel}: </span>
+                                    <span className="text-slate-800 font-bold">{q.box_no}</span>
+                                  </div>
+                                )}
+                                {q.received_size && (
+                                  <div>
+                                    <span className="text-slate-500 font-semibold">Received Size: </span>
+                                    <span className="text-slate-800 font-bold">{q.received_size}</span>
+                                  </div>
+                                )}
+                                {q.required_size && (
+                                  <div>
+                                    <span className="text-slate-500 font-semibold">Required Size: </span>
+                                    <span className="text-slate-800 font-bold">{q.required_size}</span>
+                                  </div>
+                                )}
+                                {q.reason_of_requirement && (
+                                  <div className="sm:col-span-2">
+                                    <span className="text-slate-500 font-semibold">Reason of Requirement: </span>
+                                    <span className="text-slate-800">{q.reason_of_requirement}</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            <p className="text-slate-700 text-xs font-medium pl-0.5 leading-relaxed">
+                              {q.remarks}
+                            </p>
+
+                            {q.file_url && (
+                              <div className="pt-0.5 flex flex-wrap items-center gap-1.5">
+                                {mediaKind === 'video' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewMedia({
+                                        url: q.file_url!,
+                                        fileName: q.file_name || 'Video Attachment',
+                                        kind: 'video',
+                                      })
+                                    }
+                                    className="text-[10px] font-bold text-purple-700 hover:bg-purple-100 flex items-center space-x-1 bg-purple-50 px-2.5 py-1 rounded border border-purple-200 cursor-pointer"
+                                  >
+                                    <Video className="w-3 h-3 text-purple-600" />
+                                    <span>Play Video</span>
+                                  </button>
+                                ) : mediaKind === 'image' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewMedia({
+                                        url: q.file_url!,
+                                        fileName: q.file_name || 'Image Attachment',
+                                        kind: 'image',
+                                      })
+                                    }
+                                    className="text-[10px] font-bold text-sky-700 hover:bg-sky-100 flex items-center space-x-1 bg-sky-50 px-2.5 py-1 rounded border border-sky-200 cursor-pointer"
+                                  >
+                                    <Eye className="w-3 h-3 text-sky-600" />
+                                    <span>View Image</span>
+                                  </button>
+                                ) : null}
+
+                                <button
+                                  type="button"
+                                  onClick={() => openUrl(q.file_url)}
+                                  className="text-[10px] font-bold text-slate-600 hover:underline flex items-center space-x-1 bg-slate-50 px-2 py-1 rounded border border-slate-200 cursor-pointer"
+                                >
+                                  <Paperclip className="w-3 h-3 text-slate-500" />
+                                  <span className="truncate max-w-[180px]">{q.file_name || 'Attached File'}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                </button>
+                              </div>
+                            )}
+
+                            {isQueryResolved && (
+                              <div className="bg-emerald-50 border border-emerald-200 rounded-md p-2 space-y-1 text-[11px] text-emerald-900">
+                                <div className="font-bold flex items-center space-x-1">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  <span>Resolution: {q.resolve_remarks || 'Marked Resolved'}</span>
+                                </div>
+                                <div className="text-[10px] text-emerald-700">
+                                  Resolved by: {q.resolved_by_name || 'Staff'}
+                                  {q.resolved_at ? ` (${q.resolved_at})` : ''}
+                                </div>
+                                {q.resolve_media && q.resolve_media.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    {q.resolve_media.map((rm, rIdx) => {
+                                      const rUrl = rm.url || rm.path;
+                                      const rKind = rm.is_video
+                                        ? 'video'
+                                        : rm.is_image
+                                          ? 'image'
+                                          : getMediaKind(rm.fileName || rUrl);
+                                      return rKind === 'image' ? (
+                                        <button
+                                          key={rIdx}
+                                          type="button"
+                                          onClick={() => setPreviewMedia({ url: rUrl, fileName: rm.fileName || 'Proof', kind: 'image' })}
+                                          className="w-10 h-10 rounded border border-emerald-300 overflow-hidden bg-white cursor-pointer"
+                                        >
+                                          <img src={rUrl} alt={rm.fileName} className="w-full h-full object-cover" />
+                                        </button>
+                                      ) : rKind === 'video' ? (
+                                        <button
+                                          key={rIdx}
+                                          type="button"
+                                          onClick={() => setPreviewMedia({ url: rUrl, fileName: rm.fileName || 'Video', kind: 'video' })}
+                                          className="px-2 py-0.5 rounded bg-purple-600 text-white text-[10px] font-bold flex items-center space-x-1 cursor-pointer"
+                                        >
+                                          <Video className="w-3 h-3" />
+                                          <span>Video</span>
+                                        </button>
+                                      ) : (
+                                        <button
+                                          key={rIdx}
+                                          type="button"
+                                          onClick={() => openUrl(rUrl)}
+                                          className="px-2 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold flex items-center space-x-1 cursor-pointer"
+                                        >
+                                          <FileText className="w-3 h-3" />
+                                          <span className="truncate max-w-[120px]">{rm.fileName || 'File'}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {canShowResolveBtn && (
+                              <div className="pt-1 flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => openResolveQueryModal(item, q)}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-[11px] flex items-center space-x-1 shadow-2xs cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Resolve Query</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
                 {/* Action Bar */}
                 <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {hasUploadFiles ? (
-                      item.upload_file!.map((fUrl, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => openUrl(fUrl)}
-                          className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg text-xs flex items-center space-x-1.5 shadow-xs transition-colors cursor-pointer"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>View Doc #{idx + 1}</span>
-                          <ExternalLink className="w-3 h-3 opacity-80" />
-                        </button>
-                      ))
+                      item.upload_file!.map((fUrl, idx) => {
+                        const docKind = getMediaKind(fUrl);
+                        if (docKind === 'video' || docKind === 'image') {
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() =>
+                                setPreviewMedia({
+                                  url: fUrl,
+                                  fileName: `${item.itemName || 'Dispatch'} #${idx + 1}`,
+                                  kind: docKind,
+                                })
+                              }
+                              className={`px-3 py-1.5 text-white font-bold rounded-lg text-xs flex items-center space-x-1.5 shadow-xs transition-colors cursor-pointer ${
+                                docKind === 'video'
+                                  ? 'bg-purple-600 hover:bg-purple-700'
+                                  : 'bg-sky-600 hover:bg-sky-700'
+                              }`}
+                            >
+                              {docKind === 'video' ? (
+                                <Video className="w-3.5 h-3.5" />
+                              ) : (
+                                <ImageIcon className="w-3.5 h-3.5" />
+                              )}
+                              <span>{docKind === 'video' ? `Video #${idx + 1}` : `Photo #${idx + 1}`}</span>
+                            </button>
+                          );
+                        }
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => openUrl(fUrl)}
+                            className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg text-xs flex items-center space-x-1.5 shadow-xs transition-colors cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>View Doc #{idx + 1}</span>
+                            <ExternalLink className="w-3 h-3 opacity-80" />
+                          </button>
+                        );
+                      })
                     ) : item.imageUrl && item.imageUrl !== '#' ? (
-                      <button
-                        onClick={() => openUrl(item.imageUrl)}
-                        className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg text-xs flex items-center space-x-1.5 shadow-xs transition-colors cursor-pointer"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>View Attachment</span>
-                        <ExternalLink className="w-3 h-3 opacity-80" />
-                      </button>
+                      (() => {
+                        const singleKind = getMediaKind(item.imageUrl);
+                        if (singleKind === 'video' || singleKind === 'image') {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewMedia({
+                                  url: item.imageUrl!,
+                                  fileName: item.itemName || 'Attachment',
+                                  kind: singleKind,
+                                })
+                              }
+                              className={`px-3 py-1.5 text-white font-bold rounded-lg text-xs flex items-center space-x-1.5 shadow-xs transition-colors cursor-pointer ${
+                                singleKind === 'video'
+                                  ? 'bg-purple-600 hover:bg-purple-700'
+                                  : 'bg-sky-600 hover:bg-sky-700'
+                              }`}
+                            >
+                              {singleKind === 'video' ? (
+                                <Video className="w-3.5 h-3.5" />
+                              ) : (
+                                <ImageIcon className="w-3.5 h-3.5" />
+                              )}
+                              <span>{singleKind === 'video' ? 'View Video' : 'View Photo'}</span>
+                            </button>
+                          );
+                        }
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => openUrl(item.imageUrl)}
+                            className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg text-xs flex items-center space-x-1.5 shadow-xs transition-colors cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>View Attachment</span>
+                            <ExternalLink className="w-3 h-3 opacity-80" />
+                          </button>
+                        );
+                      })()
                     ) : (
                       <span className="text-[11px] text-slate-400 italic">No File Attached</span>
                     )}
                   </div>
 
-                  <div className="flex items-center space-x-1.5">
-                    {/* Checkmark Button -> Opens Received Status modal */}
-                    <button
-                      onClick={() => {
-                        setStatusModalItem(item);
-                        setReceivedChoice('Select');
-                      }}
-                      className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-lg text-xs flex items-center space-x-1 cursor-pointer shadow-xs transition-colors"
-                      title="Dispatch Received Status"
-                    >
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                      <span className="hidden sm:inline">Received?</span>
-                    </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {/* Step 2: Accept / Reject Button (Locked after Accept or Reject) */}
+                    {effectivePerms.step2_approve && (activeStepTab === 'step2' || activeStepTab === 'overview') && (
+                      <button
+                        type="button"
+                        disabled={isStep2Done}
+                        onClick={() => openApproveModal(item)}
+                        className={`px-2.5 py-1.5 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold rounded-lg text-xs flex items-center space-x-1 cursor-pointer shadow-xs transition-colors ${
+                          isRejected ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>{isApproved ? 'Accepted' : isRejected ? 'Rejected' : 'Accept / Reject'}</span>
+                      </button>
+                    )}
 
-                    {/* Speech Bubble Button -> Opens Add Item Query modal */}
-                    <button
-                      onClick={() => {
-                        setQueryModalItem(item);
-                        setQueryRemark('');
-                        setSelectedFile(null);
-                      }}
-                      className="px-3 py-1.5 bg-rose-500 hover:bg-rose-600 text-white font-bold rounded-lg text-xs flex items-center space-x-1.5 cursor-pointer shadow-xs transition-colors"
-                      title="Add Query to Dispatch"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>Add Query</span>
-                    </button>
+                    {/* Step 3: Field Dispatcher Check Button (Locked once Field Dispatched) */}
+                    {effectivePerms.step3_field_check && (activeStepTab === 'step3' || activeStepTab === 'overview') && (
+                      isApproved ? (
+                        isFieldChecked ? (
+                          <span className="px-2.5 py-1.5 bg-sky-50 text-sky-700 border border-sky-200 rounded-lg text-[11px] font-bold flex items-center space-x-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Field Dispatched</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openFieldCheckModal(item)}
+                            className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs flex items-center space-x-1 cursor-pointer shadow-xs transition-colors"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>Field Check</span>
+                          </button>
+                        )
+                      ) : (
+                        <span className="px-2 py-1 bg-amber-50 text-amber-700 border border-amber-200 rounded text-[10px] font-semibold">
+                          Waiting Acceptance
+                        </span>
+                      )
+                    )}
+
+                    {/* Step 4: Dispatch Status Button (Locked once Received) */}
+                    {effectivePerms.step4_status && (activeStepTab === 'step4' || activeStepTab === 'overview') && (
+                      isApproved && isFieldChecked ? (
+                        isReceivedDone ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="px-2.5 py-1.5 bg-emerald-600 opacity-75 cursor-not-allowed text-white font-bold rounded-lg text-xs flex items-center space-x-1 shadow-xs"
+                            title="Locked: Item already marked Received"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Received</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openStatusModal(item)}
+                            className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-lg text-xs flex items-center space-x-1 cursor-pointer shadow-xs transition-colors"
+                            title="Dispatch Status (Item Received)"
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            <span>Dispatch Status</span>
+                          </button>
+                        )
+                      ) : (
+                        <span className="px-2 py-1 bg-slate-100 text-slate-600 border border-slate-200 rounded text-[10px] font-semibold flex items-center space-x-1">
+                          <Lock className="w-3 h-3" />
+                          <span>{!isApproved ? 'Waiting Acceptance' : 'Pending Field Check'}</span>
+                        </span>
+                      )
+                    )}
+
+                    {/* Step 5: Add Query Button (Requires Step 4 Approved + Received) */}
+                    {effectivePerms.step5_query && (activeStepTab === 'step5' || activeStepTab === 'overview') && (
+                      canRaiseQueryOnItem ? (
+                        <button
+                          type="button"
+                          onClick={() => openAddQueryModal(item)}
+                          className="px-3 py-1.5 bg-rose-500 hover:bg-rose-600 text-white font-bold rounded-lg text-xs flex items-center space-x-1.5 cursor-pointer shadow-xs transition-colors"
+                          title="Add Query to Dispatch"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Add Query</span>
+                        </button>
+                      ) : (
+                        <span className="px-2 py-1 bg-slate-100 text-slate-500 border border-slate-200 rounded text-[10px] font-semibold flex items-center space-x-1">
+                          <Lock className="w-3 h-3" />
+                          <span>Needs Step 4 Received</span>
+                        </span>
+                      )
+                    )}
                   </div>
                 </div>
               </div>
@@ -906,120 +2330,674 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
         </div>
       </div>
 
-      {/* ================= MODAL 1: ADD DISPATCH QUERY (Red Header) ================= */}
-      {queryModalItem && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
-            {/* Red Title Banner matching design */}
-            <div className="bg-red-500 px-4 py-3 text-white flex items-center justify-between">
+      {/* ================= MODAL 1: ADD DISPATCH QUERY (Red Header, Native Dialog) ================= */}
+      <dialog
+        ref={queryDialogRef}
+        aria-labelledby="add-dispatch-query-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          closeAddQueryModal();
+        }}
+        className="m-auto p-0 rounded-xl max-w-md w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
+      >
+        {queryModalItem && (
+          <div className="max-h-[90dvh] flex flex-col">
+            {/* Red Title Banner matching web design */}
+            <div className="bg-red-500 px-4 py-3 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center space-x-2">
                 <MessageSquare className="w-4 h-4" />
-                <h3 className="text-sm font-bold tracking-wide">Add Dispatch Query</h3>
+                <h1 id="add-dispatch-query-title" className="text-sm font-bold tracking-wide">
+                  Add Item Query
+                </h1>
               </div>
               <button
-                onClick={() => setQueryModalItem(null)}
-                className="text-white/80 hover:text-white cursor-pointer font-bold text-base"
+                type="button"
+                onClick={closeAddQueryModal}
+                aria-label="Close Add Item Query modal"
+                className="text-white/85 hover:text-white cursor-pointer font-bold text-base px-1"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleQuerySubmit} className="p-4 space-y-4 text-xs">
-              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-1">
+            <form onSubmit={handleQuerySubmit} className="p-4 space-y-3.5 text-xs overflow-y-auto">
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-0.5">
                 <div className="text-[10px] text-slate-400 uppercase font-bold">Dispatch Item Details</div>
-                <div className="font-bold text-slate-800">{queryModalItem.itemName}</div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-slate-800">{queryModalItem.itemName}</span>
+                  {queryModalItem.modular_type && (
+                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${queryModalItem.modular_type === 'Full' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
+                      {queryModalItem.modular_type}
+                    </span>
+                  )}
+                </div>
                 <div className="text-[11px] text-slate-500">
                   Client: <span className="font-semibold text-slate-700">{queryModalItem.clientName}</span> ({queryModalItem.clientId}) | Dispatch ID: #{queryModalItem.id}
                 </div>
               </div>
 
+              {queryFormError && (
+                <div
+                  role="alert"
+                  className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 flex items-start space-x-2 text-[11px] font-medium"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                  <span>{queryFormError}</span>
+                </div>
+              )}
+
+              {/* Dropdown ABOVE Remarks */}
               <div>
-                <label className="block text-slate-700 font-bold mb-1.5">
-                  Remarks / Query Message <span className="text-red-500">*</span>
+                <label htmlFor="dq-query-type" className="block text-slate-700 font-bold mb-1">
+                  Query Type <span className="text-red-500" aria-hidden="true">*</span>
+                </label>
+                <select
+                  id="dq-query-type"
+                  name="query_type"
+                  value={queryType}
+                  onChange={(e) => handleQueryTypeChange(e.target.value)}
+                  required
+                  autoFocus
+                  className="w-full min-h-[42px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-red-500 cursor-pointer"
+                >
+                  <option value="">-- Select Query Type --</option>
+                  {DISPATCH_QUERY_TYPES.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Conditional Fields for Option 1 */}
+              {queryType === 'Size Issue — Cut list Error' && (
+                <div className="bg-amber-50/70 border border-amber-200 rounded-lg p-3 space-y-2.5">
+                  <div>
+                    <label htmlFor="dq-box-no" className="block text-slate-700 font-bold mb-1">
+                      Box No <span className="text-red-500" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="dq-box-no"
+                      type="text"
+                      name="box_no"
+                      value={boxNo}
+                      onChange={(e) => {
+                        setBoxNo(e.target.value);
+                        setQueryFormError('');
+                      }}
+                      placeholder="Enter Box No"
+                      required
+                      className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="dq-received-size" className="block text-slate-700 font-bold mb-1">
+                        Received Size <span className="text-red-500" aria-hidden="true">*</span>
+                      </label>
+                      <input
+                        id="dq-received-size"
+                        type="text"
+                        name="received_size"
+                        value={receivedSize}
+                        onChange={(e) => {
+                          setReceivedSize(e.target.value);
+                          setQueryFormError('');
+                        }}
+                        placeholder="e.g. 600x450 mm"
+                        required
+                        className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="dq-required-size-opt1" className="block text-slate-700 font-bold mb-1">
+                        Required Size <span className="text-red-500" aria-hidden="true">*</span>
+                      </label>
+                      <input
+                        id="dq-required-size-opt1"
+                        type="text"
+                        name="required_size"
+                        value={requiredSize}
+                        onChange={(e) => {
+                          setRequiredSize(e.target.value);
+                          setQueryFormError('');
+                        }}
+                        placeholder="e.g. 650x450 mm"
+                        required
+                        className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Conditional Fields for Option 2 */}
+              {queryType === 'Validation Error / Additional Requirement' && (
+                <div className="bg-sky-50/70 border border-sky-200 rounded-lg p-3 space-y-2.5">
+                  <div>
+                    <label htmlFor="dq-box-no-area" className="block text-slate-700 font-bold mb-1">
+                      Box No or Area <span className="text-red-500" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="dq-box-no-area"
+                      type="text"
+                      name="box_no_or_area"
+                      value={boxNoOrArea}
+                      onChange={(e) => {
+                        setBoxNoOrArea(e.target.value);
+                        setQueryFormError('');
+                      }}
+                      placeholder="Enter Box No or Area (e.g. Kitchen Tall Unit)"
+                      required
+                      className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="dq-reason" className="block text-slate-700 font-bold mb-1">
+                      Reason of Requirement <span className="text-red-500" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="dq-reason"
+                      type="text"
+                      name="reason_of_requirement"
+                      value={reasonOfRequirement}
+                      onChange={(e) => {
+                        setReasonOfRequirement(e.target.value);
+                        setQueryFormError('');
+                      }}
+                      placeholder="Enter reason of requirement"
+                      required
+                      className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="dq-required-size-opt2" className="block text-slate-700 font-bold mb-1">
+                      Required Size <span className="text-red-500" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="dq-required-size-opt2"
+                      type="text"
+                      name="required_size"
+                      value={requiredSize}
+                      onChange={(e) => {
+                        setRequiredSize(e.target.value);
+                        setQueryFormError('');
+                      }}
+                      placeholder="Enter required size"
+                      required
+                      className="w-full min-h-[40px] bg-white border border-slate-300 rounded-md px-2.5 py-2 text-xs text-slate-800 focus:outline-none focus:border-red-500"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Remarks */}
+              <div>
+                <label htmlFor="dq-remarks" className="block text-slate-700 font-bold mb-1">
+                  Remarks <span className="text-red-500" aria-hidden="true">*</span>
                 </label>
                 <textarea
+                  id="dq-remarks"
+                  name="remarks"
                   rows={3}
                   value={queryRemark}
-                  onChange={(e) => setQueryRemark(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-md p-2.5 text-xs text-slate-800 focus:outline-none focus:border-red-500 shadow-2xs resize-none"
+                  onChange={(e) => {
+                    setQueryRemark(e.target.value);
+                    setQueryFormError('');
+                  }}
+                  className="w-full bg-white border border-slate-300 rounded-md p-2.5 text-xs text-slate-800 focus:outline-none focus:border-red-500 shadow-2xs resize-y"
                   placeholder="Enter dispatch query remarks..."
                   required
                 />
               </div>
 
+              {/* Mandatory Upload File (Image, Video, PDF) with Live Processing Progress Bar */}
               <div>
-                <label className="block text-slate-700 font-bold mb-1.5">
-                  Upload File <span className="text-slate-400 font-normal">(Optional)</span>
+                <label htmlFor="dq-file-upload" className="block text-slate-700 font-bold mb-1">
+                  Upload File <span className="text-red-500" aria-hidden="true">*</span>
+                  <span className="text-slate-400 font-normal ml-1">(Image, Video, or PDF — Mandatory)</span>
                 </label>
-                <div className="border border-slate-300 rounded-md p-2 bg-white">
-                  <input
-                    type="file"
-                    onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                    className="block w-full text-xs text-slate-500 file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
-                  />
-                  {selectedFile && (
-                    <div className="mt-1.5 text-[11px] text-emerald-600 font-semibold flex items-center space-x-1">
-                      <Paperclip className="w-3 h-3" />
-                      <span>Selected: {selectedFile.name}</span>
+                <div className="border border-slate-300 rounded-lg p-2.5 bg-slate-50/60 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      id="dq-file-upload"
+                      type="file"
+                      accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp"
+                      onChange={handleQueryFileChange}
+                      className="block w-full text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-red-50 file:text-red-700 hover:file:bg-red-100 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Live Upload Progress Bar & Processing Status */}
+                  {uploadState !== 'idle' && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className={`rounded-md border p-2.5 space-y-1.5 ${
+                        uploadState === 'done'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : uploadState === 'error'
+                            ? 'bg-red-50 border-red-200 text-red-700'
+                            : 'bg-sky-50 border-sky-200 text-sky-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                        <span className="flex items-center space-x-1.5 truncate">
+                          {uploadState === 'uploading' && (
+                            <Upload className="w-3.5 h-3.5 animate-pulse text-sky-600 shrink-0" />
+                          )}
+                          {uploadState === 'done' && (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          )}
+                          {uploadState === 'error' && (
+                            <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                          )}
+                          <span className="truncate">
+                            {uploadState === 'error' ? uploadError : uploadStatusText}
+                          </span>
+                        </span>
+                        {uploadState === 'uploading' && (
+                          <span className="font-mono shrink-0">{uploadProgress}%</span>
+                        )}
+                      </div>
+
+                      {uploadState === 'uploading' && (
+                        <div className="space-y-1">
+                          <progress
+                            value={uploadProgress}
+                            max={100}
+                            aria-label="Upload processing progress"
+                            className="w-full h-2 accent-sky-600 rounded overflow-hidden"
+                          />
+                          {uploadTotalBytes > 0 && (
+                            <div className="text-[10px] text-sky-700 flex justify-between">
+                              <span>{formatBytes(uploadLoadedBytes)} uploaded</span>
+                              <span>Total: {formatBytes(uploadTotalBytes)}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {uploadState === 'error' && selectedFile && queryModalItem && (
+                        <button
+                          type="button"
+                          onClick={() => startMediaUpload(selectedFile, queryModalItem)}
+                          className="text-[11px] font-bold text-red-700 underline hover:text-red-900 cursor-pointer"
+                        >
+                          Retry Upload
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Selected / Uploaded Media Preview */}
+                  {selectedFile && localPreviewUrl && uploadState !== 'error' && (
+                    <div className="bg-white border border-slate-200 rounded-md p-2 space-y-1.5">
+                      {getMediaKind(selectedFile.name) === 'video' ? (
+                        <video
+                          src={localPreviewUrl}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="w-full max-h-44 rounded bg-black object-contain"
+                        />
+                      ) : getMediaKind(selectedFile.name) === 'image' ? (
+                        <img
+                          src={localPreviewUrl}
+                          alt={selectedFile.name}
+                          className="w-full max-h-40 rounded object-contain bg-slate-50"
+                        />
+                      ) : (
+                        <div className="flex items-center space-x-2 text-[11px] text-slate-700 py-1 px-1.5">
+                          <FileText className="w-4 h-4 text-red-500 shrink-0" />
+                          <span className="truncate font-semibold">{selectedFile.name}</span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               </div>
 
-              <div className="pt-2 flex items-center justify-end space-x-2">
-                <button
-                  type="button"
-                  onClick={() => setQueryModalItem(null)}
-                  className="px-4 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingQuery || !queryRemark.trim()}
-                  className="px-5 py-2 bg-red-500 hover:bg-red-600 disabled:opacity-50 text-white font-bold rounded text-xs transition-colors shadow-sm cursor-pointer flex items-center space-x-1.5"
-                >
-                  {isSubmittingQuery ? (
-                    <>
-                      <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Sending...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Submit Query</span>
-                    </>
-                  )}
-                </button>
+              <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-slate-100">
+                <span className="text-[10px] text-slate-500">
+                  {uploadState === 'uploading'
+                    ? 'Uploading file — Submit enables once finished.'
+                    : !isQueryFormReady
+                      ? 'Complete required fields & upload file to submit.'
+                      : 'Ready to submit.'}
+                </span>
+
+                <div className="flex items-center justify-end space-x-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={closeAddQueryModal}
+                    className="px-4 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!isQueryFormReady}
+                    className="px-5 py-2 bg-red-500 hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded text-xs transition-colors shadow-sm cursor-pointer flex items-center space-x-1.5"
+                  >
+                    {isSubmittingQuery ? (
+                      <>
+                        <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Submitting...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Submit Query</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </dialog>
 
-      {/* ================= MODAL 2: DISPATCH STATUS ("Item Received ? Yes / No") (Orange Header) ================= */}
-      {statusModalItem && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-xs w-full overflow-hidden shadow-2xl border border-slate-200 animate-in zoom-in-95 duration-150">
-            {/* Orange Title Banner */}
-            <div className="bg-orange-500 px-4 py-2.5 text-white flex items-center justify-between">
-              <h3 className="text-sm font-bold tracking-wide">Dispatch Status</h3>
+      {/* ================= MEDIA PREVIEW MODAL (Video / Image) ================= */}
+      <dialog
+        ref={previewDialogRef}
+        aria-labelledby="dispatch-media-preview-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setPreviewMedia(null);
+        }}
+        className="m-auto p-0 rounded-xl max-w-lg w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
+      >
+        {previewMedia && (
+          <div className="flex flex-col max-h-[90dvh]">
+            <div className="bg-slate-900 px-4 py-3 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center space-x-2 min-w-0">
+                {previewMedia.kind === 'video' ? (
+                  <Video className="w-4 h-4 text-purple-400 shrink-0" />
+                ) : (
+                  <ImageIcon className="w-4 h-4 text-sky-400 shrink-0" />
+                )}
+                <h1 id="dispatch-media-preview-title" className="text-xs font-bold truncate">
+                  {previewMedia.fileName}
+                </h1>
+              </div>
               <button
-                onClick={() => setStatusModalItem(null)}
-                className="text-white/80 hover:text-white cursor-pointer font-bold text-sm"
+                type="button"
+                onClick={() => setPreviewMedia(null)}
+                aria-label="Close media preview"
+                className="text-white/80 hover:text-white cursor-pointer font-bold text-base shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleStatusUpdate} className="p-4 space-y-4 text-xs">
+            <div className="p-3 bg-slate-950 flex items-center justify-center overflow-auto">
+              {previewMedia.kind === 'video' ? (
+                <video
+                  src={previewMedia.url}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full max-h-[65dvh] rounded"
+                />
+              ) : (
+                <img
+                  src={previewMedia.url}
+                  alt={previewMedia.fileName}
+                  className="max-w-full max-h-[65dvh] rounded object-contain"
+                />
+              )}
+            </div>
+
+            <div className="p-3 bg-white border-t border-slate-200 flex items-center justify-between text-xs">
+              <button
+                type="button"
+                onClick={() => openUrl(previewMedia.url)}
+                className="text-sky-600 hover:underline font-semibold flex items-center space-x-1 cursor-pointer"
+              >
+                <span>Open in New Tab</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMedia(null)}
+                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
+      {/* ================= MODAL 2: STEP 2 DISPATCH ITEM APPROVAL ================= */}
+      <dialog
+        ref={approveDialogRef}
+        aria-labelledby="approve-step-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setApproveModalItem(null);
+        }}
+        className="m-auto p-0 rounded-xl max-w-md w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
+      >
+        {approveModalItem && (
+          <div className="max-h-[90dvh] flex flex-col">
+            <div className="bg-emerald-600 px-4 py-3 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center space-x-2">
+                <ShieldCheck className="w-4 h-4" />
+                <h3 id="approve-step-title" className="text-sm font-bold">Dispatch Item Acceptance</h3>
+              </div>
+              <button type="button" onClick={() => setApproveModalItem(null)} className="text-white/80 hover:text-white cursor-pointer font-bold">✕</button>
+            </div>
+            <form onSubmit={handleApproveSubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-slate-900">{approveModalItem.itemName}</span>
+                  {approveModalItem.modular_type && (
+                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${approveModalItem.modular_type === 'Full' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
+                      {approveModalItem.modular_type}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500">{approveModalItem.clientName} ({approveModalItem.clientId})</div>
+              </div>
+
+              {approveError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 text-[11px] font-medium flex items-center space-x-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{approveError}</span>
+                </div>
+              )}
+
               <div>
-                <label className="block text-slate-600 font-medium mb-1.5">
-                  Item Received ?
-                </label>
+                <label className="block text-slate-700 font-bold mb-1">Decision <span className="text-red-500">*</span></label>
+                <select
+                  value={approveDecision}
+                  onChange={(e) => {
+                    setApproveDecision(e.target.value as 'Approved' | 'Reject');
+                    setApproveError('');
+                  }}
+                  className="w-full bg-white border border-slate-300 rounded-md p-2 text-xs font-medium text-slate-800"
+                >
+                  <option value="Approved">Accepted</option>
+                  <option value="Reject">Reject</option>
+                </select>
+              </div>
+
+              {approveDecision === 'Reject' && (
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Rejection Remarks <span className="text-red-500">*</span></label>
+                  <textarea
+                    rows={3}
+                    value={approveRemark}
+                    onChange={(e) => setApproveRemark(e.target.value)}
+                    placeholder="Enter rejection remarks..."
+                    required
+                    className="w-full bg-white border border-slate-300 rounded-md p-2 text-xs text-slate-800"
+                  />
+                </div>
+              )}
+
+              <StepMediaUploaderBox
+                key={`approve-${approveModalItem.id}-${approveModalNonce}`}
+                authToken={authToken}
+                designId={approveModalItem.id}
+                clientId={getNumericClientId(approveModalItem)}
+                step="approve"
+                required={approveDecision === 'Approved'}
+                label="Upload Proof (Photo / Video)"
+                helperText="Upload photo/video. Submit enables once upload completes."
+                uploadedFiles={approveMedia}
+                isUploading={approveUploading}
+                onUploadingChange={setApproveUploading}
+                onUploadedChange={setApproveMedia}
+                onPreview={(url, fileName, kind) => setPreviewMedia({ url, fileName, kind })}
+              />
+
+              <div className="pt-2 flex items-center justify-end space-x-2 border-t border-slate-100">
+                <button type="button" onClick={() => setApproveModalItem(null)} className="px-3.5 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs cursor-pointer">Cancel</button>
+                <button
+                  type="submit"
+                  disabled={approveSubmitting || approveUploading || (approveDecision === 'Approved' && approveMedia.length === 0) || (approveDecision === 'Reject' && !approveRemark.trim())}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded text-xs cursor-pointer"
+                >
+                  {approveSubmitting ? 'Submitting...' : 'Submit'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </dialog>
+
+      {/* ================= MODAL 3: STEP 3 FIELD DISPATCHER CHECK ================= */}
+      <dialog
+        ref={fieldDialogRef}
+        aria-labelledby="field-check-step-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setFieldModalItem(null);
+        }}
+        className="m-auto p-0 rounded-xl max-w-md w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
+      >
+        {fieldModalItem && (
+          <div className="max-h-[90dvh] flex flex-col">
+            <div className="bg-slate-900 px-4 py-3 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center space-x-2">
+                <Truck className="w-4 h-4 text-amber-400" />
+                <h3 id="field-check-step-title" className="text-sm font-bold">Field Dispatcher Check</h3>
+              </div>
+              <button type="button" onClick={() => setFieldModalItem(null)} className="text-white/80 hover:text-white cursor-pointer font-bold">✕</button>
+            </div>
+            <form onSubmit={handleFieldCheckSubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-slate-900">{fieldModalItem.itemName}</span>
+                  {fieldModalItem.modular_type && (
+                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${fieldModalItem.modular_type === 'Full' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
+                      {fieldModalItem.modular_type}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500">{fieldModalItem.clientName} ({fieldModalItem.clientId})</div>
+              </div>
+
+              {fieldError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 text-[11px] font-medium flex items-center space-x-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{fieldError}</span>
+                </div>
+              )}
+
+              <StepMediaUploaderBox
+                key={`field-${fieldModalItem.id}-${fieldModalNonce}`}
+                authToken={authToken}
+                designId={fieldModalItem.id}
+                clientId={getNumericClientId(fieldModalItem)}
+                step="field_check"
+                required={true}
+                label="Upload Field Check Photo / Video"
+                helperText="Upload photo or video proof. Button enables after upload completes."
+                uploadedFiles={fieldMedia}
+                isUploading={fieldUploading}
+                onUploadingChange={setFieldUploading}
+                onUploadedChange={setFieldMedia}
+                onPreview={(url, fileName, kind) => setPreviewMedia({ url, fileName, kind })}
+              />
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Field Dispatch Remarks <span className="text-red-500">*</span></label>
+                <textarea
+                  rows={3}
+                  value={fieldRemark}
+                  onChange={(e) => setFieldRemark(e.target.value)}
+                  placeholder="Enter Field Dispatcher check remarks..."
+                  required
+                  className="w-full bg-white border border-slate-300 rounded-md p-2 text-xs text-slate-800"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end space-x-2 border-t border-slate-100">
+                <button type="button" onClick={() => setFieldModalItem(null)} className="px-3.5 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs cursor-pointer">Cancel</button>
+                <button
+                  type="submit"
+                  disabled={fieldSubmitting || fieldUploading || fieldMedia.length === 0 || !fieldRemark.trim()}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded text-xs cursor-pointer"
+                >
+                  {fieldSubmitting ? 'Submitting...' : 'Submit Field Check'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </dialog>
+
+      {/* ================= MODAL 4: STEP 4 DISPATCH STATUS (Item Received + Photo/Video) ================= */}
+      <dialog
+        ref={statusDialogRef}
+        aria-labelledby="dispatch-status-step-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setStatusModalItem(null);
+        }}
+        className="m-auto p-0 rounded-xl max-w-md w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
+      >
+        {statusModalItem && (
+          <div className="max-h-[90dvh] flex flex-col">
+            <div className="bg-orange-500 px-4 py-3 text-white flex items-center justify-between shrink-0">
+              <h3 id="dispatch-status-step-title" className="text-sm font-bold tracking-wide">Dispatch Status (Item Received)</h3>
+              <button type="button" onClick={() => setStatusModalItem(null)} className="text-white/80 hover:text-white cursor-pointer font-bold">✕</button>
+            </div>
+
+            <form onSubmit={handleStatusUpdate} className="p-4 space-y-3 text-xs overflow-y-auto">
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-slate-900">{statusModalItem.itemName}</span>
+                  {statusModalItem.modular_type && (
+                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${statusModalItem.modular_type === 'Full' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
+                      {statusModalItem.modular_type}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500">{statusModalItem.clientName} ({statusModalItem.clientId})</div>
+              </div>
+
+              {receivedError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 text-[11px] font-medium flex items-center space-x-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{receivedError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Item Received ? <span className="text-red-500">*</span></label>
                 <select
                   value={receivedChoice}
-                  onChange={(e) => setReceivedChoice(e.target.value as 'Select' | 'Yes' | 'No')}
+                  onChange={(e) => {
+                    setReceivedChoice(e.target.value as 'Select' | 'Yes' | 'No');
+                    setReceivedError('');
+                  }}
                   className="w-full bg-white border border-slate-300 rounded-md p-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-orange-500 cursor-pointer"
                 >
                   <option value="Select">Select</option>
@@ -1028,26 +3006,164 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                 </select>
               </div>
 
-              <div className="pt-2 flex items-center justify-end space-x-2">
+              {receivedChoice === 'Yes' && (
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">Received Date</label>
+                  <input
+                    type="date"
+                    value={receivedDate}
+                    onChange={(e) => setReceivedDate(e.target.value)}
+                    className="w-full bg-white border border-slate-300 rounded-md p-2 text-xs text-slate-800"
+                  />
+                </div>
+              )}
+
+              <StepMediaUploaderBox
+                key={`status-${statusModalItem.id}-${statusModalNonce}`}
+                authToken={authToken}
+                designId={statusModalItem.id}
+                clientId={getNumericClientId(statusModalItem)}
+                step="status"
+                required={receivedChoice === 'Yes'}
+                label="Upload Item Received Proof (Photo / Video)"
+                helperText="Mandatory when Item Received is Yes."
+                uploadedFiles={receivedMedia}
+                isUploading={receivedUploading}
+                onUploadingChange={setReceivedUploading}
+                onUploadedChange={setReceivedMedia}
+                onPreview={(url, fileName, kind) => setPreviewMedia({ url, fileName, kind })}
+              />
+
+              <div className="pt-2 flex items-center justify-end space-x-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setStatusModalItem(null)}
-                  className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs hover:bg-slate-50 transition-colors cursor-pointer"
+                  className="px-3.5 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={receivedChoice === 'Select'}
-                  className="px-4 py-1.5 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white font-bold rounded text-xs transition-colors shadow-sm cursor-pointer"
+                  disabled={receivedSubmitting || receivedUploading || receivedChoice === 'Select' || (receivedChoice === 'Yes' && receivedMedia.length === 0)}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded text-xs shadow-sm cursor-pointer"
                 >
-                  Update
+                  {receivedSubmitting ? 'Updating...' : 'Update'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </dialog>
+
+      {/* ================= MODAL 5: STEP 6 RESOLVE ITEM QUERY ================= */}
+      <dialog
+        ref={resolveDialogRef}
+        aria-labelledby="resolve-query-step-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setResolveTarget(null);
+        }}
+        className="m-auto p-0 rounded-xl max-w-md w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
+      >
+        {resolveTarget && (
+          <div className="max-h-[90dvh] flex flex-col">
+            <div className="bg-emerald-600 px-4 py-3 text-white flex items-center justify-between shrink-0">
+              <h3 id="resolve-query-step-title" className="text-sm font-bold tracking-wide">
+                Resolve Item Query
+              </h3>
+              <button
+                type="button"
+                onClick={() => setResolveTarget(null)}
+                className="text-white/80 hover:text-white cursor-pointer font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleResolveQuerySubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-slate-900">{resolveTarget.item.itemName}</span>
+                  {resolveTarget.item.modular_type && (
+                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${resolveTarget.item.modular_type === 'Full' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
+                      {resolveTarget.item.modular_type}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {resolveTarget.item.clientName} ({resolveTarget.item.clientId})
+                </div>
+                {resolveTarget.query.query_type && (
+                  <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                    {resolveTarget.query.query_type}
+                  </span>
+                )}
+                <div className="text-[11px] text-slate-700 pt-1">
+                  <strong>Raised Query:</strong> {resolveTarget.query.remarks}
+                </div>
+              </div>
+
+              {resolveError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 text-[11px] font-medium flex items-center space-x-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{resolveError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  Resolution Remarks <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={resolveRemarks}
+                  onChange={(e) => {
+                    setResolveRemarks(e.target.value);
+                    setResolveError('');
+                  }}
+                  placeholder="Enter action taken / resolution remarks..."
+                  className="w-full bg-white border border-slate-300 rounded-md p-2 text-xs text-slate-800 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <StepMediaUploaderBox
+                key={`resolve-${resolveTarget.query.id}-${resolveModalNonce}`}
+                authToken={authToken}
+                designId={resolveTarget.item.id}
+                queryId={resolveTarget.query.id}
+                clientId={getNumericClientId(resolveTarget.item)}
+                step="resolve_query"
+                required={false}
+                label="Upload Resolution Proof (Optional — Photo / Video / PDF)"
+                helperText="Optional proof upload. Submit enables after upload completes."
+                uploadedFiles={resolveMedia}
+                isUploading={resolveUploading}
+                onUploadingChange={setResolveUploading}
+                onUploadedChange={setResolveMedia}
+                onPreview={(url, fileName, kind) => setPreviewMedia({ url, fileName, kind })}
+              />
+
+              <div className="pt-2 flex items-center justify-end space-x-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setResolveTarget(null)}
+                  className="px-3.5 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resolveSubmitting || resolveUploading || !resolveRemarks.trim()}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded text-xs shadow-sm cursor-pointer"
+                >
+                  {resolveSubmitting ? 'Resolving...' : 'Mark Query Resolved'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 };

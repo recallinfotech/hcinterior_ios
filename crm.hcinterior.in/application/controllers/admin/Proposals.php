@@ -168,6 +168,33 @@ class Proposals extends Admin_Controller
         // 🔹 Fetch proposals
         $fetch_data = $this->datatables->get_datatable_permission(null, $where_in);
 
+        // Batch-fetch lead details & converted client mapping for the current page
+        $lead_map = [];
+        $client_by_lead_map = [];
+        if (!empty($fetch_data)) {
+            $page_lead_ids = array_values(array_unique(array_filter(array_map(function ($p) {
+                return !empty($p->lead_id) ? (int) $p->lead_id : 0;
+            }, $fetch_data))));
+
+            if (!empty($page_lead_ids)) {
+                $lead_rows = $this->db->select('leads_id, contact_name, phone, converted_client_id')
+                    ->where_in('leads_id', $page_lead_ids)
+                    ->get('tbl_leads')
+                    ->result();
+                foreach ($lead_rows as $lr) {
+                    $lead_map[(int) $lr->leads_id] = $lr;
+                }
+
+                $client_rows = $this->db->select('leads_id')
+                    ->where_in('leads_id', $page_lead_ids)
+                    ->get('tbl_client')
+                    ->result();
+                foreach ($client_rows as $cr) {
+                    $client_by_lead_map[(int) $cr->leads_id] = true;
+                }
+            }
+        }
+
         $data = [];
         foreach ($fetch_data as $_key => $v_proposals) {
             if (!empty($v_proposals)) {
@@ -191,7 +218,8 @@ class Proposals extends Admin_Controller
 					//$sub_array[] = strftime(config_item('date_format'), strtotime($v_proposals->expiry_date)) . ' ' . $overdue;
 
                 // Lead details
-                $lead_info = $this->proposal_model->check_by(['leads_id' => $v_proposals->lead_id], 'tbl_leads');
+                $p_lead_id = !empty($v_proposals->lead_id) ? (int) $v_proposals->lead_id : 0;
+                $lead_info = ($p_lead_id > 0 && isset($lead_map[$p_lead_id])) ? $lead_map[$p_lead_id] : null;
                 $lead_name = !empty($lead_info)
                     ? $lead_info->contact_name . " (" . $lead_info->phone . ")"
                     : '-';
@@ -211,28 +239,40 @@ class Proposals extends Admin_Controller
                     }
                 }
 
+                // Converted-to-client quotations: no Edit/Delete, only PDF & View actions
+                $is_converted_client = (
+                    (!empty($lead_info) && !empty($lead_info->converted_client_id)) ||
+                    !empty($v_proposals->client_id) ||
+                    ($p_lead_id > 0 && !empty($client_by_lead_map[$p_lead_id]))
+                );
+
                 // Actions
-                $action  = btn_edit('admin/proposals/createnewproposal/edit_proposals/' . $v_proposals->id) . ' ';
+                $action = '';
+                if (!$is_converted_client) {
+                    $action .= btn_edit('admin/proposals/createnewproposal/edit_proposals/' . $v_proposals->id) . ' ';
+                }
                 $action .= '<a href="' . base_url("admin/proposals/pdf/generate_pdf/" . $v_proposals->id) . '" 
-                    class="btn btn-xs btn-danger" title="Download PDF" target="_blank">
+                    class="btn btn-xs btn-danger" title="View PDF" target="_blank">
                     <i class="fa fa-file-pdf-o"></i></a> ';
                 $action .= btn_view('admin/proposals/view/proposal/' . $v_proposals->id) . ' ';
-                $action .= ajax_anchor(
-                    base_url("admin/proposals/delete/delete_proposals/$v_proposals->id"),
-                    "<i class='btn btn-xs btn-danger fa fa-trash-o'></i>",
-                    [
-                        "title" => lang('delete'),
-                        "data-fade-out-on-success" => "#table_" . $_key
-                    ]
-                );
-                if($v_proposals->exclusive_product) {
-              $action .= '<a href="#" 
-    class="btn btn-xs btn-warning open-exclusive-modal" 
-    data-proposal-id="' . $v_proposals->id . '" 
-    data-toggle="modal" 
-    data-target="#exclusive_product">
-    <i class="fa fa-edit"></i>
-</a>';
+                if (!$is_converted_client) {
+                    $action .= ajax_anchor(
+                        base_url("admin/proposals/delete/delete_proposals/$v_proposals->id"),
+                        "<i class='btn btn-xs btn-danger fa fa-trash-o'></i>",
+                        [
+                            "title" => lang('delete'),
+                            "data-fade-out-on-success" => "#table_" . $_key
+                        ]
+                    );
+                    if ($v_proposals->exclusive_product) {
+                        $action .= '<a href="#" 
+                            class="btn btn-xs btn-warning open-exclusive-modal" 
+                            data-proposal-id="' . $v_proposals->id . '" 
+                            data-toggle="modal" 
+                            data-target="#exclusive_product">
+                            <i class="fa fa-edit"></i>
+                        </a>';
+                    }
                 }
                 $sub_array[] = $v_proposals->version_no;
                 $sub_array[] = $action;
@@ -262,6 +302,15 @@ public function get_exclusive_products($proposal_id)
 public function save_exclusive_products()
 {
     $proposal_id = $this->input->post('proposal_id', true);
+    if (is_boq_locked_by_final_drawing(null, $proposal_id)) {
+        if ($this->input->is_ajax_request()) {
+            echo json_encode(['success' => false, 'message' => 'BOQ is locked because Modular Drawing is finalized. Only Admin can modify BOQ.']);
+            return;
+        }
+        set_message('error', 'BOQ is locked because Modular Drawing is finalized. Only Admin can modify BOQ.');
+        redirect('admin/proposals');
+        return;
+    }
     $product_ids = $this->input->post('product_id');
     $item_names  = $this->input->post('item_name');
     $descriptions = $this->input->post('description');
@@ -393,6 +442,17 @@ public function save_exclusive_products()
 
       public function save_proposals($id = NULL)
 {
+    $post_client_id = $this->input->post('client_id', true);
+    $post_leads_id  = $this->input->post('leads_id', true);
+    if (is_boq_locked_by_final_drawing($post_client_id, null, $post_leads_id)) {
+        set_message('error', 'BOQ is locked because Modular Drawing is finalized. Only Admin can modify BOQ.');
+        if (!empty($post_client_id)) {
+            redirect('admin/client/details/' . (int)$post_client_id . '/boq');
+        } else {
+            redirect('admin/proposals');
+        }
+        return;
+    }
     // echo '<pre>'; print_r($_POST); exit;
 
     $created = can_action('140', 'created');
@@ -671,6 +731,11 @@ public function save_exclusive_products()
     
      public function edit($proposal_id)
 {
+    if (is_boq_locked_by_final_drawing(null, $proposal_id)) {
+        set_message('error', 'BOQ is locked because Modular Drawing is finalized. Only Admin can modify BOQ.');
+        redirect('admin/proposals/view/proposal/' . (int)$proposal_id);
+        return;
+    }
     $this->load->model('proposal_model');
     $data['proposal'] = $this->proposal_model->getProposal($proposal_id);
 
@@ -694,27 +759,34 @@ public function save_exclusive_products()
     }
 
 
+    public function get_active_session_code($session = null)
+    {
+        if (!empty($session)) {
+            return (string)$session;
+        }
+        $curr = $this->db->where('is_current', 1)->where('status', 1)->get('tbl_pricing_sessions')->row();
+        if (!empty($curr->session_code)) {
+            return (string)$curr->session_code;
+        }
+        return '2026';
+    }
+
  public function search()
 {
     $query = $this->input->post('query');
     $category_location_id = $this->input->post('category_location_id'); 
     $main_category_id = $this->input->post('main_category_id'); 
     $session = $this->input->post('session'); 
-
-    // ✅ Dynamic table decide
-    $table = 'tbl_saved_items'; // default
-
-    if (!empty($session) && $session == '2025') {
-        $table = 'tbl_saved_items_2025';
-    }
+    $session_code = $this->get_active_session_code($session);
 
     $this->db->select('si.*, 
+        COALESCE(sp.unit_cost, si.unit_cost) AS unit_cost,
         main_cat.category_name as main_category_name, 
         sub_cat.category_name as sub_category_name,
-        loc.category_location as location_name');
+        loc.category_location as location_name', false);
 
-    $this->db->from($table . ' si'); // ✅ dynamic table
-
+    $this->db->from('tbl_saved_items si');
+    $this->db->join('tbl_item_session_pricing sp', "sp.item_id = si.saved_items_id AND sp.session_code = '{$session_code}'", 'left');
     $this->db->join('tbl_category main_cat', 'main_cat.category_id = si.main_category_id', 'left');
     $this->db->join('tbl_category sub_cat', 'sub_cat.category_id = si.sub_category_id', 'left');
     $this->db->join('tbl_category_location loc', 'loc.category_location_id = si.category_location_id', 'left');
@@ -759,12 +831,15 @@ public function save_exclusive_products()
     {
         $main_category_id = $this->input->post('main_category_id');
         $sub_category_id  = $this->input->post('sub_category_id');
+        $session          = $this->input->post('session');
+        $session_code     = $this->get_active_session_code($session);
 
         $this->db->select('si.*, 
+                        COALESCE(sp.unit_cost, si.unit_cost) AS unit_cost,
                         main_cat.category_name as main_category_name, 
-                        main_cat.category_name as main_category_name, 
-                        location.category_location as location_name');
+                        location.category_location as location_name', false);
         $this->db->from('tbl_saved_items si');
+        $this->db->join('tbl_item_session_pricing sp', "sp.item_id = si.saved_items_id AND sp.session_code = '{$session_code}'", 'left');
         $this->db->join('tbl_category main_cat', 'main_cat.category_id = si.main_category_id', 'left');
         $this->db->join('tbl_category sub_cat', 'sub_cat.category_id = si.sub_category_id', 'left');
         $this->db->join('tbl_category_location location', 'location.category_location_id = si.category_location_id', 'left');
@@ -783,21 +858,16 @@ public function save_exclusive_products()
 
     public function get_related_items($session = NULL)
     {
+        if (empty($session)) {
+            $session = $this->input->post('session');
+        }
+        $session_code = $this->get_active_session_code($session);
+        $mainId = $this->input->post('main_id');
 
-     $session = $this->input->post('session');
-      $table = 'tbl_saved_items'; // default
-
-if (!empty($session) && $session == 2025) {
-    $table = 'tbl_saved_items_2025';
-    // print_r( $table );
-    // exit();
-}
-
-         $mainId = $this->input->post('main_id');
-
-        // 1. Fetch related items with category & subcategory names
-        $this->db->select('si.*, c.category_name as category_name, sc.category_name as sub_category_name');
-        $this->db->from($table . ' si'); // ✅ dynamic table use
+        // 1. Fetch related items with category & subcategory names and dynamic session cost
+        $this->db->select('si.*, COALESCE(sp.unit_cost, si.unit_cost) AS unit_cost, c.category_name as category_name, sc.category_name as sub_category_name', false);
+        $this->db->from('tbl_saved_items si');
+        $this->db->join('tbl_item_session_pricing sp', "sp.item_id = si.saved_items_id AND sp.session_code = '{$session_code}'", 'left');
         $this->db->join('tbl_product_category c', 'c.product_category_id = si.product_category_id', 'left');
         $this->db->join('tbl_product_category sc', 'sc.product_category_id = si.product_sub_category_id', 'left');
         $this->db->where('si.main_product_id', $mainId);
@@ -841,25 +911,20 @@ if (!empty($session) && $session == 2025) {
 
     public function get_related_items_for_proposal_item($proposalId, $mainId, $floorId, $session = NULL)
 {
+    if (empty($session)) {
+        $session = $this->input->post('session');
+    }
+    $session_code = $this->get_active_session_code($session);
 
- 
-    // ✅ Dynamic table decide
-  $table = 'tbl_saved_items'; // default
+    // 1. Fetch related items with category & subcategory names and dynamic session cost
+    $this->db->select('si.*, COALESCE(sp.unit_cost, si.unit_cost) AS unit_cost, c.category_name as category_name, sc.category_name as sub_category_name', false);
+    $this->db->from('tbl_saved_items si');
+    $this->db->join('tbl_item_session_pricing sp', "sp.item_id = si.saved_items_id AND sp.session_code = '{$session_code}'", 'left');
+    $this->db->join('tbl_product_category c', 'c.product_category_id = si.product_category_id', 'left');
+    $this->db->join('tbl_product_category sc', 'sc.product_category_id = si.product_sub_category_id', 'left');
+    $this->db->where('si.main_product_id', $mainId);
 
-if (!empty($session) && $session == 2025) {
-    $table = 'tbl_saved_items_2025';
-    // print_r( $table );
-    // exit();
-}
-
-// 1. Fetch related items with category & subcategory names
-$this->db->select('si.*, c.category_name as category_name, sc.category_name as sub_category_name');
-$this->db->from($table . ' si'); // ✅ dynamic table use
-$this->db->join('tbl_product_category c', 'c.product_category_id = si.product_category_id', 'left');
-$this->db->join('tbl_product_category sc', 'sc.product_category_id = si.product_sub_category_id', 'left');
-$this->db->where('si.main_product_id', $mainId);
-
-$relatedItems = $this->db->get()->result();
+    $relatedItems = $this->db->get()->result();
 
     // 2. Default associated IDs (from tbl_associate_item)
     $this->db->where('main_items_id', $mainId);
@@ -1345,6 +1410,16 @@ $relatedItems = $this->db->get()->result();
 
     public function delete($action, $proposals_id, $item_id = NULL)
     {
+        if ($action === 'delete_proposals' && is_boq_locked_by_final_drawing(null, $proposals_id)) {
+            $lock_msg = 'BOQ is locked because Modular Drawing is finalized. Only Admin can modify BOQ.';
+            if ($this->input->is_ajax_request()) {
+                echo json_encode(array("status" => 'error', 'message' => $lock_msg));
+                exit();
+            }
+            set_message('error', $lock_msg);
+            redirect(!empty($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : 'admin/proposals');
+            return;
+        }
         $can_delete = $this->proposal_model->can_action('tbl_proposals', 'delete', array('proposals_id' => $proposals_id));
         $deleted = can_action('140', 'deleted');
         if (!empty($can_delete) && !empty($deleted)) {
@@ -2201,8 +2276,62 @@ $relatedItems = $this->db->get()->result();
     }
 
 
+    /**
+     * Returns true if the given proposal belongs to a lead already converted to a client.
+     */
+    private function _is_converted_client_proposal_by_id($proposal_id)
+    {
+        $proposal_id = (int) $proposal_id;
+        if ($proposal_id <= 0) {
+            return false;
+        }
+
+        $row = $this->db->select('p.id, p.lead_id, p.client_id, l.converted_client_id')
+            ->from('proposals p')
+            ->join('tbl_leads l', 'l.leads_id = p.lead_id', 'left')
+            ->where('p.id', $proposal_id)
+            ->get()
+            ->row();
+
+        if (empty($row)) {
+            return false;
+        }
+
+        if (!empty($row->client_id) || !empty($row->converted_client_id)) {
+            return true;
+        }
+
+        if (!empty($row->lead_id)) {
+            return $this->db->where('leads_id', (int) $row->lead_id)->count_all_results('tbl_client') > 0;
+        }
+
+        return false;
+    }
+
     public function createnewproposal($action = NULL, $id = NULL, $item_id = NULL, $session = NULL)
     {
+        // Block direct edit from Proposals list for converted-client quotations (Client BOQ passes $item_id = client_id)
+        if ($action === 'edit_proposals' && !empty($id) && empty($item_id) && $this->_is_converted_client_proposal_by_id($id)) {
+            redirect('admin/proposals/view/proposal/' . (int) $id);
+            return;
+        }
+
+        // Lock BOQ edits/creation for non-admin users once Modular Drawing is finalized
+        $target_proposal_id = ($action === 'edit_proposals' && !empty($id)) ? (int) $id : null;
+        $target_client_id   = ($action === 'edit_proposals' && !empty($item_id)) ? (int) $item_id : null;
+        $target_lead_id     = ($action !== 'edit_proposals' && is_numeric($action)) ? (int) $action : null;
+        if (is_boq_locked_by_final_drawing($target_client_id, $target_proposal_id, $target_lead_id)) {
+            set_message('error', 'BOQ is locked because Modular Drawing is finalized. Only Admin can modify BOQ.');
+            if (!empty($target_client_id)) {
+                redirect('admin/client/details/' . $target_client_id . '/boq');
+            } elseif (!empty($target_proposal_id)) {
+                redirect('admin/proposals/view/proposal/' . $target_proposal_id);
+            } else {
+                redirect('admin/proposals');
+            }
+            return;
+        }
+
        // print_r($session);
         $data['page'] = lang('sales');
         $data['sub_active'] = lang('proposals');
@@ -2310,91 +2439,33 @@ $converted_client_id = $this->db->get()->row_array();
 
 $data['converted_client_id'] = $converted_client_id['converted_client_id'] ?? 0;
 
-if ($converted_client_id['converted_client_id'] > 0 && $session == 2025 ) {
-    //  print_r('2025');
-    // exit();
-      if (!empty($id)) {
-                    $this->db->select('proposal_items.*, COALESCE(tbl_saved_items_2025.unit_cost, proposal_items.price) AS unit_cost', false);
-                    $this->db->from('proposal_items');
-                    $this->db->join('tbl_saved_items_2025', 'tbl_saved_items_2025.saved_items_id = proposal_items.item_id', 'left');
-                    $this->db->where('proposal_items.proposal_id', $id);
-                    $data['proposal_items'] = $this->db->get()->result_array();
-                }    
-
+$session_code = $this->get_active_session_code($session);
+if (empty($session) && !empty($id)) {
+    $proposal_row = $this->db->select('session')->where('id', $id)->get('proposals')->row();
+    if (!empty($proposal_row->session)) {
+        $session_code = (string)$proposal_row->session;
+    }
 }
+$session = $session_code;
+$data['session'] = $session_code;
 
-if ($converted_client_id['converted_client_id'] > 0 && $session == 2026 ) {
-    //  print_r('2026');
-    // exit();
-      if (!empty($id)) {
-                    $this->db->select('proposal_items.*, COALESCE(tbl_saved_items.unit_cost, proposal_items.price) AS unit_cost', false);
-                    $this->db->from('proposal_items');
-                    $this->db->join('tbl_saved_items', 'tbl_saved_items.saved_items_id = proposal_items.item_id', 'left');
-                    $this->db->where('proposal_items.proposal_id', $id);
-                    $data['proposal_items'] = $this->db->get()->result_array();
-                }    
-
-} if (empty($converted_client_id['converted_client_id'])) {
-//    print_r('else');
-            if (!empty($id)) {
-                   $this->db->select('
-    proposal_items.*,
-    COALESCE(tbl_saved_items.unit_cost, proposal_items.price) AS unit_cost,
-    COALESCE(SUM(proposal_item_addons.addon_price), 0) AS addon_total,
-
-    (
-        COALESCE(tbl_saved_items.unit_cost, proposal_items.price) 
-        + COALESCE(SUM(proposal_item_addons.addon_price), 0)
-    ) AS final_unit_price
-', false);
-
-$this->db->from('proposal_items');
-
-$this->db->join(
-    'tbl_saved_items',
-    'tbl_saved_items.saved_items_id = proposal_items.item_id',
-    'left'
-);
-
-$this->db->join(
-    'proposal_item_addons',
-    'proposal_item_addons.proposal_item_id = proposal_items.id',
-    'left'
-);
-
-$this->db->where('proposal_items.proposal_id', $id);
-
-$this->db->group_by('proposal_items.id');
-
-$data['proposal_items'] = $this->db->get()->result_array();
-
-//print_r($data['proposal_items']);
-                }  
-
-                    // $this->db->select('proposal_items.*, COALESCE(tbl_saved_items.unit_cost, proposal_items.price) AS unit_cost', false);
-                    // $this->db->from('proposal_items');
-                    // $this->db->join('tbl_saved_items', 'tbl_saved_items.saved_items_id = proposal_items.item_id', 'left');
-                    // $this->db->where('proposal_items.proposal_id', $id);
-                    // $data['proposal_items'] = $this->db->get()->result_array();
-
-//  $this->db->select('
-//     proposal_items.*, 
-//     tbl_saved_items.unit_cost AS new_price
-// ', false);
-
-// $this->db->from('proposal_items');
-
-// $this->db->join(
-//     'tbl_saved_items', 
-//     'tbl_saved_items.saved_items_id = proposal_items.item_id', 
-//     'left'
-// );
-
-// $this->db->where('proposal_items.proposal_id', $id);
-
-// $data['proposal_items'] = $this->db->get()->result_array();
-
-                 
+if (!empty($id)) {
+    $this->db->select('
+        proposal_items.*,
+        COALESCE(sp.unit_cost, tbl_saved_items.unit_cost, proposal_items.price) AS unit_cost,
+        COALESCE(SUM(proposal_item_addons.addon_price), 0) AS addon_total,
+        (
+            COALESCE(sp.unit_cost, tbl_saved_items.unit_cost, proposal_items.price) 
+            + COALESCE(SUM(proposal_item_addons.addon_price), 0)
+        ) AS final_unit_price
+    ', false);
+    $this->db->from('proposal_items');
+    $this->db->join('tbl_saved_items', 'tbl_saved_items.saved_items_id = proposal_items.item_id', 'left');
+    $this->db->join('tbl_item_session_pricing sp', "sp.item_id = proposal_items.item_id AND sp.session_code = '{$session_code}'", 'left');
+    $this->db->join('proposal_item_addons', 'proposal_item_addons.proposal_item_id = proposal_items.id', 'left');
+    $this->db->where('proposal_items.proposal_id', $id);
+    $this->db->group_by('proposal_items.id');
+    $data['proposal_items'] = $this->db->get()->result_array();
 }
 
  
@@ -2445,7 +2516,8 @@ $data['proposal_items'] = $this->db->get()->result_array();
                     $subview = 'createnewproposal_add';
                     }
 
-                  
+        $data['discount_limits_ctx'] = get_proposal_discount_limits_context();
+        $data['site_handling_ctx'] = get_proposal_site_handling_context();
         $data['proposal_id'] = $id;  
 		$data['client_id'] = $item_id; 		
         $data['leads_id'] = $action;                
@@ -2613,9 +2685,215 @@ $data['proposal_items'] = $this->db->get()->result_array();
     $this->load->model('proposal_model');
     $postData = $this->input->post();
     $user_id = $this->session->userdata('user_id');
+
+    if (is_boq_locked_by_final_drawing($postData['client_id'] ?? null, $postData['proposal_id'] ?? null, $postData['lead_id'] ?? null)) {
+        echo json_encode([
+            'status'  => false,
+            'message' => 'BOQ is locked because Modular Drawing is finalized. Only Admin can modify BOQ.'
+        ]);
+        exit;
+    }
+
+    ensure_proposal_category_lock_columns();
+
+    // Enforce dynamic DB-driven category discount limits & Admin lock persistence
+    $discount_ctx = get_proposal_discount_limits_context($user_id);
+    $prev_proposal_row = !empty($postData['proposal_id'])
+        ? $this->db->select('id, updated_by')->where('id', (int)$postData['proposal_id'])->get('proposals')->row()
+        : null;
+
+    $prev_cats_by_id = [];
+    $prev_cats_by_floor_cat = [];
+    $prev_cats_by_name = [];
+    $prev_floor_count = 0;
+
+    if (!empty($prev_proposal_row)) {
+        $prev_floor_count = (int)$this->db->where('proposal_id', (int)$prev_proposal_row->id)->count_all_results('proposal_floors');
+        $prev_cat_rows = $this->db
+            ->select('pfc.*, pf.floor_name')
+            ->from('proposal_floor_categories pfc')
+            ->join('proposal_floors pf', 'pf.id = pfc.floor_id', 'left')
+            ->where('pfc.proposal_id', (int)$prev_proposal_row->id)
+            ->get()
+            ->result_array();
+        foreach ($prev_cat_rows as $pcr) {
+            $prev_cats_by_id[(int)$pcr['id']] = $pcr;
+            $f_key = strtolower(trim((string)($pcr['floor_name'] ?? '')));
+            $c_key = strtolower(trim((string)($pcr['category_name'] ?? '')));
+            if ($c_key !== '') {
+                $prev_cats_by_floor_cat[$f_key . '|' . $c_key] = $pcr;
+                if (!isset($prev_cats_by_name[$c_key])) {
+                    $prev_cats_by_name[$c_key] = $pcr;
+                }
+            }
+        }
+    }
+
+    $find_prev_category_row = function ($cat, $floor_name) use ($prev_cats_by_id, $prev_cats_by_floor_cat, $prev_cats_by_name, $prev_floor_count) {
+        $source_id = !empty($cat['source_category_id']) ? (int)$cat['source_category_id'] : 0;
+        if ($source_id > 0 && isset($prev_cats_by_id[$source_id])) {
+            return $prev_cats_by_id[$source_id];
+        }
+        $f_key = strtolower(trim((string)$floor_name));
+        $c_key = strtolower(trim((string)($cat['name'] ?? '')));
+        if ($c_key !== '' && isset($prev_cats_by_floor_cat[$f_key . '|' . $c_key])) {
+            return $prev_cats_by_floor_cat[$f_key . '|' . $c_key];
+        }
+        if ($prev_floor_count <= 1 && $c_key !== '' && isset($prev_cats_by_name[$c_key])) {
+            return $prev_cats_by_name[$c_key];
+        }
+        return null;
+    };
+
+    $resolved_category_locks = [];
+
+    if (!empty($postData['floors']) && is_array($postData['floors'])) {
+        foreach ($postData['floors'] as $f_idx => $floor) {
+            if (empty($floor['categories']) || !is_array($floor['categories'])) {
+                continue;
+            }
+            $floor_name = (string)($floor['name'] ?? '');
+            foreach ($floor['categories'] as $c_idx => $cat) {
+                $cat_name = trim((string)($cat['name'] ?? ''));
+                $cat_id   = !empty($cat['category_name_id']) ? (int)$cat['category_name_id'] : null;
+                $entered_discount = (isset($cat['discount']) && $cat['discount'] !== '') ? (float)$cat['discount'] : 0.0;
+
+                if ($entered_discount < 0) {
+                    echo json_encode([
+                        'status'  => false,
+                        'message' => 'Discount cannot be negative for ' . ($cat_name !== '' ? $cat_name : 'this category') . '.',
+                    ]);
+                    exit;
+                }
+
+                $prev_row = $find_prev_category_row($cat, $floor_name);
+                $prev_lock = !empty($prev_row)
+                    ? get_proposal_category_lock_state($prev_row, $prev_proposal_row)
+                    : ['is_locked' => false, 'locked_by' => null, 'locked_discount' => null];
+
+                if (empty($discount_ctx['is_admin'])) {
+                    if (!empty($prev_lock['is_locked'])) {
+                        $locked_val = (float)$prev_lock['locked_discount'];
+                        if (abs($entered_discount - $locked_val) > 0.01) {
+                            $fmt_locked = rtrim(rtrim(number_format($locked_val, 2, '.', ''), '0'), '.');
+                            if ($fmt_locked === '') {
+                                $fmt_locked = '0';
+                            }
+                            echo json_encode([
+                                'status'  => false,
+                                'message' => 'Discount for ' . ($cat_name !== '' ? $cat_name : 'this category') . ' is locked by Admin at ' . $fmt_locked . '% and cannot be changed.',
+                            ]);
+                            exit;
+                        }
+                        $resolved_category_locks[$f_idx][$c_idx] = [
+                            'discount'           => $locked_val,
+                            'is_discount_locked' => 1,
+                            'locked_by'          => $prev_lock['locked_by'] ?: ($prev_proposal_row->updated_by ?? null),
+                            'locked_discount'    => $locked_val,
+                        ];
+                    } else {
+                        $max_allowed = get_proposal_category_max_discount($cat_name, $cat_id, $discount_ctx);
+                        if ($entered_discount > ($max_allowed + 0.0001)) {
+                            $fmt_max = rtrim(rtrim(number_format($max_allowed, 2, '.', ''), '0'), '.');
+                            if ($fmt_max === '') {
+                                $fmt_max = '0';
+                            }
+                            echo json_encode([
+                                'status'  => false,
+                                'message' => 'Maximum discount allowed for ' . ($cat_name !== '' ? $cat_name : 'this category') . ' is ' . $fmt_max . '%.',
+                            ]);
+                            exit;
+                        }
+                        $resolved_category_locks[$f_idx][$c_idx] = [
+                            'discount'           => $entered_discount,
+                            'is_discount_locked' => 0,
+                            'locked_by'          => null,
+                            'locked_discount'    => null,
+                        ];
+                    }
+                } else {
+                    if ($entered_discount > 100) {
+                        echo json_encode([
+                            'status'  => false,
+                            'message' => 'Discount (%) cannot exceed 100% for ' . ($cat_name !== '' ? $cat_name : 'this category') . '.',
+                        ]);
+                        exit;
+                    }
+                    $wants_unlock = !empty($cat['unlock_discount']) && (int)$cat['unlock_discount'] === 1;
+                    $is_dirty = !empty($cat['discount_dirty']) && (int)$cat['discount_dirty'] === 1;
+                    $changed_from_prev = ($prev_row !== null && abs($entered_discount - (float)$prev_row['discount']) > 0.001);
+                    $min_team_limit = get_min_non_admin_category_discount($cat_name, $cat_id);
+                    $exceeds_team_limit = ($entered_discount > ($min_team_limit + 0.0001));
+
+                    if ($wants_unlock && !$exceeds_team_limit) {
+                        $resolved_category_locks[$f_idx][$c_idx] = [
+                            'discount'           => $entered_discount,
+                            'is_discount_locked' => 0,
+                            'locked_by'          => null,
+                            'locked_discount'    => null,
+                        ];
+                    } elseif (!empty($prev_lock['is_locked']) || $is_dirty || $changed_from_prev || $exceeds_team_limit) {
+                        $resolved_category_locks[$f_idx][$c_idx] = [
+                            'discount'           => $entered_discount,
+                            'is_discount_locked' => 1,
+                            'locked_by'          => $user_id > 0 ? $user_id : ($prev_lock['locked_by'] ?? null),
+                            'locked_discount'    => $entered_discount,
+                        ];
+                    } else {
+                        $resolved_category_locks[$f_idx][$c_idx] = [
+                            'discount'           => $entered_discount,
+                            'is_discount_locked' => 0,
+                            'locked_by'          => null,
+                            'locked_discount'    => null,
+                        ];
+                    }
+                }
+            }
+        }
+    }
+
+    // Enforce dynamic Site Handling Charges (%) permissions (Admin has no limits)
+    $site_handling_ctx = get_proposal_site_handling_context($user_id);
+    $entered_sh = (isset($postData['siteHandling']) && $postData['siteHandling'] !== '') ? (float)$postData['siteHandling'] : 0.0;
+    if ($entered_sh < 0) {
+        echo json_encode([
+            'status'  => false,
+            'message' => 'Site Handling Charges (%) cannot be negative.',
+        ]);
+        exit;
+    }
+    if (empty($site_handling_ctx['is_admin']) && empty($site_handling_ctx['unlimited'])) {
+        $sh_min = (float)($site_handling_ctx['min_percent'] ?? 0.0);
+        $sh_max = $site_handling_ctx['max_percent'];
+        if ($entered_sh < ($sh_min - 0.0001)) {
+            $fmt_sh_min = rtrim(rtrim(number_format($sh_min, 2, '.', ''), '0'), '.');
+            echo json_encode([
+                'status'  => false,
+                'message' => 'Minimum Site Handling Charges (%) allowed is ' . ($fmt_sh_min !== '' ? $fmt_sh_min : '0') . '%.',
+            ]);
+            exit;
+        }
+        if ($sh_max !== null && $entered_sh > ((float)$sh_max + 0.0001)) {
+            $fmt_sh_max = rtrim(rtrim(number_format((float)$sh_max, 2, '.', ''), '0'), '.');
+            echo json_encode([
+                'status'  => false,
+                'message' => 'Maximum Site Handling Charges (%) allowed is ' . ($fmt_sh_max !== '' ? $fmt_sh_max : '0') . '%.',
+            ]);
+            exit;
+        }
+    }
     
     
     if (!empty($postData['proposal_id'])) {
+        // Prevent editing a converted-client quotation outside Client Details BOQ ($postData['client_id'] required)
+        if (empty($postData['client_id']) && $this->_is_converted_client_proposal_by_id($postData['proposal_id'])) {
+            echo json_encode([
+                'status'  => false,
+                'message' => 'Converted client quotation cannot be edited from proposals list.'
+            ]);
+            exit;
+        }
+
         // We are UPDATING → Instead of overwrite, create a new version
         $old_proposal_id = $postData['proposal_id'];
 
@@ -2669,29 +2947,31 @@ $data['proposal_items'] = $this->db->get()->result_array();
     } else {
         // New Proposal → version 1
         $proposalData = [
-              'exclusive_product'    => $postData['exclusive_product'] ?? null,
+            'exclusive_product'    => $postData['exclusive_product'] ?? null,
             'ref_no'       => $postData['ref_no'],
             'lead_id'      => $postData['lead_id'],
             'notes'        => $postData['notes'],
-             'phone'      => $postData['phone'],
+            'phone'        => $postData['phone'],
             'proposal_date'=> $postData['proposal_date'],
             'expiry_date'  => $postData['expiry_date'],
             'grand_total'  => $postData['grand_total'],
             'status'       => $postData['status'],
-            'siteHandling'       => $postData['siteHandling'],
-            'siteHandlingAmount'       => $postData['siteHandlingAmount'],
-            'totalToBePaid'       => $postData['totalToBePaid'],
+            'siteHandling' => $postData['siteHandling'],
+            'siteHandlingAmount' => $postData['siteHandlingAmount'],
+            'session'      => !empty($postData['session_value']) ? $postData['session_value'] : $this->get_active_session_code(),
+            'client_id'    => $postData['client_id'] ?? null,
+            'totalToBePaid'=> $postData['totalToBePaid'],
             'created_at'   => date('Y-m-d H:i:s'),
             'parent_id'    => NULL,
             'version_no'   => 1,
             'created_by'   => $user_id,
-             'checked_by'   => $postData['checked_by'],
+            'checked_by'   => $postData['checked_by'],
         ];
         $proposal_id = $this->proposal_model->insertProposal($proposalData);
     }
 
     // Insert Floors, Categories, Items, Addons fresh
-    foreach ($postData['floors'] as $floor) {
+    foreach ($postData['floors'] as $f_idx => $floor) {
         $floorData = [
             'proposal_id' => $proposal_id,
             'floor_name'  => $floor['name'],
@@ -2701,15 +2981,24 @@ $data['proposal_items'] = $this->db->get()->result_array();
         ];
         $floor_id = $this->proposal_model->insertFloor($floorData);
 
-        foreach ($floor['categories'] as $cat) {
+        foreach ($floor['categories'] as $c_idx => $cat) {
+            $lock_meta = $resolved_category_locks[$f_idx][$c_idx] ?? [
+                'discount'           => $cat['discount'],
+                'is_discount_locked' => 0,
+                'locked_by'          => null,
+                'locked_discount'    => null,
+            ];
             $catData = [
-                'proposal_id'      => $proposal_id,
-                'floor_id'         => $floor_id,
-                'category_name_id' => $cat['category_name_id'],
-                'category_name'    => $cat['name'],
-                'subtotal'         => $cat['subtotal'],
-                'discount'         => $cat['discount'],
-                'total'            => $cat['total']
+                'proposal_id'        => $proposal_id,
+                'floor_id'           => $floor_id,
+                'category_name_id'   => $cat['category_name_id'],
+                'category_name'      => $cat['name'],
+                'subtotal'           => $cat['subtotal'],
+                'discount'           => $lock_meta['discount'],
+                'total'              => $cat['total'],
+                'is_discount_locked' => $lock_meta['is_discount_locked'],
+                'locked_by'          => $lock_meta['locked_by'],
+                'locked_discount'    => $lock_meta['locked_discount'],
             ];
             $cat_id = $this->proposal_model->insertCategory($catData);
 
@@ -3086,6 +3375,88 @@ exit;
 
         $dompdf->stream("Proposal_" . $id . ".pdf", ["Attachment" => false]);
     }
-    
-    
+
+    /**
+     * Admin-only page: Configure category-wise max proposal discount (%) for Regional Manager & Other User.
+     */
+    public function discount_settings()
+    {
+        if ((int)$this->session->userdata('user_type') !== 1) {
+            set_message('error', 'Access denied. Only Admin can manage proposal discount settings.');
+            redirect('admin/proposals');
+            return;
+        }
+
+        $data['title'] = 'Proposal Discount Settings';
+        $data['page'] = lang('sales');
+        $data['sub_active'] = lang('proposals');
+        $data['discount_settings'] = get_proposal_category_discount_settings();
+        $data['site_handling_settings'] = get_proposal_site_handling_settings();
+        $data['subview'] = $this->load->view('admin/proposals/discount_settings', $data, TRUE);
+        $this->load->view('admin/_layout_main', $data);
+    }
+
+    /**
+     * Admin-only POST: Save category-wise discount settings for Regional Manager & Other User.
+     */
+    public function save_discount_settings()
+    {
+        if ((int)$this->session->userdata('user_type') !== 1) {
+            set_message('error', 'Access denied. Only Admin can update proposal discount settings.');
+            redirect('admin/proposals');
+            return;
+        }
+
+        ensure_proposal_discount_settings_table();
+
+        $rm_values = $this->input->post('regional_manager_max_discount');
+        $other_values = $this->input->post('other_user_max_discount');
+        $user_id = (int)$this->session->userdata('user_id');
+        $now = date('Y-m-d H:i:s');
+
+        if (is_array($rm_values)) {
+            foreach ($rm_values as $row_id => $rm_val) {
+                $id = (int)$row_id;
+                if ($id <= 0) {
+                    continue;
+                }
+                $rm_pct = max(0, min(100, round((float)$rm_val, 2)));
+                $ot_raw = isset($other_values[$row_id]) ? $other_values[$row_id] : 0;
+                $ot_pct = max(0, min(100, round((float)$ot_raw, 2)));
+
+                $this->db->where('id', $id)->update('tbl_proposal_category_discount_settings', [
+                    'regional_manager_max_discount' => $rm_pct,
+                    'other_user_max_discount'       => $ot_pct,
+                    'updated_by'                    => $user_id > 0 ? $user_id : null,
+                    'updated_at'                    => $now,
+                ]);
+            }
+        }
+
+        ensure_proposal_site_handling_table();
+        $sh_mins = $this->input->post('site_handling_min');
+        $sh_maxs = $this->input->post('site_handling_max');
+        if (is_array($sh_mins)) {
+            foreach ($sh_mins as $row_id => $min_val) {
+                $id = (int)$row_id;
+                if ($id <= 0) {
+                    continue;
+                }
+                $min_pct = max(0, min(100, round((float)$min_val, 2)));
+                $max_raw = isset($sh_maxs[$row_id]) ? $sh_maxs[$row_id] : $min_pct;
+                $max_pct = max($min_pct, min(100, round((float)$max_raw, 2)));
+
+                $this->db->where('id', $id)->update('tbl_proposal_site_handling_settings', [
+                    'min_charge_percent' => $min_pct,
+                    'max_charge_percent' => $max_pct,
+                    'updated_by'         => $user_id > 0 ? $user_id : null,
+                    'updated_at'         => $now,
+                ]);
+            }
+        }
+
+        set_message('success', 'Proposal discount & site handling settings updated successfully.');
+        redirect('admin/proposals/discount_settings');
+    }
+
 }

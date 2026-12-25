@@ -217,8 +217,10 @@ $deleted = can_action('4', 'deleted');
 <div class="row">
     <div class="col-sm-12">
         <?php
+        $this->load->helper('permission_helper');
+        $can_view_filters = ($user_type == 1 || check_permission('client_filters', $user_id));
         $is_department_head = is_department_head();
-        if ($user_type == 1 || $designation_id  == 72 || $designation_id  == 45 || $designation_id  == 71) { ?>
+        if (!empty($can_view_filters)) { ?>
             <div class="btn-group pull-right btn-with-tooltip-group _filter_data filtered" data-toggle="tooltip"
                 data-title="<?php echo lang('filter_by'); ?>">
                 <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true"
@@ -516,103 +518,61 @@ $deleted = can_action('4', 'deleted');
 
         <?php
         }
-        if (!empty($created) || !empty($edited)) { ?>
+        $all_tabs_config = get_client_list_tabs_config();
+        $allowed_tabs = array_values(array_filter($all_tabs_config, function ($t) {
+            return !empty($t['permission']);
+        }));
+        if (!empty($created) || !empty($edited) || count($allowed_tabs) > 1) { ?>
             <div class="nav-tabs-custom">
                 <!-- Tabs within a box -->
+                <?php
+                $total_tabs = count($allowed_tabs);
+                $limit = 8;
+                $visible_tabs = [];
+                $more_tabs = [];
+
+                if ($total_tabs > $limit) {
+                    $visible_tabs = array_slice($allowed_tabs, 0, $limit);
+                    $more_tabs    = array_slice($allowed_tabs, $limit);
+                } else {
+                    $visible_tabs = $allowed_tabs;
+                }
+
+                // Check if active tab is inside "More"
+                $is_more_active = false;
+                $active_more_label = '';
+                if (!empty($more_tabs)) {
+                    foreach ($more_tabs as $mtab) {
+                        if ($active == $mtab['active_id']) {
+                            $is_more_active = true;
+                            $active_more_label = $mtab['label'];
+                            break;
+                        }
+                    }
+                }
+                ?>
+
                 <ul class="nav nav-tabs">
-                    <li class="<?= $active == 1 ? 'active' : '' ?>"><a
-                            href="<?= base_url('admin/client/manage_client') ?>"><?= lang('client_list') ?></a></li>
+                    <?php foreach ($visible_tabs as $tab): ?>
+                        <li class="<?= ($active == $tab['active_id']) ? 'active' : '' ?>">
+                            <a href="<?= $tab['url'] ?>"><?= $tab['label'] ?></a>
+                        </li>
+                    <?php endforeach; ?>
 
-                    <li class="<?= $active == 2 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_escalation')) { ?>
-                            <a href="<?= base_url('admin/client/esclation') ?>"><?= lang('Esclation') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 3 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_pending_escalation')) { ?>
-                            <a href="<?= base_url('admin/client/esclation_pending') ?>"><?= lang('Pending Esclation') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 4 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1  || check_permission('tab_qc_design')) { ?>
-                            <a href="<?= base_url('admin/client/qc_design') ?>"><?= lang('QC Design') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 5 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_final_validation_design')) { ?>
-                            <a href="<?= base_url('admin/client/final_validation_design') ?>"><?= lang('Final Validation Design') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 6 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_mom_checklist_list')) { ?>
-                            <a href="<?= base_url('admin/client/mom_checklist') ?>"><?= lang('MOM / Checklist List') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 7 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_civil_drawing')) { ?>
-                            <a href="<?= base_url('admin/client/civil_drawing_list') ?>"><?= lang('Civil Drawing') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 8 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_kt_request_list')) { ?>
-                            <a href="<?= base_url('admin/client/kt_request_list') ?>"><?= lang('KT Request List') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 9 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_design_3d_list')) { ?>
-                            <a href="<?= base_url('admin/client/three_d_design_list') ?>"><?= lang('3D Design List') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 10 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_bom_checklist_list')) { ?>
-                            <a href="<?= base_url('admin/client/bom_list') ?>"><?= lang('BOM / Checklist List') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 11 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_purchase_request_list')) { ?>
-                            <a href="<?= base_url('admin/client/purchase_request_list') ?>"><?= lang('Purchase Request List') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 12 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_onsite_purchase_request_list')) { ?>
-                            <a href="<?= base_url('admin/client/on_site_purchase_list') ?>"><?= lang('On Site Purchase Request List') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 13 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_dispatch_items_photos')) { ?>
-                            <a href="<?= base_url('admin/client/dispatch_list') ?>"><?= lang('Dispatch Items & Photos') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 14 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_loose_furniture_list')) { ?>
-                            <a href="<?= base_url('admin/client/loose_furniture_list') ?>"><?= lang('Loose Furniture List') ?></a>
-                        <?php } ?>
-                    </li>
-
-                    <li class="<?= $active == 15 ? 'active' : '' ?>">
-                        <?php if ($user_type == 1 || check_permission('tab_monthly_payment_plan')) { ?>
-                            <a href="<?= base_url('admin/client/monthly_payment_plan') ?>">Monthly Payment Plan</a>
-                        <?php } ?>
-                    </li>
-
-
-
-
-                    <!--<li><a class="import"
-                       href="<?= base_url() ?>admin/client/import"><?= lang('import') . ' ' . lang('client') ?></a>
-                </li> -->
+                    <?php if (!empty($more_tabs)): ?>
+                        <li class="dropdown <?= $is_more_active ? 'active' : '' ?>">
+                            <a class="dropdown-toggle" data-toggle="dropdown" href="#" aria-expanded="false" style="font-weight: 600;">
+                                More <?= $is_more_active ? '(' . $active_more_label . ')' : '' ?> <span class="caret"></span>
+                            </a>
+                            <ul class="dropdown-menu dropdown-menu-right" role="menu">
+                                <?php foreach ($more_tabs as $tab): ?>
+                                    <li class="<?= ($active == $tab['active_id']) ? 'active' : '' ?>">
+                                        <a href="<?= $tab['url'] ?>"><?= $tab['label'] ?></a>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </li>
+                    <?php endif; ?>
                 </ul>
 
                 <style type="text/css">
@@ -654,7 +614,7 @@ $deleted = can_action('4', 'deleted');
                                         <th><?= lang('P2P Date') ?></th>
                                         <th><?= lang('Dispatch Date') ?></th>
                                         <th><?= lang('BOM Status') ?></th>
-                                        <?php if ($assign_team->member_profile != 'Operation Team') { ?>
+                                        <?php if (empty($assign_team) || $assign_team->member_profile != 'Operation Team') { ?>
                                             <?php if ($user_type == 1 || $designation_id  == 72 || $designation_id  == 45 || $designation_id  == 48  || $designation_id  == 49 || $designation_id  == 50 || $designation_id  == 54 || $designation_id  == 126) {
                                             ?>
                                                 <!-- <th><?= lang('Freeze BOQ Amount') ?> </th> -->

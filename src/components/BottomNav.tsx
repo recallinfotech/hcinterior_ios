@@ -17,9 +17,12 @@ import {
   Sparkles,
   Calendar,
   FileCheck,
+  FileText,
 } from 'lucide-react';
+import type { UserData } from '../services/authApi';
+import { canAccessMobileTab } from '../utils/tabPermissions';
 
-export type TabType = 'dashboard' | 'attendance' | 'profile' | 'escalation' | 'checklist' | 'dispatch';
+export type TabType = 'dashboard' | 'attendance' | 'profile' | 'escalation' | 'checklist' | 'dispatch' | 'jobOrders';
 
 interface BottomNavProps {
   activeTab: string;
@@ -34,6 +37,8 @@ interface BottomNavProps {
     isPending?: boolean;
   };
   canViewClients?: boolean;
+  canAccessBom3?: boolean;
+  userData?: UserData | null;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
@@ -45,10 +50,19 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   onSelectSection,
   todayAttendance,
   canViewClients = true,
+  canAccessBom3 = false,
+  userData = null,
 }) => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
 
   const moreSections = [
+    {
+      key: 'jobOrders',
+      title: 'Job Orders',
+      desc: 'All Job Orders with Client & Vendor filters',
+      icon: FileText,
+      color: 'bg-orange-500/10 text-orange-500 border-orange-500/20',
+    },
     {
       key: 'escalation',
       title: 'Escalation',
@@ -58,10 +72,17 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     },
     {
       key: 'dispatch',
-      title: 'Dispatch',
+      title: 'Modular Dispatch',
       desc: 'Logistics & Dispatch tracking',
       icon: Truck,
       color: 'bg-sky-500/10 text-sky-500 border-sky-500/20',
+    },
+    {
+      key: 'bom3Dispatch',
+      title: 'BOM 3 Dispatch',
+      desc: 'Factory verify, Field check & Short material',
+      icon: Package,
+      color: 'bg-blue-500/10 text-blue-600 border-blue-500/20',
     },
     {
       key: 'bom',
@@ -114,12 +135,18 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     },
   ];
 
+  const visibleMoreSections = moreSections.filter(
+    (sec) => canAccessMobileTab(userData, sec.key) || (sec.key === 'bom3Dispatch' && canAccessBom3)
+  );
+
   const handleMoreItemClick = (key: string) => {
     setIsMoreOpen(false);
     if (key === 'escalation') {
       onChangeTab('escalation');
     } else if (key === 'dispatch') {
       onChangeTab('dispatch');
+    } else if (key === 'jobOrders') {
+      onChangeTab('jobOrders');
     } else if (onSelectSection) {
       onSelectSection(key);
     }
@@ -129,6 +156,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     isMoreOpen ||
     activeTab === 'escalation' ||
     activeTab === 'dispatch' ||
+    activeTab === 'jobOrders' ||
     (activeTab === 'checklist' && !!activeSectionKey && activeSectionKey !== 'menu');
 
   return (
@@ -308,12 +336,18 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             </div>
 
             {/* Links Grid */}
+            {visibleMoreSections.length === 0 ? (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 text-center text-xs text-zinc-400">
+                No tabs enabled in Operation Permission Matrix for your role.
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              {moreSections.map((sec) => {
+              {visibleMoreSections.map((sec) => {
                 const Icon = sec.icon;
                 const isSelected =
                   (sec.key === 'escalation' && activeTab === 'escalation') ||
                   (sec.key === 'dispatch' && activeTab === 'dispatch') ||
+                  (sec.key === 'jobOrders' && activeTab === 'jobOrders') ||
                   (activeTab === 'checklist' && activeSectionKey === sec.key);
 
                 return (
@@ -344,6 +378,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 );
               })}
             </div>
+            )}
           </div>
         </div>
       )}

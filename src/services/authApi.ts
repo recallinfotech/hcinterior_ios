@@ -1,10 +1,12 @@
 import { ensureFcmFormatToken } from './fcmService';
+import type { BOM3Permissions, DispatchItemPermissions, MobileTabPermissions } from '../types';
 
 export interface UserData {
   user_id: string;
   username: string;
   email: string;
   role_id: string;
+  operation_role_id?: string | number | null;
   fullname: string;
   employment_id: string;
   designation_id: string;
@@ -16,6 +18,9 @@ export interface UserData {
   team_leader: string;
   client_access?: number;
   can_view_clients?: boolean;
+  bom3_permissions?: BOM3Permissions;
+  dispatch_item_permissions?: DispatchItemPermissions;
+  tab_permissions?: MobileTabPermissions;
 }
 
 export interface LoginResponse {

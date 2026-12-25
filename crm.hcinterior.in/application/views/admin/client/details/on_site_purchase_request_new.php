@@ -164,10 +164,10 @@ $brand_options_html .= '<option value="Other">Other</option>';
             </form>
         </div>
 
-        
 
 
-<script>
+
+        <script>
             var catOptionsHtml = <?= json_encode($cat_options_html) ?>;
             var brandOptionsHtml = <?= json_encode($brand_options_html) ?>;
 
@@ -280,7 +280,7 @@ $brand_options_html .= '<option value="Other">Other</option>';
                             <th>Total Items</th>
                             <th>Requested By & Date</th>
                             <th style="width: 150px;">Request Status</th>
-                            <th style="width: 130px;">Delivery Status</th>
+                            <th style="width: 130px;">Store Status</th>
                             <th style="width: 300px;">Action</th>
                         </tr>
                     </thead>
@@ -306,7 +306,8 @@ $brand_options_html .= '<option value="Other">Other</option>';
                                 unset($item_row);
 
                                 $item_count = count($items);
-                                $req_no_str = html_escape($req->purchase_no ?: ('OSPR-' . sprintf('%04d', $req->id)));
+                                $client_code = !empty($client_details->client_sr_id) ? trim($client_details->client_sr_id) : ('HC' . $client_details->client_id);
+                                $req_no_str = html_escape(!empty($req->purchase_no) ? $req->purchase_no : ('OSPR-' . $client_code . '-' . sprintf('%02d', $sl)));
                                 $curr_req_status = $req->request_status ?: (($req->status == 'Recieved' || $req->status == 'Received') ? 'Completed' : (($req->status == 'Partially Received') ? 'Partial' : 'Pending'));
                         ?>
                                 <tr data-purchase-row-id="<?= $req->id ?>">
@@ -357,61 +358,60 @@ $brand_options_html .= '<option value="Other">Other</option>';
                                             <?php } ?>
                                         <?php } ?>
                                     </td>
-        td>
                                     <td class="parent-delivery-status-cell">
-                                          <?php
-                                          $del_status = !empty($req->delivery_status) ? $req->delivery_status : 'Pending';
+                                        <?php
+                                        $del_status = !empty($req->delivery_status) ? $req->delivery_status : 'Pending';
 
-                                          $del_badge_class = 'label-warning';
-                                          if ($del_status == 'Completed' || $del_status == 'Accept Full' || $del_status == 'Recieved' || $del_status == 'Received') {
-                                              $del_badge_class = 'label-success';
-                                          } else if ($del_status == 'Partial' || $del_status == 'Approve Partial' || $del_status == 'Partially Received' || $del_status == 'Partially Approved') {
-                                              $del_badge_class = 'label-info';
-                                          } else if ($del_status == 'Reject' || $del_status == 'Rejected') {
-                                              $del_badge_class = 'label-danger';
-                                          }
-                                          ?>
-                                          <span class="label <?= $del_badge_class ?>"><?= html_escape($del_status) ?></span>
-                                      </td>
-                                      <td>
-                                           <?php
-                                           $is_req_accepted = !empty($curr_req_status) && !in_array($curr_req_status, array('Pending', 'Reject', 'Rejected', 'Unaccepted'));
+                                        $del_badge_class = 'label-warning';
+                                        if ($del_status == 'Completed' || $del_status == 'Accept Full' || $del_status == 'Recieved' || $del_status == 'Received') {
+                                            $del_badge_class = 'label-success';
+                                        } else if ($del_status == 'Partial' || $del_status == 'Approve Partial' || $del_status == 'Partially Received' || $del_status == 'Partially Approved') {
+                                            $del_badge_class = 'label-info';
+                                        } else if ($del_status == 'Reject' || $del_status == 'Rejected') {
+                                            $del_badge_class = 'label-danger';
+                                        }
+                                        ?>
+                                        <span class="label <?= $del_badge_class ?>"><?= html_escape($del_status) ?></span>
+                                    </td>
+                                    <td>
+                                        <?php
+                                        $is_req_accepted = !empty($curr_req_status) && !in_array($curr_req_status, array('Pending', 'Reject', 'Rejected', 'Unaccepted'));
 
-                                           $is_req_accepted = !empty($curr_req_status) && !in_array($curr_req_status, array('Pending', 'Reject', 'Rejected', 'Unaccepted'));
-                                            $disabled_btn_attr = $is_req_accepted ? '' : 'disabled="disabled"';
-                                            $disabled_btn_class = $is_req_accepted ? '' : ' disabled';
-                                            ?>
-                                            <!-- Items List Button -->
-                                            <button type="button"
-                                                class="btn btn-xs btn-info view_items_btn<?= $disabled_btn_class ?>"
-                                                <?= $disabled_btn_attr ?>
-                                                data-purchase_id="<?= $req->id ?>"
-                                                data-req_no="<?= $req_no_str ?>"
-                                                data-req_status="<?= html_escape($curr_req_status) ?>"
-                                                data-delivery_status="<?= html_escape($del_status) ?>"
-                                                data-remark="<?= html_escape($req->remark ?: '') ?>"
-                                                data-approver_name="<?= html_escape($parent_approver) ?>"
-                                                data-approve_date="<?= html_escape($parent_approve_date_str) ?>"
-                                                data-items='<?= json_encode($items, JSON_HEX_APOS | JSON_HEX_QUOT) ?>'
-                                                data-photos='<?= html_escape($req->upload_file ?: '[]') ?>'
-                                                title="<?= $is_req_accepted ? 'View Item List & Photos' : 'Accept request to view items' ?>">
-                                                <i class="fa fa-list"></i> Item List
-                                            </button>
+                                        $is_req_accepted = !empty($curr_req_status) && !in_array($curr_req_status, array('Pending', 'Reject', 'Rejected', 'Unaccepted'));
+                                        $disabled_btn_attr = $is_req_accepted ? '' : 'disabled="disabled"';
+                                        $disabled_btn_class = $is_req_accepted ? '' : ' disabled';
+                                        ?>
+                                        <!-- Items List Button -->
+                                        <button type="button"
+                                            class="btn btn-xs btn-info view_items_btn<?= $disabled_btn_class ?>"
+                                            <?= $disabled_btn_attr ?>
+                                            data-purchase_id="<?= $req->id ?>"
+                                            data-req_no="<?= $req_no_str ?>"
+                                            data-req_status="<?= html_escape($curr_req_status) ?>"
+                                            data-delivery_status="<?= html_escape($del_status) ?>"
+                                            data-remark="<?= html_escape($req->remark ?: '') ?>"
+                                            data-approver_name="<?= html_escape($parent_approver) ?>"
+                                            data-approve_date="<?= html_escape($parent_approve_date_str) ?>"
+                                            data-items='<?= json_encode($items, JSON_HEX_APOS | JSON_HEX_QUOT) ?>'
+                                            data-photos='<?= html_escape($req->upload_file ?: '[]') ?>'
+                                            title="<?= $is_req_accepted ? 'View Item List & Photos' : 'Accept request to view items' ?>">
+                                            <i class="fa fa-list"></i> Item List
+                                        </button>
 
-                                            <!-- Photos Gallery Badge Button -->
-                                            <button type="button"
-                                                class="btn btn-xs btn-default view_items_btn<?= $disabled_btn_class ?>"
-                                                <?= $disabled_btn_attr ?>
-                                                data-purchase_id="<?= $req->id ?>"
-                                                data-req_no="<?= $req_no_str ?>"
-                                                data-req_status="<?= html_escape($curr_req_status) ?>"
-                                                data-delivery_status="<?= html_escape($del_status) ?>"
-                                                data-remark="<?= html_escape($req->remark ?: '') ?>"
-                                                data-items='<?= json_encode($items, JSON_HEX_APOS | JSON_HEX_QUOT) ?>'
-                                                data-photos='<?= html_escape($req->upload_file ?: '[]') ?>'
-                                                title="<?= $is_req_accepted ? 'View / Upload Site Photos' : 'Accept request to view photos' ?>">
-                                                <i class="fa fa-camera text-primary"></i> Photos (<span class="photo_count_badge"><?= $photo_count ?></span>)
-                                            </button>
+                                        <!-- Photos Gallery Badge Button -->
+                                        <button type="button"
+                                            class="btn btn-xs btn-default view_items_btn<?= $disabled_btn_class ?>"
+                                            <?= $disabled_btn_attr ?>
+                                            data-purchase_id="<?= $req->id ?>"
+                                            data-req_no="<?= $req_no_str ?>"
+                                            data-req_status="<?= html_escape($curr_req_status) ?>"
+                                            data-delivery_status="<?= html_escape($del_status) ?>"
+                                            data-remark="<?= html_escape($req->remark ?: '') ?>"
+                                            data-items='<?= json_encode($items, JSON_HEX_APOS | JSON_HEX_QUOT) ?>'
+                                            data-photos='<?= html_escape($req->upload_file ?: '[]') ?>'
+                                            title="<?= $is_req_accepted ? 'View / Upload Site Photos' : 'Accept request to view photos' ?>">
+                                            <i class="fa fa-camera text-primary"></i> Photos (<span class="photo_count_badge"><?= $photo_count ?></span>)
+                                        </button>
 
                                         <!-- PDF Preview / Download Button -->
                                         <button type="button"
@@ -452,179 +452,222 @@ $brand_options_html .= '<option value="Other">Other</option>';
 
 <!-- Custom Professional CSS for On-Site Purchase Modal -->
 <style>
-#purchase_items_modal .modal-content {
-    border-radius: 12px;
-    border: none;
-    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
-    overflow: hidden;
-}
-#purchase_items_modal .modal-header {
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%) !important;
-    color: #ffffff !important;
-    padding: 16px 24px;
-    border-bottom: 1px solid #334155;
-}
-#purchase_items_modal .modal-title {
-    color: #ffffff !important;
-    font-weight: 600;
-    font-size: 16px;
-    margin: 0;
-}
-#purchase_items_modal .table-responsive {
-    border-radius: 8px;
-    border: 1px solid #e2e8f0;
-    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
-}
-#purchase_items_modal .table > thead > tr > th {
-    background-color: #f8fafc;
-    color: #475569;
-    font-weight: 700;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    border-bottom: 2px solid #e2e8f0;
-    padding: 12px 14px;
-    vertical-align: middle;
-}
-#purchase_items_modal .table > tbody > tr > td {
-    padding: 12px 14px;
-    vertical-align: middle;
-    border-bottom: 1px solid #f1f5f9;
-    color: #334155;
-    font-size: 13px;
-}
-#purchase_items_modal .table > tbody > tr:hover {
-    background-color: #f8fafc;
-}
-.badge-pill-custom {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 10px;
-    border-radius: 20px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-}
-.badge-pill-pending { background-color: #fffbeb; color: #d97706; border: 1px solid #fef3c7; }
-.badge-pill-ordered { background-color: #f0f9ff; color: #0284c7; border: 1px solid #e0f2fe; }
-.badge-pill-received { background-color: #f0fdf4; color: #16a34a; border: 1px solid #dcfce7; }
-.badge-pill-reject { background-color: #fef2f2; color: #dc2626; border: 1px solid #fee2e2; }
-.badge-qty {
-    background-color: #eff6ff;
-    color: #2563eb;
-    padding: 3px 10px;
-    border-radius: 12px;
-    font-weight: 700;
-    font-size: 12px;
-    border: 1px solid #dbeafe;
-    display: inline-block;
-}
-.btn-material-select {
-    background-color: #ffffff;
-    color: #475569;
-    border: 1px solid #cbd5e1;
-    padding: 5px 12px;
-    border-radius: 6px;
-    font-weight: 600;
-    font-size: 12px;
-    transition: all 0.2s ease;
-}
-.btn-material-select:hover {
-    background-color: #f8fafc;
-    color: #0f172a;
-    border-color: #94a3b8;
-}
-.btn-material-sent {
-    background-color: #2563eb;
-    color: #ffffff;
-    border: 1px solid #1d4ed8;
-    padding: 5px 12px;
-    border-radius: 6px;
-    font-weight: 600;
-    font-size: 12px;
-    box-shadow: 0 1px 3px 0 rgba(37, 99, 235, 0.3);
-    transition: all 0.2s ease;
-}
-.btn-material-sent:hover {
-    background-color: #1d4ed8;
-    color: #ffffff;
-}
-.btn-action-receive {
-    background-color: #10b981;
-    color: #ffffff;
-    border: none;
-    padding: 5px 12px;
-    border-radius: 6px;
-    font-weight: 600;
-    font-size: 11px;
-    box-shadow: 0 1px 3px 0 rgba(16, 185, 129, 0.3);
-    transition: all 0.2s ease;
-}
-.btn-action-receive:hover {
-    background-color: #059669;
-    color: #ffffff;
-}
-.btn-action-reject {
-    background-color: #ef4444;
-    color: #ffffff;
-    border: none;
-    padding: 5px 12px;
-    border-radius: 6px;
-    font-weight: 600;
-    font-size: 11px;
-    box-shadow: 0 1px 3px 0 rgba(239, 68, 68, 0.3);
-    transition: all 0.2s ease;
-}
-.btn-action-reject:hover {
-    background-color: #dc2626;
-    color: #ffffff;
-}
-#purchase_photos_section {
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    overflow: hidden;
-    margin-top: 24px;
-    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
-}
-#purchase_photos_section .panel-heading {
-    background: #f8fafc;
-    border-bottom: 1px solid #e2e8f0;
-    padding: 14px 18px;
-}
-#purchase_items_modal .modal-footer {
-    background-color: #f8fafc !important;
-    border-top: 1px solid #e2e8f0 !important;
-    padding: 14px 24px;
-}
-.btn-footer-save {
-    background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
-    color: #ffffff !important;
-    border: none !important;
-    font-weight: 600 !important;
-    font-size: 12px !important;
-    padding: 7px 16px !important;
-    border-radius: 6px !important;
-    box-shadow: 0 2px 4px 0 rgba(16, 185, 129, 0.25) !important;
-    transition: all 0.2s ease !important;
-}
-.btn-footer-save:hover {
-    background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
-}
-.btn-footer-close {
-    background-color: #ffffff !important;
-    color: #475569 !important;
-    border: 1px solid #cbd5e1 !important;
-    font-weight: 600 !important;
-    font-size: 12px !important;
-    padding: 7px 18px !important;
-    border-radius: 6px !important;
-    transition: all 0.2s ease !important;
-}
-.btn-footer-close:hover {
-    background-color: #f1f5f9 !important;
-    color: #0f172a !important;
-}
+    #purchase_items_modal .modal-content {
+        border-radius: 12px;
+        border: none;
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+        overflow: hidden;
+    }
+
+    #purchase_items_modal .modal-header {
+        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%) !important;
+        color: #ffffff !important;
+        padding: 16px 24px;
+        border-bottom: 1px solid #334155;
+    }
+
+    #purchase_items_modal .modal-title {
+        color: #ffffff !important;
+        font-weight: 600;
+        font-size: 16px;
+        margin: 0;
+    }
+
+    #purchase_items_modal .table-responsive {
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+    }
+
+    #purchase_items_modal .table>thead>tr>th {
+        background-color: #f8fafc;
+        color: #475569;
+        font-weight: 700;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        border-bottom: 2px solid #e2e8f0;
+        padding: 12px 14px;
+        vertical-align: middle;
+    }
+
+    #purchase_items_modal .table>tbody>tr>td {
+        padding: 12px 14px;
+        vertical-align: middle;
+        border-bottom: 1px solid #f1f5f9;
+        color: #334155;
+        font-size: 13px;
+    }
+
+    #purchase_items_modal .table>tbody>tr:hover {
+        background-color: #f8fafc;
+    }
+
+    .badge-pill-custom {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+    }
+
+    .badge-pill-pending {
+        background-color: #fffbeb;
+        color: #d97706;
+        border: 1px solid #fef3c7;
+    }
+
+    .badge-pill-ordered {
+        background-color: #f0f9ff;
+        color: #0284c7;
+        border: 1px solid #e0f2fe;
+    }
+
+    .badge-pill-received {
+        background-color: #f0fdf4;
+        color: #16a34a;
+        border: 1px solid #dcfce7;
+    }
+
+    .badge-pill-reject {
+        background-color: #fef2f2;
+        color: #dc2626;
+        border: 1px solid #fee2e2;
+    }
+
+    .badge-qty {
+        background-color: #eff6ff;
+        color: #2563eb;
+        padding: 3px 10px;
+        border-radius: 12px;
+        font-weight: 700;
+        font-size: 12px;
+        border: 1px solid #dbeafe;
+        display: inline-block;
+    }
+
+    .btn-material-select {
+        background-color: #ffffff;
+        color: #475569;
+        border: 1px solid #cbd5e1;
+        padding: 5px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 12px;
+        transition: all 0.2s ease;
+    }
+
+    .btn-material-select:hover {
+        background-color: #f8fafc;
+        color: #0f172a;
+        border-color: #94a3b8;
+    }
+
+    .btn-material-sent {
+        background-color: #2563eb;
+        color: #ffffff;
+        border: 1px solid #1d4ed8;
+        padding: 5px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 12px;
+        box-shadow: 0 1px 3px 0 rgba(37, 99, 235, 0.3);
+        transition: all 0.2s ease;
+    }
+
+    .btn-material-sent:hover {
+        background-color: #1d4ed8;
+        color: #ffffff;
+    }
+
+    .btn-action-receive {
+        background-color: #10b981;
+        color: #ffffff;
+        border: none;
+        padding: 5px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 11px;
+        box-shadow: 0 1px 3px 0 rgba(16, 185, 129, 0.3);
+        transition: all 0.2s ease;
+    }
+
+    .btn-action-receive:hover {
+        background-color: #059669;
+        color: #ffffff;
+    }
+
+    .btn-action-reject {
+        background-color: #ef4444;
+        color: #ffffff;
+        border: none;
+        padding: 5px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 11px;
+        box-shadow: 0 1px 3px 0 rgba(239, 68, 68, 0.3);
+        transition: all 0.2s ease;
+    }
+
+    .btn-action-reject:hover {
+        background-color: #dc2626;
+        color: #ffffff;
+    }
+
+    #purchase_photos_section {
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        overflow: hidden;
+        margin-top: 24px;
+        box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+    }
+
+    #purchase_photos_section .panel-heading {
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 14px 18px;
+    }
+
+    #purchase_items_modal .modal-footer {
+        background-color: #f8fafc !important;
+        border-top: 1px solid #e2e8f0 !important;
+        padding: 14px 24px;
+    }
+
+    .btn-footer-save {
+        background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+        color: #ffffff !important;
+        border: none !important;
+        font-weight: 600 !important;
+        font-size: 12px !important;
+        padding: 7px 16px !important;
+        border-radius: 6px !important;
+        box-shadow: 0 2px 4px 0 rgba(16, 185, 129, 0.25) !important;
+        transition: all 0.2s ease !important;
+    }
+
+    .btn-footer-save:hover {
+        background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
+    }
+
+    .btn-footer-close {
+        background-color: #ffffff !important;
+        color: #475569 !important;
+        border: 1px solid #cbd5e1 !important;
+        font-weight: 600 !important;
+        font-size: 12px !important;
+        padding: 7px 18px !important;
+        border-radius: 6px !important;
+        transition: all 0.2s ease !important;
+    }
+
+    .btn-footer-close:hover {
+        background-color: #f1f5f9 !important;
+        color: #0f172a !important;
+    }
 </style>
 
 <!-- Item List View Modal -->
@@ -660,7 +703,7 @@ $brand_options_html .= '<option value="Other">Other</option>';
                                 <th>Brand</th>
                                 <th>Remarks</th>
                                 <th style="width: 120px;">Material</th>
-                                <th>Delivery Status</th>
+                                <th>Store Status</th>
                                 <th>Received / Approved By & Date</th>
                                 <th style="width: 140px;">Action</th>
                             </tr>
@@ -730,7 +773,7 @@ $brand_options_html .= '<option value="Other">Other</option>';
 
             <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
                 <div class="form-inline" id="modal_delivery_status_footer_container" style="display: flex; align-items: center; gap: 8px;">
-                    <label style="margin-bottom: 0; font-weight: 600; color: #334155; font-size: 13px;">Delivery Status: </label>
+                    <label style="margin-bottom: 0; font-weight: 600; color: #334155; font-size: 13px;">Store Status: </label>
                     <select class="form-control input-sm modal_delivery_status_select" disabled="disabled" title="Delivery Status is auto-updated based on item material send status" style="font-weight: 600; width: 140px; border-radius: 6px; border: 1px solid #cbd5e1; height: 32px; padding: 4px 8px; color: #1e293b; background-color: #f1f5f9; cursor: not-allowed;">
                         <option value="Pending">Pending</option>
                         <option value="Partial">Partial</option>
@@ -744,9 +787,9 @@ $brand_options_html .= '<option value="Other">Other</option>';
                     </span>
                 </div>
             </div>
-            </div>
         </div>
     </div>
+</div>
 </div>
 
 <!-- PDF Preview & Download Modal -->
@@ -1107,7 +1150,11 @@ $brand_options_html .= '<option value="Other">Other</option>';
 
         var parsedItems = [];
         if (typeof items === 'string') {
-            try { parsedItems = JSON.parse(items); } catch(e) { parsedItems = []; }
+            try {
+                parsedItems = JSON.parse(items);
+            } catch (e) {
+                parsedItems = [];
+            }
         } else if (Array.isArray(items)) {
             parsedItems = items;
         }
@@ -1199,7 +1246,7 @@ $brand_options_html .= '<option value="Other">Other</option>';
     });
 
     // Nested modal backdrop/scroll fix
-    $('#rejection_remark_modal').on('hidden.bs.modal', function () {
+    $('#rejection_remark_modal').on('hidden.bs.modal', function() {
         if ($('#purchase_items_modal').is(':visible')) {
             $('body').addClass('modal-open');
         }
@@ -1606,6 +1653,4 @@ $brand_options_html .= '<option value="Other">Other</option>';
             }
         });
     });
-
-
-    </script>
+</script>

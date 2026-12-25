@@ -47,6 +47,173 @@
         return $this->get(NULL, $single);
     }
 
+    public function has_lead_user_map($refresh = false)
+    {
+        static $has_map = null;
+        if ($refresh) {
+            $has_map = null;
+        }
+        if ($has_map === null) {
+            if ($this->db->table_exists('tbl_lead_user_map')) {
+                $row = $this->db->query("SELECT 1 FROM tbl_lead_user_map LIMIT 1")->row();
+                $has_map = !empty($row);
+            } else {
+                $has_map = false;
+            }
+        }
+        return $has_map;
+    }
+
+    public function backfill_lead_user_map_all()
+    {
+        if (!$this->db->table_exists('tbl_lead_user_map')) {
+            return 0;
+        }
+        @set_time_limit(120);
+        $last_id = 0;
+        $inserted = 0;
+        while (true) {
+            $rows = $this->db->query(
+                "SELECT leads_id, permission FROM tbl_leads WHERE leads_id > ? ORDER BY leads_id ASC LIMIT 3000",
+                [$last_id]
+            )->result();
+            if (empty($rows)) {
+                break;
+            }
+            $values = [];
+            foreach ($rows as $row) {
+                $lid = (int) $row->leads_id;
+                $last_id = $lid;
+                foreach ($this->extract_permission_user_ids($row->permission) as $uid) {
+                    $values[] = '(' . (int) $uid . ',' . $lid . ')';
+                }
+            }
+            if (!empty($values)) {
+                foreach (array_chunk($values, 2000) as $chunk) {
+                    $this->db->query("INSERT IGNORE INTO tbl_lead_user_map (user_id, leads_id) VALUES " . implode(',', $chunk));
+                    $inserted += count($chunk);
+                }
+            }
+        }
+        $this->has_lead_user_map(true);
+        return $inserted;
+    }
+
+    public function has_lead_forward_column()
+    {
+        static $has_col = null;
+        if ($has_col === null) {
+            $has_col = (bool) $this->db->field_exists('latest_forward_date', 'tbl_leads');
+        }
+        return $has_col;
+    }
+
+    public function extract_permission_user_ids($permission_raw)
+    {
+        $perm = trim((string) $permission_raw);
+        if ($perm === '' || $perm === 'all') {
+            return [0];
+        }
+        $decoded = json_decode($perm, true);
+        $ids = [];
+        if (is_array($decoded)) {
+            foreach ($decoded as $k => $v) {
+                if ($k === 'all' || $v === 'all') {
+                    $ids[0] = 0;
+                } elseif (is_numeric($k) && (int) $k > 0) {
+                    $id_int = (int) $k;
+                    $ids[$id_int] = $id_int;
+                }
+            }
+            if (empty($ids) && empty($decoded)) {
+                $ids[0] = 0;
+            }
+        } else {
+            $ids[0] = 0;
+        }
+        return array_values($ids);
+    }
+
+    public function sync_lead_user_map_ids($lead_ids)
+    {
+        if (!$this->db->table_exists('tbl_lead_user_map')) {
+            return;
+        }
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) $lead_ids))));
+        if (empty($ids)) {
+            return;
+        }
+
+        // Preserve original active query builder state while syncing index table
+        $rows = $this->db->query(
+            "SELECT leads_id, permission FROM tbl_leads WHERE leads_id IN (" . implode(',', $ids) . ")"
+        )->result();
+
+        $this->db->query("DELETE FROM tbl_lead_user_map WHERE leads_id IN (" . implode(',', $ids) . ")");
+
+        $values = [];
+        foreach ($rows as $row) {
+            $lid = (int) $row->leads_id;
+            foreach ($this->extract_permission_user_ids($row->permission) as $uid) {
+                $values[] = '(' . (int) $uid . ',' . $lid . ')';
+            }
+        }
+
+        if (!empty($values)) {
+            foreach (array_chunk($values, 1000) as $chunk) {
+                $this->db->query("INSERT IGNORE INTO tbl_lead_user_map (user_id, leads_id) VALUES " . implode(',', $chunk));
+            }
+        }
+    }
+
+    public function ensure_lead_index_caught_up()
+    {
+        static $checked = false;
+        if ($checked || !$this->has_lead_user_map()) {
+            return;
+        }
+        $checked = true;
+
+        $lead_max_row = $this->db->query("SELECT COALESCE(MAX(leads_id), 0) AS max_id FROM tbl_leads")->row();
+        $map_max_row = $this->db->query("SELECT COALESCE(MAX(leads_id), 0) AS max_id FROM tbl_lead_user_map")->row();
+        $max_lead = $lead_max_row ? (int) $lead_max_row->max_id : 0;
+        $max_mapped = $map_max_row ? (int) $map_max_row->max_id : 0;
+
+        if ($max_lead > $max_mapped) {
+            $new_rows = $this->db->query(
+                "SELECT leads_id, permission FROM tbl_leads WHERE leads_id > ? ORDER BY leads_id ASC LIMIT 2000",
+                [$max_mapped]
+            )->result();
+            if (!empty($new_rows)) {
+                $values = [];
+                foreach ($new_rows as $row) {
+                    $lid = (int) $row->leads_id;
+                    foreach ($this->extract_permission_user_ids($row->permission) as $uid) {
+                        $values[] = '(' . (int) $uid . ',' . $lid . ')';
+                    }
+                }
+                if (!empty($values)) {
+                    foreach (array_chunk($values, 1000) as $chunk) {
+                        $this->db->query("INSERT IGNORE INTO tbl_lead_user_map (user_id, leads_id) VALUES " . implode(',', $chunk));
+                    }
+                }
+            }
+        }
+    }
+
+    public function sync_lead_forward_date($lead_id, $createdate = null)
+    {
+        $lead_id = (int) $lead_id;
+        if ($lead_id <= 0 || !$this->has_lead_forward_column()) {
+            return;
+        }
+        $dt = !empty($createdate) ? $createdate : date('Y-m-d H:i:s');
+        $this->db->query(
+            "UPDATE tbl_leads SET latest_forward_date = ? WHERE leads_id = ? AND (latest_forward_date IS NULL OR latest_forward_date < ?)",
+            [$dt, $lead_id, $dt]
+        );
+    }
+
     public function save($data, $id = NULL)
     {
 
@@ -63,8 +230,9 @@
         // get previous method name
         $prev_method = $this->router->fetch_method();
         $data = apply_filters('before_' . $prev_method, $data);
+        $is_insert = ($id === NULL);
         // Insert
-        if ($id === NULL) {
+        if ($is_insert) {
             !isset($data[$this->_primary_key]) || $data[$this->_primary_key] = NULL;
             do_action('before_create', $this->_table_name);
             $this->db->set($data);
@@ -78,6 +246,13 @@
             $this->db->where($this->_primary_key, $id);
             $this->db->update($this->_table_name);
         }
+
+        if ($this->_table_name === 'tbl_leads' && !empty($id) && ($is_insert || array_key_exists('permission', $data))) {
+            $this->sync_lead_user_map_ids([$id]);
+        } elseif ($this->_table_name === 'tbl_status_log' && !empty($data['lead_id']) && isset($data['status']) && (int) $data['status'] === 4) {
+            $this->sync_lead_forward_date((int) $data['lead_id'], !empty($data['createdate']) ? $data['createdate'] : date('Y-m-d H:i:s'));
+        }
+
         return $id;
     }
 
@@ -126,6 +301,10 @@
         $this->db->where($this->_primary_key, $id);
         $this->db->limit(1);
         $this->db->delete($this->_table_name);
+
+        if ($this->_table_name === 'tbl_leads' && $this->db->table_exists('tbl_lead_user_map')) {
+            $this->db->query("DELETE FROM tbl_lead_user_map WHERE leads_id = ?", [(int) $id]);
+        }
     }
 
     /**
@@ -545,9 +724,22 @@
     {
         $role = $this->session->userdata('user_type');
         $userid = $this->input->post('user_id', true);
+        $designations_id = $this->session->userdata('designations_id');
+
+        // Digital Marketing Manager (designation 158) can view all leads without assignment
+        if (($table == 'tbl_leads' || $table == 'leads') && $designations_id == 158 && empty($userid)) {
+            return;
+        }
+
         if ($role == 3 || !empty($userid)) {
             if (empty($userid)) {
                 $userid = my_id();
+            }
+            if ($table === 'tbl_leads' && $this->has_lead_user_map()) {
+                $this->ensure_lead_index_caught_up();
+                $uid_int = (int) $userid;
+                $this->db->where("EXISTS (SELECT 1 FROM tbl_lead_user_map lum WHERE lum.leads_id = tbl_leads.leads_id AND lum.user_id IN ({$uid_int}, 0))", NULL, FALSE);
+                return;
             }
             if (!empty($this->db->field_exists('permission', $table))) {
                 $this->db->group_start();

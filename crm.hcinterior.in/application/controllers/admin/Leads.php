@@ -18,6 +18,9 @@ class Leads extends Admin_Controller
 
  public function index($id = NULL)
     {
+        if ($this->session->userdata('user_type') == 1 && $this->db->table_exists('tbl_lead_user_map') && !$this->items_model->has_lead_user_map()) {
+            $this->items_model->backfill_lead_user_map_all();
+        }
         $data['title'] = lang('all_leads');
 
         // get all leads status
@@ -68,8 +71,9 @@ class Leads extends Admin_Controller
     $this->db->join('tbl_leads', 'tbl_leads.leads_id = tbl_reminders.module_id', 'left');
     $this->db->join('tbl_account_details', 'tbl_account_details.user_id = tbl_reminders.created_by', 'left');
     $this->db->where('tbl_reminders.module', 'leads');
-if ($is_admin || $is_regional_manager) {
-    // Admins & Regional Managers → see all
+    $designation_id = $this->session->userdata('designations_id');
+if ($is_admin || $is_regional_manager || $designation_id == 158) {
+    // Admins, Regional Managers & Digital Marketing Manager → see all
 } elseif ($is_team_leader) {
     // Team Leaders → only where they are in permission JSON
     $this->db->where("JSON_CONTAINS_PATH(tbl_leads.permission, 'one', '$.\"$user_id\"')", NULL, FALSE);
@@ -103,13 +107,15 @@ public function reminder_today()
     $is_team_leader = !empty($current_user) && $current_user->team_leader == 1;
     $is_regional_manager = !empty($current_user) && $current_user->regional_manager == 1;
     $is_admin = $user_type == 1;
+    $designation_id = $this->session->userdata('designations_id');
 
     // Filter by today's date
     $today = date('Y-m-d');
     $this->db->where('DATE(tbl_reminders.date)', $today);
 
-  if ($is_admin || $is_regional_manager) {
-    // Admins & Regional Managers → see all
+      $designation_id = $this->session->userdata('designations_id');
+if ($is_admin || $is_regional_manager || $designation_id == 158) {
+    // Admins, Regional Managers & Digital Marketing Manager → see all
 } elseif ($is_team_leader) {
     // Team Leaders → only where they are in permission JSON
     $this->db->where("JSON_CONTAINS_PATH(tbl_leads.permission, 'one', '$.\"$user_id\"')", NULL, FALSE);
@@ -143,6 +149,7 @@ public function get_status_logs_by_lead($lead_id)
     $is_team_leader = !empty($current_user) && $current_user->team_leader == 1;
     $is_regional_manager = !empty($current_user) && $current_user->regional_manager == 1;
     $is_admin = $user_type == 1;
+    $designation_id = $this->session->userdata('designations_id');
 
 
     $this->db->select('
@@ -160,7 +167,7 @@ public function get_status_logs_by_lead($lead_id)
     $this->db->where('sl.lead_id', $lead_id);
     $this->db->order_by('sl.createdate', 'DESC');
     
-    if (!$is_team_leader && !$is_regional_manager && !$is_admin) {
+    if (!$is_team_leader && !$is_regional_manager && !$is_admin && $designation_id != 158) {
         $this->db->where('sl.update_by', $user_id);
     }
     $logs = $this->db->get()->result();
@@ -206,6 +213,7 @@ public function get_status_logs_by_lead($lead_id)
     $is_team_leader = !empty($current_user) && $current_user->team_leader == 1;
     $is_regional_manager = !empty($current_user) && $current_user->regional_manager == 1;
     $is_admin = $user_type == 1;
+    $designation_id = $this->session->userdata('designations_id');
 
     // Get filters from GET
     $sub_status = $this->input->get('sub_status');
@@ -257,7 +265,7 @@ public function get_status_logs_by_lead($lead_id)
 $this->db->from('tbl_status_log sl');
 $this->db->join('tbl_lead_status ls', 'ls.lead_status_id = sl.status', 'left');
 
-if (!$is_team_leader && !$is_regional_manager && !$is_admin) {
+if (!$is_team_leader && !$is_regional_manager && !$is_admin && $designation_id != 158) {
     $this->db->where('sl.update_by', $user_id);
 } elseif (!empty($user_id_filter)) {
     $this->db->where('sl.update_by', $user_id_filter);
@@ -304,6 +312,7 @@ public function statusLogList()
     $is_team_leader = !empty($current_user) && $current_user->team_leader == 1;
     $is_regional_manager = !empty($current_user) && $current_user->regional_manager == 1;
     $is_admin = $user_type == 1;
+    $designation_id = $this->session->userdata('designations_id');
 
     // MAIN QUERY
     $this->db->select('
@@ -321,7 +330,7 @@ public function statusLogList()
     $this->db->join('tbl_lead_status ls', 'ls.lead_status_id = sl.status', 'left');
 
     // permissions
-    if (!$is_team_leader && !$is_regional_manager && !$is_admin) {
+    if (!$is_team_leader && !$is_regional_manager && !$is_admin && $designation_id != 158) {
         $this->db->where('sl.update_by', $user_id);
     } elseif (!empty($user_id_filter)) {
         $this->db->where('sl.update_by', $user_id_filter);
@@ -402,6 +411,10 @@ public function reminder_delete($id = null)
 
     public function create($id = NULL)
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            set_message('error', 'You only have view permission for leads.');
+            redirect('admin/leads');
+        }
         $data['title'] = lang('all_leads');
         if (!empty($id)) {
             if ($id == 'kanban') {
@@ -463,175 +476,248 @@ public function reminder_delete($id = null)
     }
 
     
-   public function leadList($filterBy = null, $search_by = null)
-{
-    if ($this->input->is_ajax_request()) {
-        $this->load->model('datatablesnew');
+    public function leadList($filterBy = null, $search_by = null)
+    {
+        if ($this->input->is_ajax_request()) {
+            $this->load->model('datatablesnew');
 
-        // Define the base table and joins
-        $this->datatablesnew->table = 'tbl_leads';
-        $this->datatablesnew->join_table = ['tbl_lead_status', 'tbl_lead_source'];
-        $this->datatablesnew->join_where = [
-            'tbl_lead_status.lead_status_id=tbl_leads.lead_status_id',
-            'tbl_lead_source.lead_source_id=tbl_leads.lead_source_id'
-        ];
+            // Ensure newly inserted leads are indexed in tbl_lead_user_map
+            $this->items_model->ensure_lead_index_caught_up();
+            $has_user_map = $this->items_model->has_lead_user_map();
+            $has_fwd_col  = $this->items_model->has_lead_forward_column();
 
-        // Setup column order/search
-        $custom_field = custom_form_table_search(5);
-        $main_column = [
-            'lead_name', 'contact_name', 'email', 'phone', 'lead_source', 'tags',
-            'lead_status', 'permission', 'budget_from', 'budget_to',
-            'lead_followup_date', 'city', 'is_duplicate', 'sub_status', 'created_time'
-        ];
-        $action_array = ['leads_id'];
-        $result = array_merge($main_column, $custom_field, $action_array);
-        $this->datatablesnew->column_order = $result;
-        $this->datatablesnew->column_search = $result;
+            // Define base table, explicit SELECT columns (avoid SELECT * on 46-col table), and joins
+            $this->datatablesnew->table = 'tbl_leads';
+            $this->datatablesnew->join_table = ['tbl_lead_status', 'tbl_lead_source'];
+            $this->datatablesnew->join_where = [
+                'tbl_lead_status.lead_status_id=tbl_leads.lead_status_id',
+                'tbl_lead_source.lead_source_id=tbl_leads.lead_source_id'
+            ];
 
-        // Default filter
-        $where = ['converted_client_id' => 0];
+            $custom_field = custom_form_table_search(5);
+            $select_cols = [
+                'tbl_leads.leads_id',
+                'tbl_leads.lead_name',
+                'tbl_leads.contact_name',
+                'tbl_leads.phone',
+                'tbl_leads.city',
+                'tbl_leads.lead_status_id',
+                'tbl_leads.lead_source_id',
+                'tbl_leads.permission',
+                'tbl_leads.notes',
+                'tbl_leads.created_time',
+                'tbl_leads.budget_from',
+                'tbl_leads.budget_to',
+                'tbl_leads.is_duplicate',
+                'tbl_lead_status.lead_status',
+                'tbl_lead_status.lead_type',
+                'tbl_lead_source.lead_source',
+            ];
+            if (!empty($custom_field)) {
+                $select_cols = array_merge($select_cols, $custom_field);
+            }
+            $this->datatablesnew->select = $select_cols;
 
-        $lead_status_new = $this->input->post('lead_status_new');
-        if (!empty($lead_status_new)) {
-            $this->db->where('tbl_leads.lead_status_id', $lead_status_new);
-        }
+            // Keep order columns valid and search limited to relevant indexed/text columns (skip permission JSON blob)
+            $main_column = [
+                'tbl_leads.lead_name', 'tbl_leads.contact_name', 'tbl_leads.email', 'tbl_leads.phone',
+                'tbl_lead_source.lead_source', 'tbl_leads.tags', 'tbl_lead_status.lead_status',
+                'tbl_leads.budget_from', 'tbl_leads.budget_to', 'tbl_leads.lead_followup_date',
+                'tbl_leads.city', 'tbl_leads.sub_status', 'tbl_leads.created_time'
+            ];
+            $search_columns = array_merge([
+                'tbl_leads.lead_name', 'tbl_leads.contact_name', 'tbl_leads.email', 'tbl_leads.phone',
+                'tbl_lead_source.lead_source', 'tbl_leads.tags', 'tbl_lead_status.lead_status',
+                'tbl_leads.city', 'tbl_leads.sub_status'
+            ], $custom_field);
+            $this->datatablesnew->column_order = array_merge($main_column, $custom_field, ['tbl_leads.leads_id']);
+            $this->datatablesnew->column_search = $search_columns;
 
-        $region = $this->input->post('region');
-        if (!empty($region)) {
-            $this->db->where('tbl_leads.region', $region);
-        }
+            // Default filter
+            $where = ['tbl_leads.converted_client_id' => 0];
+            $has_extra_filter = false;
 
-        // Budget filters
-        $budget_from = $this->input->post('budget_from');
-        $budget_to = $this->input->post('budget_to');
-  
-		
-		     
+            $lead_status_new = $this->input->post('lead_status_new');
+            if (!empty($lead_status_new)) {
+                $this->db->where('tbl_leads.lead_status_id', $lead_status_new);
+                $has_extra_filter = true;
+            }
+
+            $region = $this->input->post('region');
+            if (!empty($region)) {
+                $this->db->where('tbl_leads.region', $region);
+                $has_extra_filter = true;
+            }
+
+            $activity_filter = $this->input->post('activity_filter');
+            if ($activity_filter == 'no_activity') {
+                $this->db->where("NOT EXISTS (SELECT 1 FROM tbl_activities WHERE tbl_activities.module = 'leads' AND tbl_activities.module_field_id = tbl_leads.leads_id)", NULL, FALSE);
+                $has_extra_filter = true;
+            } elseif ($activity_filter == 'has_activity') {
+                $this->db->where("EXISTS (SELECT 1 FROM tbl_activities WHERE tbl_activities.module = 'leads' AND tbl_activities.module_field_id = tbl_leads.leads_id)", NULL, FALSE);
+                $has_extra_filter = true;
+            }
+
+            // Budget filters
+            $budget_from = $this->input->post('budget_from');
+            $budget_to = $this->input->post('budget_to');
             if (!empty($budget_from)) {
                 $this->db->where('tbl_leads.budget_from >=', $budget_from);
+                $has_extra_filter = true;
             }
             if (!empty($budget_to)) {
                 $this->db->where('tbl_leads.budget_to <=', $budget_to);
+                $has_extra_filter = true;
             }
-			
-			
-        $from_date = $this->input->post('from_date');
-        $to_date = $this->input->post('to_date');
 
-		if (!empty($from_date)) {
-			$this->db->where('DATE(tbl_leads.created_time) >=', date('Y-m-d', strtotime($from_date)));
-		}
+            // Index-sargable created_time range filter
+            $from_date = $this->input->post('from_date');
+            $to_date = $this->input->post('to_date');
+            if (!empty($from_date)) {
+                $this->db->where('tbl_leads.created_time >=', date('Y-m-d 00:00:00', strtotime($from_date)));
+                $has_extra_filter = true;
+            }
+            if (!empty($to_date)) {
+                $this->db->where('tbl_leads.created_time <=', date('Y-m-d 23:59:59', strtotime($to_date)));
+                $has_extra_filter = true;
+            }
 
-		if (!empty($to_date)) {
-			$this->db->where('DATE(tbl_leads.created_time) <=', date('Y-m-d', strtotime($to_date)));
-		}
-
-
-        $forward_from = $this->input->post('forward_from_date');
-        $forward_to   = $this->input->post('forward_to_date');
-      
-
+            $forward_from = $this->input->post('forward_from_date');
+            $forward_to   = $this->input->post('forward_to_date');
             if (!empty($forward_from) && !empty($forward_to)) {
-                // पहले subquery से हर lead की latest forwarded log निकालो
-                $this->db->join("(SELECT lead_id, MAX(createdate) as latest_date 
-                                FROM tbl_status_log 
-                                WHERE status = 4 
-                                GROUP BY lead_id) as latest_log", 
-                                "latest_log.lead_id = tbl_leads.leads_id", 
-                                "inner");
-                
-                $this->db->where('DATE(latest_log.latest_date) >=', date('Y-m-d', strtotime($forward_from)));
-                $this->db->where('DATE(latest_log.latest_date) <=', date('Y-m-d', strtotime($forward_to)));
-            }
-
-
-        // User filter
-        $selected_user = $this->input->post('user_id');
-        if (!empty($selected_user)) {
-            $this->db->like('permission', '"' . $selected_user . '"');
-        }
-
-        $sub_status = $this->input->post('sub_status');
-            if (!empty($sub_status)) {
-                $this->db->where('sub_status', $sub_status);
-            }
-
-        // Department filter
-        $department_id = $this->input->post('department_id');
-        if (!empty($department_id)) {
-            $this->db->select('user_id');
-            $this->db->from('tbl_account_details');
-            $this->db->join('tbl_designations', 'tbl_designations.designations_id = tbl_account_details.designations_id');
-            $this->db->where('tbl_designations.departments_id', $department_id);
-            $user_result = $this->db->get()->result();
-
-            if (!empty($user_result)) {
-                $user_ids = array_column($user_result, 'user_id');
-                $this->db->group_start();
-                foreach ($user_ids as $user_id) {
-                    $this->db->or_like('permission', '"' . $user_id . '"');
+                $has_extra_filter = true;
+                if ($has_fwd_col) {
+                    $this->db->where('tbl_leads.latest_forward_date >=', date('Y-m-d 00:00:00', strtotime($forward_from)));
+                    $this->db->where('tbl_leads.latest_forward_date <=', date('Y-m-d 23:59:59', strtotime($forward_to)));
+                } else {
+                    $this->db->join(
+                        "(SELECT lead_id, MAX(createdate) as latest_date FROM tbl_status_log WHERE status = 4 GROUP BY lead_id) as latest_log",
+                        "latest_log.lead_id = tbl_leads.leads_id",
+                        "inner"
+                    );
+                    $this->db->where('latest_log.latest_date >=', date('Y-m-d 00:00:00', strtotime($forward_from)));
+                    $this->db->where('latest_log.latest_date <=', date('Y-m-d 23:59:59', strtotime($forward_to)));
                 }
-                $this->db->group_end();
-            } else {
-                $this->db->where('1', 0); // No rows
             }
-        }
 
-        // Additional filters
-        if (!empty($search_by)) {
-            if ($search_by == 'by_status') {
-                $where = ['tbl_leads.lead_status_id' => $filterBy];
-            } elseif ($search_by == 'by_source') {
-                $where = ['tbl_leads.lead_source_id' => $filterBy];
-            } elseif ($search_by == 'by_assigned') {
-                $this->db->like('permission', '"' . $filterBy . '"');
+            // User filter (indexed tbl_lead_user_map)
+            $selected_user = $this->input->post('user_id');
+            if (!empty($selected_user)) {
+                $has_extra_filter = true;
+                if ($has_user_map) {
+                    $su_int = (int) $selected_user;
+                    $this->db->where("EXISTS (SELECT 1 FROM tbl_lead_user_map lum_u WHERE lum_u.leads_id = tbl_leads.leads_id AND lum_u.user_id = {$su_int})", NULL, FALSE);
+                } else {
+                    $this->db->like('tbl_leads.permission', '"' . $selected_user . '"');
+                }
             }
-        }
-        
-        else {
-            if ($filterBy == 'assigned_to_me') {
-                $where = $this->session->userdata('user_id');
-            } elseif ($filterBy == 'everyone') {
-                $where = ['permission' => 'all'];
-            } elseif ($filterBy == 'converted') {
-                $where = ['converted_client_id !=' => 0];
-            } elseif ($filterBy == 'all') {
-                $where = [];
+
+            $sub_status = $this->input->post('sub_status');
+            if (!empty($sub_status)) {
+                $this->db->where('tbl_leads.sub_status', $sub_status);
+                $has_extra_filter = true;
             }
-        }
 
-       $logged_user_id = $this->session->userdata('user_id');
-$is_admin = $this->session->userdata('user_type') == 1;
-$designation_id     = $this->session->userdata('designations_id');
-if ($is_admin || $designation_id == 3) {
-  $this->db->order_by("tbl_leads.created_time", "DESC");
-    
-  
+            // Department filter
+            $department_id = $this->input->post('department_id');
+            if (!empty($department_id)) {
+                $has_extra_filter = true;
+                $this->db->select('user_id');
+                $this->db->from('tbl_account_details');
+                $this->db->join('tbl_designations', 'tbl_designations.designations_id = tbl_account_details.designations_id');
+                $this->db->where('tbl_designations.departments_id', $department_id);
+                $user_result = $this->db->get()->result();
 
-} else {
-// join latest forward log
-  $this->db->join(
-        "(SELECT lead_id, MAX(createdate) as latest_forward_date 
-          FROM tbl_status_log 
-          WHERE status = 4 
-          GROUP BY lead_id) as forward_log",
-        "forward_log.lead_id = tbl_leads.leads_id",
-        "left"
-    );
+                if (!empty($user_result)) {
+                    $user_ids = array_values(array_filter(array_map('intval', array_column($user_result, 'user_id'))));
+                    if (!empty($user_ids)) {
+                        if ($has_user_map) {
+                            $this->db->where("EXISTS (SELECT 1 FROM tbl_lead_user_map lum_d WHERE lum_d.leads_id = tbl_leads.leads_id AND lum_d.user_id IN (" . implode(',', $user_ids) . "))", NULL, FALSE);
+                        } else {
+                            $this->db->group_start();
+                            foreach ($user_ids as $uid_item) {
+                                $this->db->or_like('tbl_leads.permission', '"' . $uid_item . '"');
+                            }
+                            $this->db->group_end();
+                        }
+                    } else {
+                        $this->db->where('1', 0);
+                    }
+                } else {
+                    $this->db->where('1', 0); // No rows
+                }
+            }
 
-    // today forwarded first
-    $this->db->order_by("DATE(forward_log.latest_forward_date) = CURDATE()", "DESC");
+            // Additional filters
+            if (!empty($search_by)) {
+                $has_extra_filter = true;
+                if ($search_by == 'by_status') {
+                    $where = ['tbl_leads.lead_status_id' => $filterBy];
+                } elseif ($search_by == 'by_source') {
+                    $where = ['tbl_leads.lead_source_id' => $filterBy];
+                } elseif ($search_by == 'by_assigned') {
+                    if ($has_user_map) {
+                        $fb_int = (int) $filterBy;
+                        $this->db->where("EXISTS (SELECT 1 FROM tbl_lead_user_map lum_a WHERE lum_a.leads_id = tbl_leads.leads_id AND lum_a.user_id = {$fb_int})", NULL, FALSE);
+                    } else {
+                        $this->db->like('tbl_leads.permission', '"' . $filterBy . '"');
+                    }
+                }
+            } elseif (!empty($filterBy)) {
+                $has_extra_filter = true;
+                if ($filterBy == 'assigned_to_me') {
+                    $me = (int) $this->session->userdata('user_id');
+                    if ($has_user_map) {
+                        $this->db->where("EXISTS (SELECT 1 FROM tbl_lead_user_map lum_me WHERE lum_me.leads_id = tbl_leads.leads_id AND lum_me.user_id IN ({$me}, 0))", NULL, FALSE);
+                    } else {
+                        $where = $me;
+                    }
+                } elseif ($filterBy == 'everyone') {
+                    $where = ['tbl_leads.permission' => 'all'];
+                } elseif ($filterBy == 'converted') {
+                    $where = ['tbl_leads.converted_client_id !=' => 0];
+                } elseif ($filterBy == 'all') {
+                    $where = [];
+                } elseif ($filterBy == 'no_activity') {
+                    $this->db->where("NOT EXISTS (SELECT 1 FROM tbl_activities WHERE tbl_activities.module = 'leads' AND tbl_activities.module_field_id = tbl_leads.leads_id)", NULL, FALSE);
+                } elseif ($filterBy == 'has_activity') {
+                    $this->db->where("EXISTS (SELECT 1 FROM tbl_activities WHERE tbl_activities.module = 'leads' AND tbl_activities.module_field_id = tbl_leads.leads_id)", NULL, FALSE);
+                }
+            }
 
-    // then latest forwarded
-    $this->db->order_by("forward_log.latest_forward_date", "DESC");
+            $logged_user_id = $this->session->userdata('user_id');
+            $user_type = $this->session->userdata('user_type');
+            $is_admin = ($user_type == 1);
+            $designation_id = $this->session->userdata('designations_id');
 
-    // then latest leads
-    $this->db->order_by("tbl_leads.created_time", "DESC");
+            $this->datatablesnew->skip_default_order = true;
+            if (!isset($_POST['order']) || empty($_POST['order'][0]['column'])) {
+                if ($is_admin || $designation_id == 3 || $designation_id == 158) {
+                    $this->db->order_by("tbl_leads.created_time", "DESC");
+                } elseif ($has_fwd_col) {
+                    // Uses composite index (converted_client_id, latest_forward_date, created_time, leads_id)
+                    $this->db->order_by("tbl_leads.latest_forward_date", "DESC");
+                    $this->db->order_by("tbl_leads.created_time", "DESC");
+                    $this->db->order_by("tbl_leads.leads_id", "DESC");
+                } else {
+                    $this->db->join(
+                        "(SELECT lead_id, MAX(createdate) as latest_forward_date FROM tbl_status_log WHERE status = 4 GROUP BY lead_id) as forward_log",
+                        "forward_log.lead_id = tbl_leads.leads_id",
+                        "left"
+                    );
+                    $this->db->order_by("DATE(forward_log.latest_forward_date) = CURDATE()", "DESC");
+                    $this->db->order_by("forward_log.latest_forward_date", "DESC");
+                    $this->db->order_by("tbl_leads.created_time", "DESC");
+                }
+            }
 
-}
-        
-        // Get data using model
-        $response = $this->datatablesnew->get_datatable_permission($where);
+            $search_val = isset($_POST['search']['value']) ? trim((string) $_POST['search']['value']) : '';
+            $is_staff_restricted = ($user_type == 3 && $designation_id != 158);
+            $this->datatablesnew->defer_joins_from_count = true;
+            $this->datatablesnew->skip_filtered_count = (!$is_staff_restricted && !$has_extra_filter && $search_val === '' && $where === ['tbl_leads.converted_client_id' => 0]);
+
+            // Get data using model
+            $response = $this->datatablesnew->get_datatable_permission($where);
         $fetch_data = $response['data'];
         $recordsTotal = $response['recordsTotal'];
         $recordsFiltered = $response['recordsFiltered'];
@@ -642,6 +728,12 @@ if ($is_admin || $designation_id == 3) {
         $deleted = can_action('55', 'deleted');
         $is_admin = $this->session->userdata('user_type') == 1; 
         $logged_user_id = $this->session->userdata('user_id');
+        $designation_id = $this->session->userdata('designations_id');
+
+        if ($designation_id == 158) {
+            $edited = 0;
+            $deleted = 0;
+        }
 
         $current_user = $this->db->where('user_id', $logged_user_id)->get('tbl_account_details')->row();
         $is_regional_manager = !empty($current_user) && $current_user->regional_manager == 1;
@@ -661,6 +753,8 @@ if ($is_admin || $designation_id == 3) {
 
         if ($users_query) {
             foreach ($users_query->result() as $u) {
+                $u->safe_fullname = !empty($u->fullname) ? htmlspecialchars($u->fullname) : 'User';
+                $u->avatar_url = base_url((!empty($u->avatar) && file_exists($u->avatar)) ? $u->avatar : 'assets/img/user/default_avatar.jpg');
                 $users_map[$u->user_id] = $u;
                 if (isset($sales_designations[$u->designations_id])) {
                     $sales_users_set[$u->user_id] = true;
@@ -727,8 +821,29 @@ if ($is_admin || $designation_id == 3) {
         foreach ($fetch_data as $_key => $v_leads) {
 
             $sub_array = [];
-            $can_edit = $is_admin || $this->items_model->can_action('tbl_leads', 'edit', $v_leads->leads_id, $v_leads->permission);
-            $can_delete = $is_admin || $this->items_model->can_action('tbl_leads', 'delete', $v_leads->leads_id, $v_leads->permission);
+            $permissionUsers = [];
+            if (!empty($v_leads->permission) && $v_leads->permission !== 'all') {
+                $decoded = json_decode($v_leads->permission, true);
+                if (is_array($decoded)) {
+                    $permissionUsers = $decoded;
+                }
+            }
+
+            if ($is_admin || $v_leads->permission === 'all') {
+                $can_edit = true;
+                $can_delete = true;
+            } elseif (!empty($permissionUsers[$logged_user_id]) && is_array($permissionUsers[$logged_user_id])) {
+                $can_edit = in_array('edit', $permissionUsers[$logged_user_id], true);
+                $can_delete = in_array('delete', $permissionUsers[$logged_user_id], true);
+            } else {
+                $can_edit = false;
+                $can_delete = false;
+            }
+
+            if ($designation_id == 158) {
+                $can_edit = false;
+                $can_delete = false;
+            }
 
             if ($is_admin || $is_regional_manager) {
                 $sub_array[] = '<div class="checkbox c-checkbox"><label><input class="lead_checkbox" value="' . $v_leads->leads_id . '" type="checkbox"><span class="fa fa-check"></span></label></div>';
@@ -737,11 +852,11 @@ if ($is_admin || $designation_id == 3) {
             $sub_array[] = '<a class="text-info" href="' . base_url('admin/leads/leads_details/' . $v_leads->leads_id) . '">' . htmlspecialchars($v_leads->contact_name ?? '') . '</a>';
             $sub_array[] = $v_leads->phone;
 
-            if ($is_admin || $is_regional_manager) {
+            if ($is_admin || $is_regional_manager || $designation_id == 158) {
                 $sub_array[] = '<a href="#" class="openStatusLogModal text-primary" data-leads_id="' . $v_leads->leads_id . '" data-lead_name="' . htmlspecialchars($v_leads->lead_name ?? '') . '">' . 'View' . '</a>';
             }
 
-            if ($is_admin || $is_regional_manager) {
+            if ($is_admin || $is_regional_manager || $designation_id == 158) {
                 $sub_array[] = '<span class="tags label label-info">' . htmlspecialchars($v_leads->lead_source ?? '') . '</span>';
                 $sub_array[] = htmlspecialchars($v_leads->city ?? '');
             }
@@ -753,24 +868,11 @@ if ($is_admin || $designation_id == 3) {
             }
 
             $change_status = '';
-            if (!empty($edited)) {
-                $change_status .= '<div class="btn-group"><button class="btn btn-xs btn-default dropdown-toggle" data-toggle="dropdown"><span class="caret"></span></button><ul class="dropdown-menu">';
-                foreach ($all_statuses as $s) {
-                    $change_status .= '<li><a href="' . base_url('admin/leads/change_status/' . $v_leads->leads_id . '/' . $s->lead_status_id) . '">' . lang($s->lead_type) . '-' . $s->lead_status . '</a></li>';
-                }
-                $change_status .= '</ul></div>';
+            if (!empty($edited) && $designation_id != 158) {
+                $change_status = '<div class="btn-group"><button type="button" class="btn btn-xs btn-default dropdown-toggle js-lead-status-toggle" data-toggle="dropdown" data-lead-id="' . (int) $v_leads->leads_id . '"><span class="caret"></span></button><ul class="dropdown-menu js-lead-status-menu"></ul></div>';
             }
 
             $sub_array[] = $status . ' ' . $change_status;
-
-            // Permissions mapping
-            $permissionUsers = [];
-            if (!empty($v_leads->permission) && $v_leads->permission !== 'all') {
-                $decoded = json_decode($v_leads->permission, true);
-                if (is_array($decoded)) {
-                    $permissionUsers = $decoded;
-                }
-            }
 
             $is_user_in_sales = isset($permissionUsers[$logged_user_id]) && isset($sales_users_set[$logged_user_id]);
             $is_user_in_desig3 = isset($permissionUsers[$logged_user_id]) && isset($designation3_users_set[$logged_user_id]);
@@ -787,7 +889,7 @@ if ($is_admin || $designation_id == 3) {
 
             $sub_array[] = $display_value;
 
-            if ($is_admin || $is_regional_manager || $designation_id == 3) {
+            if ($is_admin || $is_regional_manager || $designation_id == 3 || $designation_id == 158) {
                 $sub_array[] = (!empty($v_leads->created_time) && substr($v_leads->created_time, 11) != '00:00:00') 
                 ? date('d-m-Y', strtotime($v_leads->created_time)) 
                 : date('d-m-Y', strtotime($v_leads->created_time));
@@ -809,9 +911,7 @@ if ($is_admin || $designation_id == 3) {
                         $user_info = isset($users_map[$permission]) ? $users_map[$permission] : null;
                         if ($user_info) {
                             $label = ($user_info->role_id == 1) ? 'circle-danger' : 'circle-success';
-                            $uname = !empty($user_info->fullname) ? htmlspecialchars($user_info->fullname) : 'User';
-                            $avatar = (!empty($user_info->avatar) && file_exists($user_info->avatar)) ? $user_info->avatar : 'assets/img/user/default_avatar.jpg';
-                            $assigned .= '<a href="#" data-toggle="tooltip" title="' . $uname . '"><img src="' . base_url($avatar) . '" class="img-circle img-xs"><span class="circle ' . $label . ' circle-lg custom-permission"></span></a>';
+                            $assigned .= '<a href="#" data-toggle="tooltip" title="' . $user_info->safe_fullname . '"><img src="' . $user_info->avatar_url . '" class="img-circle img-xs"><span class="circle ' . $label . ' circle-lg custom-permission"></span></a>';
                         }
                     }
                 }
@@ -819,7 +919,7 @@ if ($is_admin || $designation_id == 3) {
                 $assigned = '<strong>' . lang("everyone") . '</strong><i title="' . lang('permission_for_all') . '" class="fa fa-question-circle" data-toggle="tooltip"></i>';
             }
 
-            if (!empty($can_edit) && !empty($edited)) {
+            if (!empty($can_edit) && !empty($edited) && $designation_id != 158) {
                 $assigned .= '<span data-toggle="tooltip" title="' . lang('add_more') . '"><a data-toggle="modal" data-target="#myModal" href="' . base_url('admin/leads/update_users/' . $v_leads->leads_id) . '" class="text-default ml"><i class="fa fa-plus"></i></a></span>';
             }
 
@@ -835,11 +935,14 @@ if ($is_admin || $designation_id == 3) {
 
             // Action buttons
             $action = '';
-            if (!empty($can_edit) && !empty($edited)) {
+            if (!empty($can_edit) && !empty($edited) && $designation_id != 158) {
                 $action .= btn_edit('admin/leads/create/' . $v_leads->leads_id) . ' ';
             }
-            if (!empty($can_delete) && !empty($deleted)) {
+            if (!empty($can_delete) && !empty($deleted) && $designation_id != 158) {
                 $action .= ajax_anchor(base_url("admin/leads/delete_leads/$v_leads->leads_id"), "<i class='btn btn-xs btn-danger fa fa-trash-o'></i>", ["data-fade-out-on-success" => "#table_" . $_key]);
+            }
+            if ($designation_id == 158) {
+                $action .= '<a href="' . base_url('admin/leads/leads_details/' . $v_leads->leads_id) . '" class="btn btn-xs btn-info" title="' . lang('view') . '"><i class="fa fa-eye"></i> View</a>';
             }
 
             $sub_array[] = $action;
@@ -1014,6 +1117,10 @@ if ($is_admin || $designation_id == 3) {
 
     public function import_leads()
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            set_message('error', 'You only have view permission for leads.');
+            redirect('admin/leads');
+        }
         $data['title'] = lang('import_leads');
         $data['assign_user'] = $this->items_model->allowed_user('55');
         // get all leads status
@@ -1031,6 +1138,10 @@ if ($is_admin || $designation_id == 3) {
 
    public function save_imported()
 {
+    if ($this->session->userdata('designations_id') == 158) {
+        set_message('error', 'You only have view permission for leads.');
+        redirect('admin/leads');
+    }
     $this->load->database();
 
     if (!empty($_FILES['upload_file']['name'])) {
@@ -1105,6 +1216,7 @@ if ($is_admin || $designation_id == 3) {
                     }
                 }
 
+                $this->items_model->ensure_lead_index_caught_up();
                 $this->session->set_flashdata('success', 'Leads imported successfully.');
             } else {
                 $this->session->set_flashdata('error', 'Excel file is empty.');
@@ -1214,6 +1326,7 @@ if ($is_admin || $designation_id == 3) {
 
     if (!empty($my_data)) {
         $this->db->insert_batch('tbl_leads', $my_data);
+        $this->items_model->ensure_lead_index_caught_up();
         set_message('success', lang('save_leads'));
     } else {
         set_message('error', 'No valid rows found in the file.');
@@ -1224,6 +1337,10 @@ if ($is_admin || $designation_id == 3) {
 
     public function saved_leads($id = NULL)
 {
+    if ($this->session->userdata('designations_id') == 158) {
+        set_message('error', 'You only have view permission for leads.');
+        redirect('admin/leads');
+    }
     $created = can_action('55', 'created');
     $edited = can_action('55', 'edited');
 
@@ -1406,6 +1523,10 @@ if ($prev_url) {
 
     public function convert($id)
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            set_message('error', 'You only have view permission for leads.');
+            redirect('admin/leads');
+        }
         $data['title'] = lang('convert_to_client'); //Page title
         $data['person'] = 1;
         // get all country
@@ -1458,6 +1579,21 @@ if ($prev_url) {
             ->get('proposal_floor_categories')
             ->result();
            
+        // Fetch lead advance payment info from tbl_client_lead_payment
+        $data['lead_payment'] = $this->db
+            ->where('lead_id', $id)
+            ->order_by('id', 'DESC')
+            ->limit(1)
+            ->get('tbl_client_lead_payment')
+            ->row();
+
+        $sum_adv = $this->db
+            ->select_sum('advance_payment')
+            ->where('lead_id', $id)
+            ->get('tbl_client_lead_payment')
+            ->row();
+        $data['total_advance_payment'] = (!empty($sum_adv) && !empty($sum_adv->advance_payment)) ? floatval($sum_adv->advance_payment) : 0;
+           
 
      //print_r($data['floor_categories']);
         // print_r('<br>');
@@ -1468,9 +1604,13 @@ if ($prev_url) {
 
     public function converted($leads_id)
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            set_message('error', 'You only have view permission for leads.');
+            redirect('admin/leads');
+        }
          // Fetch all required POST fields
         $data = $this->items_model->array_from_post([
-       'payment_plan',  'name', 'email', 'mobile', 'short_note', 'address', 'city', 'state', 'zipcode',
+       'payment_plan',  'name', 'email', 'mobile', 'short_note', 'remarks', 'address', 'city', 'state', 'zipcode',
         'country',  'client_sr_id',
 'site_address', 'site_city', 'site_zipcode', 'site_country','site_state',    
 
@@ -1491,8 +1631,7 @@ if ($prev_url) {
         'is_gst', 'gst_number'
     ]);
 
-
-   $this->load->helper('file_upload');
+    $this->load->helper('file_upload');
 
 $allowed_ext = ['jpg','jpeg','png','pdf'];
 
@@ -1500,6 +1639,23 @@ $allowed_ext = ['jpg','jpeg','png','pdf'];
 $payment = upload_single_file('payment_screenshot', $allowed_ext);
 if ($payment) {
     $data['payment_screenshot'] = json_encode($payment);
+} else {
+    $existing_payment_screenshot = $this->input->post('existing_payment_screenshot');
+    if (!empty($existing_payment_screenshot)) {
+        $data['payment_screenshot'] = $existing_payment_screenshot;
+    } else {
+        $lead_p = $this->db
+            ->where('lead_id', $leads_id)
+            ->where("payment_file IS NOT NULL AND payment_file != ''")
+            ->order_by('id', 'DESC')
+            ->get('tbl_client_lead_payment')
+            ->row();
+        if (!empty($lead_p) && !empty($lead_p->payment_file)) {
+            $data['payment_screenshot'] = $lead_p->payment_file;
+        } else {
+            $data['payment_screenshot'] = null;
+        }
+    }
 }
 
 /* Aadhaar Front */
@@ -1550,6 +1706,11 @@ if ($is_gst === 'Yes') {
         $this->items_model->_primary_key = "client_id";
         $return_id = $this->items_model->save($data);
 
+        // Link all lead payment records to newly created client
+        $this->db->where('lead_id', $leads_id)->update('tbl_client_lead_payment', [
+            'client_id' => $return_id
+        ]);
+
         if (!empty($data['amount_received']) && $data['amount_received'] > 0) {
 
     $this->db->insert('tbl_client_payment_record', [
@@ -1558,6 +1719,7 @@ if ($is_gst === 'Yes') {
         'payment_mode'      => $data['payment_mode'],
         'payment_date'      => date('Y-m-d'),
         'transaction_detail'=> 'Lead Conversion Initial Payment',
+        'payment_screenshot'=> !empty($data['payment_screenshot']) ? $data['payment_screenshot'] : null,
         'status'            => 'Paid',
         'user_id'            => $this->session->userdata('user_id'),
         'created_date'      => date('Y-m-d H:i:s'),
@@ -1766,6 +1928,10 @@ foreach ($designation_role_permission_map as $designation_id => $config) {
 
     public function update_users($id)
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            set_message('error', 'You only have view permission for leads.');
+            redirect('admin/leads');
+        }
         // get all assign_user
         $can_edit = $this->items_model->can_action('tbl_leads', 'edit', array('leads_id' => $id));
         if (!empty($can_edit)) {
@@ -1788,6 +1954,10 @@ foreach ($designation_role_permission_map as $designation_id => $config) {
 
       public function bulk_update_members()
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            echo json_encode(['status' => 'error', 'message' => 'You only have view permission for leads.']);
+            exit();
+        }
 
         // print_r($_POST);
         // die;
@@ -1795,6 +1965,7 @@ foreach ($designation_role_permission_map as $designation_id => $config) {
         if ($this->input->is_ajax_request()) {
             $delete_comments = $this->input->post('delete_comments', true); // <-- add this
             $delete_activities = $this->input->post('delete_activities', true); // <-- add this
+            $delete_notes = $this->input->post('delete_notes', true);
             $update_created_date = $this->input->post('update_created_date', true);
             $custom_created_date = $this->input->post('custom_created_date', true);
             $selected_leads_ids_str = $this->input->post('selected_leads_ids', true);
@@ -1886,6 +2057,10 @@ foreach ($designation_role_permission_map as $designation_id => $config) {
             if (!empty($formatted_created_time)) {
                 $data['created_time'] = $formatted_created_time;
             }
+
+            if (!empty($delete_notes)) {
+                $data['notes'] = null;
+            }
  
                 $this->items_model->_table_name = "tbl_leads";
                 $this->items_model->_primary_key = "leads_id";
@@ -1907,6 +2082,10 @@ foreach ($designation_role_permission_map as $designation_id => $config) {
                     $this->db->where('module', 'leads');
                     $this->db->where('module_field_id', $lead_id);
                     $this->db->delete('tbl_task_comment');
+                }
+                if (!empty($delete_notes)) {
+                    $this->db->where('leads_id', $lead_id)->update('tbl_leads', ['notes' => null]);
+                    $this->db->where('leads_id', $lead_id)->delete('tbl_leads_notes');
                 }
 
                 
@@ -2107,6 +2286,10 @@ foreach ($designation_role_permission_map as $designation_id => $config) {
 
 public function update_member($id)
 {
+    if ($this->session->userdata('designations_id') == 158) {
+        set_message('error', 'You only have view permission for leads.');
+        redirect('admin/leads');
+    }
     $can_edit = $this->items_model->can_action('tbl_leads', 'edit', array('leads_id' => $id));
     if (!empty($can_edit)) {
         $leads_info = $this->items_model->check_by(array('leads_id' => $id), 'tbl_leads');
@@ -2249,6 +2432,10 @@ public function update_member($id)
 
     public function change_status($leads_id, $lead_status_id)
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            set_message('error', 'You only have view permission for leads.');
+            redirect('admin/leads');
+        }
         $can_edit = $this->items_model->can_action('tbl_leads', 'edit', array('leads_id' => $leads_id));
         if (!empty($can_edit)) {
 
@@ -2438,6 +2625,126 @@ public function update_member($id)
         $message = lang('leads_call_deleted');
         // messages for user
         echo json_encode(array("status" => $type, 'message' => $message));
+        exit();
+    }
+
+    public function save_lead_payment($leads_id, $id = NULL)
+    {
+        if ($this->session->userdata('designations_id') == 158) {
+            set_message('error', 'You only have view permission for leads.');
+            redirect('admin/leads/leads_details/' . $leads_id . '/payment');
+        }
+
+        $advance_payment = $this->input->post('advance_payment', TRUE);
+        $boq_amount = $this->input->post('boq_amount', TRUE);
+        $payment_date = $this->input->post('payment_date', TRUE);
+        $payment_method = trim((string)$this->input->post('payment_method', TRUE));
+        $transaction_id = $this->input->post('transaction_id', TRUE);
+        $payment_notes = $this->input->post('payment_notes', TRUE);
+        $proposal_id = $this->input->post('proposal_id', TRUE);
+        $proposal_ref_no = $this->input->post('proposal_ref_no', TRUE);
+
+        $redirect_target = 'admin/leads/leads_details/' . $leads_id . '/payment' . (!empty($id) ? '/' . $id : '');
+
+        if ($payment_method === '') {
+            set_message('error', 'Payment Method is required.');
+            redirect($redirect_target);
+        }
+
+        $existing_payment = !empty($id) ? $this->items_model->check_by(array('id' => $id, 'lead_id' => $leads_id), 'tbl_client_lead_payment') : null;
+
+        $this->load->helper('file_upload');
+        $allowed_ext = ['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx'];
+        $upload = !empty($_FILES['payment_file']['name']) ? upload_single_file('payment_file', $allowed_ext) : null;
+
+        if (empty($upload) && (empty($existing_payment) || empty($existing_payment->payment_file))) {
+            set_message('error', 'Payment Screenshot is required. Please upload a valid file (JPG, PNG, PDF, DOC, DOCX).');
+            redirect($redirect_target);
+        }
+
+        $leads_info = $this->items_model->check_by(array('leads_id' => $leads_id), 'tbl_leads');
+        $client_id = !empty($leads_info->converted_client_id) ? $leads_info->converted_client_id : 0;
+
+        $data = array(
+            'lead_id' => $leads_id,
+            'client_id' => $client_id,
+            'advance_payment' => !empty($advance_payment) ? floatval($advance_payment) : 0.00,
+            'boq_amount' => !empty($boq_amount) ? floatval($boq_amount) : 0.00,
+            'payment_date' => !empty($payment_date) ? $payment_date : date('Y-m-d'),
+            'payment_method' => $payment_method,
+            'transaction_id' => ($transaction_id !== null) ? $transaction_id : (!empty($existing_payment->transaction_id) ? $existing_payment->transaction_id : ''),
+            'payment_notes' => $payment_notes,
+            'proposal_id' => !empty($proposal_id) ? $proposal_id : NULL,
+            'proposal_ref_no' => !empty($proposal_ref_no) ? $proposal_ref_no : NULL,
+        );
+
+        if (!empty($upload)) {
+            $data['payment_file'] = json_encode($upload);
+        }
+
+        $this->items_model->_table_name = 'tbl_client_lead_payment';
+        $this->items_model->_primary_key = 'id';
+
+        if (!empty($id)) {
+            $data['updated_at'] = date('Y-m-d H:i:s');
+            $this->items_model->save($data, $id);
+            $action = 'activity_update_lead_payment';
+            $msg = 'Lead payment updated successfully!';
+        } else {
+            $data['created_by'] = $this->session->userdata('user_id');
+            $data['createdate'] = date('Y-m-d H:i:s');
+            $id = $this->items_model->save($data);
+            $action = 'activity_save_lead_payment';
+            $msg = 'Lead advance payment recorded successfully!';
+        }
+
+        $activity = array(
+            'user' => $this->session->userdata('user_id'),
+            'module' => 'leads',
+            'module_field_id' => $leads_id,
+            'activity' => $action,
+            'icon' => 'fa-money',
+            'link' => 'admin/leads/leads_details/' . $leads_id . '/payment',
+            'value1' => '₹ ' . number_format($data['advance_payment'], 2)
+        );
+        $this->items_model->_table_name = 'tbl_activities';
+        $this->items_model->_primary_key = 'activities_id';
+        $this->items_model->save($activity);
+
+        set_message('success', $msg);
+        redirect('admin/leads/leads_details/' . $leads_id . '/payment');
+    }
+
+    public function delete_lead_payment($leads_id, $id)
+    {
+        if ($this->session->userdata('designations_id') == 158) {
+            echo json_encode(array('status' => 'error', 'message' => 'You only have view permission for leads.'));
+            exit();
+        }
+
+        $payment_info = $this->items_model->check_by(array('id' => $id), 'tbl_client_lead_payment');
+        if (!empty($payment_info)) {
+            $activity = array(
+                'user' => $this->session->userdata('user_id'),
+                'module' => 'leads',
+                'module_field_id' => $leads_id,
+                'activity' => 'activity_delete_lead_payment',
+                'icon' => 'fa-trash',
+                'link' => 'admin/leads/leads_details/' . $leads_id . '/payment',
+                'value1' => '₹ ' . number_format($payment_info->advance_payment, 2)
+            );
+            $this->items_model->_table_name = 'tbl_activities';
+            $this->items_model->_primary_key = 'activities_id';
+            $this->items_model->save($activity);
+
+            $this->items_model->_table_name = 'tbl_client_lead_payment';
+            $this->items_model->_primary_key = 'id';
+            $this->items_model->delete($id);
+
+            echo json_encode(array('status' => 'success', 'message' => 'Payment record deleted successfully!'));
+            exit();
+        }
+        echo json_encode(array('status' => 'error', 'message' => 'Payment record not found.'));
         exit();
     }
 
@@ -3159,6 +3466,10 @@ public function update_member($id)
 
     public function bulk_delete()
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            echo json_encode(array("status" => "error", 'message' => 'You only have view permission for leads.'));
+            exit();
+        }
         $selected_id = $this->input->post('ids', true);
         if (!empty($selected_id)) {
             foreach ($selected_id as $id) {
@@ -3177,6 +3488,12 @@ public function update_member($id)
     public
     function delete_leads($id, $bulk = null)
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            $type = "error";
+            $message = 'You only have view permission for leads.';
+            echo json_encode(array("status" => $type, 'message' => $message));
+            exit();
+        }
         $deleted = can_action('55', 'deleted');
         $can_delete = $this->items_model->can_action('tbl_leads', 'delete', array('leads_id' => $id));
         if (!empty($deleted) && !empty($can_delete)) {
@@ -3325,6 +3642,10 @@ public function update_member($id)
 
     public function change_leads_status($lead_status_id)
     {
+        if ($this->session->userdata('designations_id') == 158) {
+            echo json_encode(array("status" => "error", "message" => "You only have view permission for leads."));
+            exit();
+        }
         $leads_id = $this->input->post('leads_id', true);
         foreach ($leads_id as $key => $id) {
             $data['index_no'] = $key + 1;

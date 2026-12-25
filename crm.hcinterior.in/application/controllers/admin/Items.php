@@ -36,6 +36,13 @@ class Items extends Admin_Controller
         $data['all_customer_group'] = $this->items_model->select_data('tbl_customer_group', 'customer_group_id', 'customer_group', array('type' => 'items'));
         $data['all_manufacturer'] = $this->items_model->select_data('tbl_manufacturer', 'manufacturer_id', 'manufacturer');
         $data['dropzone'] = 1;
+
+        // Product type counts for filter tabs
+        $data['total_items_count'] = $this->db->from('tbl_saved_items')->count_all_results();
+        $data['main_product_count'] = $this->db->where('product_type', 'Main Product')->from('tbl_saved_items')->count_all_results();
+        $data['sub_product_count'] = $this->db->where('product_type', 'Sub Product')->from('tbl_saved_items')->count_all_results();
+        $data['child_product_count'] = $this->db->where('product_type', 'Child Product')->from('tbl_saved_items')->count_all_results();
+
        // print_r($data['categoryList']);
         $data['subview'] = $this->load->view('admin/items/items_list', $data, TRUE);
         $this->load->view('admin/_layout_main', $data); //page load
@@ -61,6 +68,16 @@ class Items extends Admin_Controller
         $data['all_customer_group'] = $this->items_model->select_data('tbl_customer_group', 'customer_group_id', 'customer_group', array('type' => 'items'));
         $data['all_manufacturer'] = $this->items_model->select_data('tbl_manufacturer', 'manufacturer_id', 'manufacturer');
         $data['all_category_location'] = $this->items_model->select_data('tbl_category_location', 'category_location_id', 'category_location');
+        $data['all_pricing_sessions'] = $this->db->where('status', 1)->order_by('sort_order', 'ASC')->get('tbl_pricing_sessions')->result();
+        $data['item_session_prices'] = array();
+        if (!empty($id)) {
+            $sess_prices = $this->db->where('item_id', $id)->get('tbl_item_session_pricing')->result();
+            if (!empty($sess_prices)) {
+                foreach ($sess_prices as $sp) {
+                    $data['item_session_prices'][$sp->session_code] = $sp->unit_cost;
+                }
+            }
+        }
         $data['dropzone'] = 1;
         $data['subview'] = $this->load->view('admin/items/createitems', $data, TRUE);
         $this->load->view('admin/_layout_main', $data); //page load
@@ -130,7 +147,7 @@ public function get_grand_sub_categories() {
             
             $custom_field = custom_form_table_search(18);
             $action_array = array('saved_items_id');
-            $main_column = array('item_name', 'code', 'hsn_code', 'quantity', 'unit_cost', 'unit_type', 'tbl_customer_group.customer_group', 'tbl_manufacturer.manufacturer');
+            $main_column = array('item_name', 'code', 'hsn_code', 'cost_price', 'unit_cost', 'jo_price', 'jo_description', 'unit_type', 'tbl_customer_group.customer_group', 'tbl_manufacturer.manufacturer');
             $result = array_merge($main_column, $custom_field, $action_array);
             $this->datatables->column_order = $result;
             $this->datatables->column_search = $result;
@@ -143,6 +160,9 @@ public function get_grand_sub_categories() {
                 $where = array('tbl_saved_items.manufacturer_id' => $group_id);
             } else if (!empty($type) && $type == 'by_warehouse') {
                 $where = array('tbl_saved_items.warehouse_id' => $group_id);
+            } else if (!empty($type) && $type == 'by_product_type') {
+                $product_type = str_replace('_', ' ', urldecode($group_id));
+                $where = array('tbl_saved_items.product_type' => $product_type);
             } else {
                 $where = null;
             }
@@ -168,6 +188,41 @@ public function get_grand_sub_categories() {
                     $sub_array[] = display_money($v_items->cost_price, default_currency());
                 }
                 $sub_array[] = display_money($v_items->unit_cost, default_currency());
+
+                // Inline JO Price with quick save button (Only for Main Product)
+                if (!empty($v_items->product_type) && trim($v_items->product_type) === 'Main Product') {
+                    $jo_val = (!empty($v_items->jo_price) && floatval($v_items->jo_price) > 0) ? floatval($v_items->jo_price) : 0;
+                    $jo_input = '<div class="input-group input-group-sm" style="min-width: 130px; max-width: 145px; margin: 0 auto;">'
+                        . '<span class="input-group-addon" style="padding: 2px 7px; font-weight: bold; background: #f8fafc; font-size: 12px; color: #555;">₹</span>'
+                        . '<input type="number" step="0.01" min="0" class="form-control input-sm jo-price-input" id="jo_price_' . $v_items->saved_items_id . '" data-id="' . $v_items->saved_items_id . '" value="' . ($jo_val > 0 ? number_format($jo_val, 2, '.', '') : '0.00') . '" style="height: 30px; padding: 2px 6px; font-weight: 600; text-align: right;" placeholder="0.00">'
+                        . '<span class="input-group-btn">'
+                        . '<button type="button" class="btn btn-sm btn-success btn-save-jo-price" id="btn_save_jo_' . $v_items->saved_items_id . '" data-id="' . $v_items->saved_items_id . '" title="Save JO Price" style="height: 30px; padding: 2px 9px;">'
+                        . '<i class="fa fa-save"></i>'
+                        . '</button>'
+                        . '</span>'
+                        . '</div>';
+                    $sub_array[] = $jo_input;
+                } else {
+                    $sub_array[] = '<div class="text-center text-muted" style="font-size: 13px;">-</div>';
+                }
+
+                // JO Description column (Add / View button with modal edit)
+                $has_jo_desc = (!empty($v_items->jo_description) && trim($v_items->jo_description) !== '');
+                $item_display_name = htmlspecialchars($item_name, ENT_QUOTES);
+                if ($has_jo_desc) {
+                    $jo_desc_btn = '<div class="text-center" id="jo_desc_btn_wrap_' . $v_items->saved_items_id . '">'
+                        . '<button type="button" class="btn btn-xs btn-info btn-open-jo-desc" data-id="' . $v_items->saved_items_id . '" data-name="' . $item_display_name . '" style="background-color: #0284c7; border-color: #0284c7; color: #fff; font-weight: 600; padding: 3px 12px; border-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,0.08);" title="View / Edit JO Description">'
+                        . '<i class="fa fa-eye"></i> View'
+                        . '</button>'
+                        . '</div>';
+                } else {
+                    $jo_desc_btn = '<div class="text-center" id="jo_desc_btn_wrap_' . $v_items->saved_items_id . '">'
+                        . '<button type="button" class="btn btn-xs btn-default btn-open-jo-desc" data-id="' . $v_items->saved_items_id . '" data-name="' . $item_display_name . '" style="border: 1px dashed #3b82f6; color: #2563eb; font-weight: 600; padding: 3px 12px; border-radius: 4px; background: #eff6ff;" title="Add JO Description">'
+                        . '<i class="fa fa-plus"></i> Add'
+                        . '</button>'
+                        . '</div>';
+                }
+                $sub_array[] = $jo_desc_btn;
                 $sub_array[] = $v_items->unit_type;
                 if (!is_numeric($v_items->tax_rates_id)) {
                     $tax_rates = json_decode($v_items->tax_rates_id);
@@ -213,7 +268,117 @@ public function get_grand_sub_categories() {
                 $data[] = $sub_array;
             }
             
-            render_table($data);
+            render_table($data, $where);
+        } else {
+            redirect('admin/dashboard');
+        }
+    }
+
+    public function update_jo_price()
+    {
+        if ($this->input->is_ajax_request()) {
+            $saved_items_id = $this->input->post('saved_items_id', TRUE);
+            $jo_price = $this->input->post('jo_price', TRUE);
+
+            if (!empty($saved_items_id)) {
+                $item = $this->db->where('saved_items_id', $saved_items_id)->get('tbl_saved_items')->row();
+                if (empty($item)) {
+                    echo json_encode(array(
+                        'status' => 'error',
+                        'message' => 'Invalid Item ID.'
+                    ));
+                    exit;
+                }
+
+                if (empty($item->product_type) || trim($item->product_type) !== 'Main Product') {
+                    echo json_encode(array(
+                        'status' => 'error',
+                        'message' => 'JO Price can only be set for Main Product items.'
+                    ));
+                    exit;
+                }
+
+                $jo_price = (isset($jo_price) && $jo_price !== '') ? floatval($jo_price) : 0.00;
+                if ($jo_price < 0) {
+                    $jo_price = 0.00;
+                }
+
+                $this->db->where('saved_items_id', $saved_items_id)->update('tbl_saved_items', array('jo_price' => $jo_price));
+
+                $item_name = !empty($item->item_name) ? $item->item_name : 'Item';
+
+                echo json_encode(array(
+                    'status' => 'success',
+                    'message' => $item_name . ' JO Price updated to ₹ ' . number_format($jo_price, 2),
+                    'jo_price' => number_format($jo_price, 2, '.', '')
+                ));
+            } else {
+                echo json_encode(array(
+                    'status' => 'error',
+                    'message' => 'Invalid Item ID.'
+                ));
+            }
+            exit;
+        } else {
+            redirect('admin/dashboard');
+        }
+    }
+
+    public function get_jo_description_ajax($id = NULL)
+    {
+        if ($this->input->is_ajax_request()) {
+            if (empty($id)) {
+                echo json_encode(array('status' => 'error', 'message' => 'Invalid Item ID.'));
+                exit;
+            }
+            $item = $this->db->where('saved_items_id', $id)->get('tbl_saved_items')->row();
+            if (empty($item)) {
+                echo json_encode(array('status' => 'error', 'message' => 'Item not found.'));
+                exit;
+            }
+            echo json_encode(array(
+                'status' => 'success',
+                'saved_items_id' => $item->saved_items_id,
+                'item_name' => $item->item_name,
+                'jo_description' => !empty($item->jo_description) ? $item->jo_description : ''
+            ));
+            exit;
+        } else {
+            redirect('admin/dashboard');
+        }
+    }
+
+    public function save_jo_description_ajax()
+    {
+        if ($this->input->is_ajax_request()) {
+            $saved_items_id = $this->input->post('saved_items_id', TRUE);
+            $jo_description = $this->input->post('jo_description', FALSE);
+
+            if (empty($saved_items_id)) {
+                echo json_encode(array('status' => 'error', 'message' => 'Invalid Item ID.'));
+                exit;
+            }
+
+            $item = $this->db->where('saved_items_id', $saved_items_id)->get('tbl_saved_items')->row();
+            if (empty($item)) {
+                echo json_encode(array('status' => 'error', 'message' => 'Item not found.'));
+                exit;
+            }
+
+            $desc_val = (isset($jo_description) && trim($jo_description) !== '') ? trim($jo_description) : NULL;
+
+            $this->db->where('saved_items_id', $saved_items_id)->update('tbl_saved_items', array('jo_description' => $desc_val));
+
+            $item_name = !empty($item->item_name) ? $item->item_name : 'Item';
+
+            echo json_encode(array(
+                'status' => 'success',
+                'message' => $item_name . ' JO Description saved successfully.',
+                'saved_items_id' => $saved_items_id,
+                'item_name' => $item_name,
+                'has_desc' => !empty($desc_val)
+            ));
+            exit;
         } else {
             redirect('admin/dashboard');
         }
@@ -223,7 +388,12 @@ public function get_grand_sub_categories() {
     {
 
    
-        $data = $this->items_model->array_from_post(array('item_name', 'manufacturer_id', 'code', 'barcode_symbology', 'item_desc', 'hsn_code', 'cost_price', 'unit_cost', 'unit_type', 'customer_group_id', 'quantity', 'main_category_id', 'sub_category_id', 'grand_sub_category_id','category_location_id', 'product_type', 'main_product_id', 'sub_product_id', 'child_product_id','product_category_id', 'product_sub_category_id' ));
+        $data = $this->items_model->array_from_post(array('item_name', 'manufacturer_id', 'code', 'barcode_symbology', 'item_desc', 'jo_description', 'hsn_code', 'cost_price', 'unit_cost', 'jo_price', 'unit_type', 'customer_group_id', 'quantity', 'main_category_id', 'sub_category_id', 'grand_sub_category_id','category_location_id', 'product_type', 'main_product_id', 'sub_product_id', 'child_product_id','product_category_id', 'product_sub_category_id' ));
+
+        // jo_price is only applicable for Main Product
+        if (empty($data['product_type']) || trim($data['product_type']) !== 'Main Product') {
+            $data['jo_price'] = 0.00;
+        }
         $tax_rates = $this->input->post('tax_rates_id', true);
         $total_tax = 0;
         if (!empty($tax_rates)) {
@@ -336,6 +506,48 @@ public function get_grand_sub_categories() {
             } else {
                
                 $this->items_model->save($_data);
+            }
+            
+            // Save Session Prices for this item
+            $target_item_id = !empty($id) ? $id : $return_id;
+            $session_prices = $this->input->post('session_prices', TRUE);
+            if (!empty($session_prices) && is_array($session_prices)) {
+                foreach ($session_prices as $sess_code => $price_val) {
+                    $sess_code = trim($sess_code);
+                    if ($price_val !== '' && is_numeric($price_val)) {
+                        $p_val = floatval($price_val);
+                        if ($p_val < 0) $p_val = 0.00;
+                        $exist = $this->db->where('item_id', $target_item_id)->where('session_code', $sess_code)->get('tbl_item_session_pricing')->row();
+                        if (!empty($exist)) {
+                            $this->db->where('id', $exist->id)->update('tbl_item_session_pricing', [
+                                'unit_cost' => $p_val,
+                                'updated_at' => date('Y-m-d H:i:s')
+                            ]);
+                        } else {
+                            $this->db->insert('tbl_item_session_pricing', [
+                                'item_id' => $target_item_id,
+                                'session_code' => $sess_code,
+                                'unit_cost' => $p_val,
+                                'created_at' => date('Y-m-d H:i:s'),
+                                'updated_at' => date('Y-m-d H:i:s')
+                            ]);
+                        }
+                    }
+                }
+            } elseif (empty($id)) {
+                // If brand new item and no session prices passed, initialize for all active sessions using base unit_cost
+                $all_sessions = $this->db->where('status', 1)->get('tbl_pricing_sessions')->result();
+                if (!empty($all_sessions)) {
+                    foreach ($all_sessions as $as) {
+                        $this->db->insert('tbl_item_session_pricing', [
+                            'item_id' => $target_item_id,
+                            'session_code' => $as->session_code,
+                            'unit_cost' => floatval($data['unit_cost']),
+                            'created_at' => date('Y-m-d H:i:s'),
+                            'updated_at' => date('Y-m-d H:i:s')
+                        ]);
+                    }
+                }
             }
             //
            
@@ -664,6 +876,14 @@ public function get_grand_sub_categories() {
                 $data['staff_warehouse_info'] = $this->items_model->warehouse_porduct($id, $staffwarehouse);
             }
             $data['barcode'] = $this->product_barcode($data['items_info']->code, $data['items_info']->barcode_symbology, 60);
+            $data['all_pricing_sessions'] = $this->db->where('status', 1)->order_by('sort_order', 'ASC')->get('tbl_pricing_sessions')->result();
+            $data['item_session_prices'] = array();
+            $sess_rows = $this->db->where('item_id', $id)->get('tbl_item_session_pricing')->result();
+            if (!empty($sess_rows)) {
+                foreach ($sess_rows as $sr) {
+                    $data['item_session_prices'][$sr->session_code] = $sr->unit_cost;
+                }
+            }
         }
         
         
@@ -1652,5 +1872,364 @@ public function associated_deleted($id)
     redirect('admin/items/associated_items');
 }
 
+    public function pricing_sessions()
+    {
+        $data['title'] = "Pricing Sessions";
+        $data['active'] = 'pricing_sessions';
+        $data['sessions'] = $this->db->order_by('sort_order', 'ASC')->get('tbl_pricing_sessions')->result();
+
+        // Count pricing records per session
+        $counts = $this->db->select('session_code, COUNT(*) as total_items')->group_by('session_code')->get('tbl_item_session_pricing')->result();
+        $pricing_counts = [];
+        if (!empty($counts)) {
+            foreach ($counts as $c) {
+                $pricing_counts[$c->session_code] = $c->total_items;
+            }
+        }
+        $data['pricing_counts'] = $pricing_counts;
+
+        $data['subview'] = $this->load->view('admin/items/pricing_sessions', $data, TRUE);
+        $this->load->view('admin/_layout_main', $data);
+    }
+
+    public function save_pricing_session($id = null)
+    {
+        $session_code = trim($this->input->post('session_code', true));
+        $session_name = trim($this->input->post('session_name', true));
+        $financial_year = trim($this->input->post('financial_year', true));
+        $is_current = $this->input->post('is_current', true) ? 1 : 0;
+        $sort_order = (int)$this->input->post('sort_order', true);
+
+        if (empty($session_code) || empty($session_name)) {
+            set_message('error', 'Session Code and Name are required.');
+            redirect('admin/items/pricing_sessions');
+            return;
+        }
+
+        if ($is_current == 1) {
+            $this->db->update('tbl_pricing_sessions', ['is_current' => 0]);
+        }
+
+        $session_data = [
+            'session_code'   => $session_code,
+            'session_name'   => $session_name,
+            'financial_year' => $financial_year,
+            'is_current'     => $is_current,
+            'status'         => 1,
+            'sort_order'     => $sort_order
+        ];
+
+        if (!empty($id)) {
+            $this->db->where('id', $id)->update('tbl_pricing_sessions', $session_data);
+            set_message('success', 'Pricing session updated successfully.');
+        } else {
+            $this->db->insert('tbl_pricing_sessions', $session_data);
+
+            $copy_from = $this->input->post('copy_from_session', true);
+            if (!empty($copy_from)) {
+                $copy_sql = "INSERT INTO `tbl_item_session_pricing` (`item_id`, `session_code`, `unit_cost`)
+                    SELECT `item_id`, ?, `unit_cost`
+                    FROM `tbl_item_session_pricing`
+                    WHERE `session_code` = ?
+                    ON DUPLICATE KEY UPDATE `unit_cost` = VALUES(`unit_cost`)";
+                $this->db->query($copy_sql, [$session_code, $copy_from]);
+                set_message('success', 'Pricing session created and prices initialized from session ' . html_escape($copy_from) . '.');
+            } else {
+                $copy_master_sql = "INSERT INTO `tbl_item_session_pricing` (`item_id`, `session_code`, `unit_cost`)
+                    SELECT `saved_items_id`, ?, `unit_cost`
+                    FROM `tbl_saved_items`
+                    ON DUPLICATE KEY UPDATE `unit_cost` = VALUES(`unit_cost`)";
+                $this->db->query($copy_master_sql, [$session_code]);
+                set_message('success', 'Pricing session created and prices initialized from current master items.');
+            }
+        }
+        redirect('admin/items/pricing_sessions');
+    }
+
+    public function set_current_pricing_session($id)
+    {
+        $session = $this->db->where('id', $id)->get('tbl_pricing_sessions')->row();
+        if (!empty($session)) {
+            $this->db->update('tbl_pricing_sessions', ['is_current' => 0]);
+            $this->db->where('id', $id)->update('tbl_pricing_sessions', ['is_current' => 1]);
+            set_message('success', 'Active session set to ' . html_escape($session->session_name) . '.');
+        } else {
+            set_message('error', 'Session not found.');
+        }
+        redirect('admin/items/pricing_sessions');
+    }
+
+    public function copy_pricing_session()
+    {
+        $from_session = $this->input->post('from_session', true);
+        $to_session = $this->input->post('to_session', true);
+        $percentage = (float)$this->input->post('percentage', true);
+
+        if (empty($from_session) || empty($to_session)) {
+            set_message('error', 'Source and target sessions are required.');
+            redirect('admin/items/pricing_sessions');
+            return;
+        }
+
+        if ($percentage != 0) {
+            $factor = 1 + ($percentage / 100);
+            $copy_sql = "INSERT INTO `tbl_item_session_pricing` (`item_id`, `session_code`, `unit_cost`)
+                SELECT `item_id`, ?, ROUND(`unit_cost` * ?, 2)
+                FROM `tbl_item_session_pricing`
+                WHERE `session_code` = ?
+                ON DUPLICATE KEY UPDATE `unit_cost` = VALUES(`unit_cost`)";
+            $this->db->query($copy_sql, [$to_session, $factor, $from_session]);
+            set_message('success', "Prices copied from {$from_session} to {$to_session} with {$percentage}% revision.");
+        } else {
+            $copy_sql = "INSERT INTO `tbl_item_session_pricing` (`item_id`, `session_code`, `unit_cost`)
+                SELECT `item_id`, ?, `unit_cost`
+                FROM `tbl_item_session_pricing`
+                WHERE `session_code` = ?
+                ON DUPLICATE KEY UPDATE `unit_cost` = VALUES(`unit_cost`)";
+            $this->db->query($copy_sql, [$to_session, $from_session]);
+            set_message('success', "Prices copied from {$from_session} to {$to_session} successfully.");
+        }
+
+        redirect('admin/items/pricing_sessions');
+    }
+
+    public function session_item_pricing($session_code = null)
+    {
+        $data['title'] = "Session Item Pricing";
+        $data['active'] = 'session_item_pricing';
+        $data['sessions'] = $this->db->where('status', 1)->order_by('sort_order', 'ASC')->get('tbl_pricing_sessions')->result();
+
+        if (empty($session_code)) {
+            $curr = $this->db->where('is_current', 1)->where('status', 1)->get('tbl_pricing_sessions')->row();
+            $session_code = !empty($curr) ? $curr->session_code : (!empty($data['sessions'][0]->session_code) ? $data['sessions'][0]->session_code : '2026');
+        }
+
+        $data['selected_session'] = (string)$session_code;
+        $data['all_categories'] = $this->db->where('type', 'Main')->get('tbl_category')->result();
+
+        $data['subview'] = $this->load->view('admin/items/session_item_pricing', $data, TRUE);
+        $this->load->view('admin/_layout_main', $data);
+    }
+
+    public function sessionItemPricingList($session_code = null)
+    {
+        if (!$this->input->is_ajax_request()) {
+            redirect('admin/dashboard');
+            return;
+        }
+
+        if (empty($session_code)) {
+            $curr = $this->db->where('is_current', 1)->where('status', 1)->get('tbl_pricing_sessions')->row();
+            $session_code = !empty($curr) ? $curr->session_code : '2026';
+        }
+        $session_code = (string)$session_code;
+
+        $draw = intval($this->input->post('draw'));
+        $start = intval($this->input->post('start'));
+        $length = intval($this->input->post('length'));
+        if ($length <= 0) {
+            $length = 25;
+        }
+
+        $search_val = '';
+        $post_search = $this->input->post('search');
+        if (!empty($post_search) && isset($post_search['value'])) {
+            $search_val = trim($post_search['value']);
+        }
+
+        $category_id = intval($this->input->post('category_id'));
+
+        // Base total count
+        $recordsTotal = $this->db->count_all('tbl_saved_items');
+
+        // Filtered Query
+        $this->db->from('tbl_saved_items si');
+        $this->db->join('tbl_item_session_pricing sp', "sp.item_id = si.saved_items_id AND sp.session_code = '{$session_code}'", 'left');
+        $this->db->join('tbl_category c', 'c.category_id = si.main_category_id', 'left');
+
+        if (!empty($category_id) && $category_id > 0) {
+            $this->db->where('si.main_category_id', $category_id);
+        }
+
+        if ($search_val !== '') {
+            $this->db->group_start();
+            $this->db->like('si.item_name', $search_val);
+            $this->db->or_like('si.code', $search_val);
+            $this->db->or_like('c.category_name', $search_val);
+            $this->db->group_end();
+        }
+
+        // Count filtered
+        $recordsFiltered = $this->db->count_all_results('', false);
+
+        // Order
+        $order = $this->input->post('order');
+        $columns = [
+            0 => 'si.saved_items_id',
+            1 => 'si.item_name',
+            2 => 'c.category_name',
+            3 => 'si.unit_cost',
+            4 => 'session_unit_cost',
+            5 => 'si.saved_items_id'
+        ];
+        if (!empty($order) && isset($order[0]['column']) && isset($columns[$order[0]['column']])) {
+            $order_col = $columns[$order[0]['column']];
+            $order_dir = (isset($order[0]['dir']) && strtolower($order[0]['dir']) === 'asc') ? 'ASC' : 'DESC';
+            $this->db->order_by($order_col, $order_dir);
+        } else {
+            $this->db->order_by('si.saved_items_id', 'DESC');
+        }
+
+        $this->db->limit($length, $start);
+        $this->db->select('
+            si.saved_items_id,
+            si.item_name,
+            si.code,
+            si.unit_cost AS master_unit_cost,
+            si.unit_type,
+            si.product_type,
+            c.category_name,
+            COALESCE(sp.unit_cost, si.unit_cost) AS session_unit_cost,
+            sp.id AS session_pricing_id
+        ', false);
+
+        $query = $this->db->get();
+        $items = $query->result();
+
+        $data = [];
+        foreach ($items as $item) {
+            $row = [];
+            $item_id = $item->saved_items_id;
+            $master_price = floatval($item->master_unit_cost);
+            $session_price = floatval($item->session_unit_cost);
+
+            // Col 0: ID
+            $row[] = '<strong>#' . $item_id . '</strong>';
+
+            // Col 1: Item Name + Code + Badges
+            $name_html = '<div>';
+            $name_html .= '<a href="' . base_url('admin/items/new_items/' . $item_id) . '" target="_blank" style="font-weight: 600; color: #1e293b;">' . html_escape($item->item_name) . '</a>';
+            if (!empty($item->code)) {
+                $name_html .= ' <span class="badge" style="background: #e2e8f0; color: #475569; font-size: 10px;">' . html_escape($item->code) . '</span>';
+            }
+            if (!empty($item->product_type)) {
+                $name_html .= ' <span class="badge" style="background: #f1f5f9; color: #64748b; font-size: 10px;">' . html_escape($item->product_type) . '</span>';
+            }
+            $name_html .= '</div>';
+            $row[] = $name_html;
+
+            // Col 2: Category
+            $row[] = !empty($item->category_name) ? '<span class="label label-default">' . html_escape($item->category_name) . '</span>' : '<span class="text-muted">-</span>';
+
+            // Col 3: Master Unit Cost
+            $row[] = '<span style="font-weight: 600; color: #475569;">₹ ' . number_format($master_price, 2) . '</span>' . (!empty($item->unit_type) ? ' <small class="text-muted">/' . html_escape($item->unit_type) . '</small>' : '');
+
+            // Col 4: Session Price (Inline editable input)
+            $input_html = '
+            <div class="input-group input-group-sm" style="min-width: 140px; max-width: 165px;">
+                <span class="input-group-addon" style="font-weight: bold; background: #f8fafc; font-size: 12px; color: #555;">₹</span>
+                <input type="number" step="0.01" min="0" class="form-control input-sm session-price-input" 
+                       id="sess_price_' . $item_id . '" 
+                       data-id="' . $item_id . '" 
+                       data-session="' . html_escape($session_code) . '" 
+                       data-original="' . number_format($session_price, 2, '.', '') . '" 
+                       value="' . number_format($session_price, 2, '.', '') . '" 
+                       style="height: 30px; padding: 2px 6px; font-weight: 600; text-align: right;" placeholder="0.00">
+                <span class="input-group-btn">
+                    <button type="button" class="btn btn-sm btn-success btn-save-session-price" 
+                            id="btn_save_sess_' . $item_id . '" 
+                            data-id="' . $item_id . '" 
+                            data-session="' . html_escape($session_code) . '" 
+                            title="Save ' . html_escape($session_code) . ' Price" 
+                            style="height: 30px; padding: 2px 9px;">
+                        <i class="fa fa-save"></i>
+                    </button>
+                </span>
+            </div>';
+            $row[] = $input_html;
+
+            // Col 5: Comparison / Status
+            if ($session_price > $master_price && $master_price > 0) {
+                $diff = $session_price - $master_price;
+                $pct = round(($diff / $master_price) * 100, 2);
+                $status_html = '<span class="label label-success" title="+₹' . number_format($diff, 2) . ' vs Master"><i class="fa fa-arrow-up"></i> +' . $pct . '%</span>';
+            } elseif ($session_price < $master_price && $master_price > 0) {
+                $diff = $master_price - $session_price;
+                $pct = round(($diff / $master_price) * 100, 2);
+                $status_html = '<span class="label label-warning" title="-₹' . number_format($diff, 2) . ' vs Master"><i class="fa fa-arrow-down"></i> -' . $pct . '%</span>';
+            } else {
+                $status_html = '<span class="label label-default" style="color: #64748b;">Same as Master</span>';
+            }
+            $row[] = $status_html;
+
+            // Col 6: Actions
+            $action_html = '<div style="text-align: center;">';
+            $action_html .= '<a href="' . base_url('admin/items/new_items/' . $item_id) . '" class="btn btn-xs btn-default" title="Full Item Edit" target="_blank"><i class="fa fa-pencil"></i></a>';
+            $action_html .= '</div>';
+            $row[] = $action_html;
+
+            $data[] = $row;
+        }
+
+        echo json_encode([
+            "draw" => $draw,
+            "recordsTotal" => $recordsTotal,
+            "recordsFiltered" => $recordsFiltered,
+            "data" => $data
+        ]);
+        exit;
+    }
+
+    public function update_session_item_price()
+    {
+        if (!$this->input->is_ajax_request()) {
+            redirect('admin/dashboard');
+            return;
+        }
+
+        $item_id = intval($this->input->post('item_id', true));
+        $session_code = trim($this->input->post('session_code', true));
+        $unit_cost = $this->input->post('unit_cost', true);
+
+        if (empty($item_id) || empty($session_code)) {
+            echo json_encode(['status' => 'error', 'message' => 'Invalid parameters.']);
+            exit;
+        }
+
+        $item = $this->db->where('saved_items_id', $item_id)->get('tbl_saved_items')->row();
+        if (empty($item)) {
+            echo json_encode(['status' => 'error', 'message' => 'Item not found.']);
+            exit;
+        }
+
+        $price_val = (isset($unit_cost) && $unit_cost !== '') ? floatval($unit_cost) : 0.00;
+        if ($price_val < 0) {
+            $price_val = 0.00;
+        }
+
+        $exist = $this->db->where('item_id', $item_id)->where('session_code', $session_code)->get('tbl_item_session_pricing')->row();
+        if (!empty($exist)) {
+            $this->db->where('id', $exist->id)->update('tbl_item_session_pricing', [
+                'unit_cost' => $price_val,
+                'updated_at' => date('Y-m-d H:i:s')
+            ]);
+        } else {
+            $this->db->insert('tbl_item_session_pricing', [
+                'item_id' => $item_id,
+                'session_code' => $session_code,
+                'unit_cost' => $price_val,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s')
+            ]);
+        }
+
+        $item_name = !empty($item->item_name) ? $item->item_name : 'Item #' . $item_id;
+        echo json_encode([
+            'status' => 'success',
+            'message' => $item_name . ' price updated to ₹ ' . number_format($price_val, 2) . ' for session ' . $session_code . '.',
+            'new_price' => number_format($price_val, 2, '.', '')
+        ]);
+        exit;
+    }
 
 }

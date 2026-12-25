@@ -256,7 +256,14 @@
     </tr>
 </table> -->
 
-    <?php if ($user_type == 1 || $designation_id == 45) { ?>
+    <?php
+    $this->load->helper('permission_helper');
+    $can_view_payment_schedule = (
+        $user_type == 1 ||
+        (function_exists('check_permission') && check_permission('generate_demand_action'))
+    );
+    if ($can_view_payment_schedule) {
+    ?>
 
         <?php
         if (!function_exists('getTaskStatus')) {

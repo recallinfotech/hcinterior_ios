@@ -70,8 +70,9 @@
                     <li class="active"><a
                             href="<?= base_url('admin/proposals/createnewproposal') ?>"><?= lang('create_proposal') ?></a>
                     </li>
-
-
+                    <?php if ($this->session->userdata('user_type') == 1) { ?>
+                        <li class=""><a href="<?= base_url('admin/proposals/discount_settings') ?>"><i class="fa fa-percent"></i> Discount Settings</a></li>
+                    <?php } ?>
                 </ul>
                 <div class="tab-content bg-white">
                     <!-- ************** general *************-->
@@ -328,6 +329,8 @@ $current_user = $this->db->get('tbl_account_details')->row();
 $is_team_leader = !empty($current_user) && $current_user->team_leader == 1;
 $is_regional_manager = !empty($current_user) && $current_user->regional_manager == 1;
 $is_admin = $this->session->userdata('user_type') == 1;
+$discount_limits_ctx = !empty($discount_limits_ctx) ? $discount_limits_ctx : get_proposal_discount_limits_context($user_id);
+$site_handling_ctx = !empty($site_handling_ctx) ? $site_handling_ctx : get_proposal_site_handling_context($user_id);
 
 
 
@@ -576,24 +579,16 @@ foreach($proposal_items as $item_view) {
             <td><input type="number" name="qty[<?= $i;?>][]" class="form-control qty" value="<?php echo $item_view['qty']; ?>" min="0"></td>
             <td>
                 
-            <?php if($converted_client_id && $session =='2026') { ?>
-             <!-- <p>2026</p> -->
-            <input type="text" name="price[<?= $i;?>][]" class="form-control converted price" value="<?php echo $item_view['price']; ?>" data-base="<?php echo $item_view['unit_cost']; ?>" data-edit-price="<?php echo $item_view['unit_cost']; ?>" readonly >
-             <?php } if($converted_client_id && $session =='2025') { ?>
-               <!-- <p>2025</p> -->
-            <input type="text" name="price[<?= $i;?>][]" class="form-control converted price" value="<?php echo $item_view['price']; ?>" data-base="<?php echo $item_view['unit_cost']; ?>" data-edit-price="<?php echo $item_view['unit_cost']; ?>" readonly >
-        <?php } if(empty($converted_client_id)) { ?>
-  
-<input type="text" name="price[<?= $i;?>][]" class="form-control price" value="<?php echo $item_view['final_unit_price']; ?>" data-base="<?php echo $item_view['final_unit_price']; ?>" data-edit-price="<?php echo $item_view['unit_cost']; ?>" readonly > 
-<!-- <input type="text" name="price[<?= $i;?>][]" class="form-control price" value="<?php echo $item_view['price']; ?>" data-base="<?php echo $item_view['unit_cost']; ?>" data-edit-price="<?php echo $item_view['unit_cost']; ?>" readonly > -->
-
-            
-
-        <?php } ?>
-        
+            <?php 
+            $item_price = isset($item_view['final_unit_price']) ? $item_view['final_unit_price'] : (isset($item_view['unit_cost']) ? $item_view['unit_cost'] : $item_view['price']);
+            $item_total = number_format((float)$item_view['qty'] * (float)$item_price, 2, '.', '');
+            $base_cost = isset($item_view['unit_cost']) ? $item_view['unit_cost'] : $item_price;
+            $class_converted = !empty($converted_client_id) ? ' converted' : '';
+            ?>
+            <input type="text" name="price[<?= $i;?>][]" class="form-control<?= $class_converted ?> price" value="<?php echo $item_price; ?>" data-base="<?php echo $item_price; ?>" data-edit-price="<?php echo $base_cost; ?>" readonly >
         </td>
             <td><input type="text" name="unit_type[<?= $i;?>][]" class="form-control unit_type" value="<?php echo $item_view['unit_type']; ?>"></td>
-            <td><input type="text" name="total[<?= $i;?>][]" class="form-control total" value="<?php echo $item_view['total']; ?>" readonly></td>
+            <td><input type="text" name="total[<?= $i;?>][]" class="form-control total" value="<?php echo $item_total; ?>" readonly></td>
             <td>
                 <button type="button" class="btn btn-danger btn-sm removeRow">X</button>
                 <button type="button" class="btn btn-primary btn-sm addRowAfter">+</button>
@@ -605,32 +600,17 @@ foreach($proposal_items as $item_view) {
         ?> 
 
         <?php 
-         $maxDiscount = 0;
-//print_r($is_admin);
-if ($category_view['category_name'] === 'Electrical + Plumbing + Civil (EPC)') {
-    if ($is_admin == 1) {
-        $maxDiscount  = 20;
-    } 
-    else if ($is_regional_manager == 1) {
-        $maxDiscount  = 10;
-    } 
-    else {
-        $maxDiscount  = 8;
-    }
-
-} 
-else if ($category_view['category_name'] === 'Wooden Work') {
-    if ($is_admin == 1) {
-        $maxDiscount = 40;
-    } 
-    else if ($is_regional_manager == 1) {
-        $maxDiscount = 30;
-    } 
-    else {
-        $maxDiscount = 25;
-    }
-}
-?>
+         $maxDiscount = get_proposal_category_max_discount(
+             $category_view['category_name'] ?? '',
+             $category_view['category_name_id'] ?? null,
+             $discount_limits_ctx
+         );
+         $lock_state = get_proposal_category_lock_state($category_view, $proposals_info ?? null);
+         $is_row_locked = !empty($lock_state['is_locked']);
+         $locked_val = $is_row_locked ? (float)$lock_state['locked_discount'] : null;
+         $is_discount_locked = ($is_row_locked && $is_admin != 1);
+         $display_discount = $is_discount_locked ? number_format($locked_val, 2, '.', '') : $category_view['discount'];
+        ?>
         
         <tr class="category-subtotal-row table-light" data-category="<?php echo  $category_view['category_name'];?>">
                 <td colspan="5" class="text-right"><strong>Sub Total:</strong></td>
@@ -642,19 +622,35 @@ else if ($category_view['category_name'] === 'Wooden Work') {
                 <td>
 				 <input 
                     type="number" 
+                    step="0.01"
+                    min="0"
                     class="form-control category-discount"
+                    data-source-cat-id="<?= (int)($category_view['id'] ?? 0); ?>"
+                    data-locked="<?= $is_row_locked ? '1' : '0'; ?>"
                     <?php 
-                    if($proposals_info->updated_by == 5  || $proposals_info->updated_by == 15 && $is_admin != 1){
-                        echo 'readonly';
+                    if ($is_discount_locked) {
+                        echo 'readonly style="background-color:#f1f5f9; cursor:not-allowed; font-weight:700;"';
                     }
                     ?>
-                    value="<?php echo $category_view['discount'];?>"
-                    data-max="<?php echo ($proposals_info->updated_by == 5 && $is_admin != 1) 
-                            ? $category_view['discount'] 
+                    value="<?php echo $display_discount; ?>"
+                    data-max="<?php echo $is_discount_locked 
+                            ? $display_discount 
                             : $maxDiscount; 
                     ?>"
                     >
             <small class="discount-error text-danger" style="display:none;"></small>
+            <?php if ($is_discount_locked): ?>
+                <small class="text-warning" style="display:block; margin-top:3px; font-weight:600;">
+                    <i class="fa fa-lock"></i> Locked by Admin
+                </small>
+            <?php elseif ($is_row_locked && $is_admin == 1): ?>
+                <small class="text-info" style="display:block; margin-top:3px; font-weight:600;">
+                    <i class="fa fa-lock"></i> Locked for RM &amp; Other Users
+                </small>
+                <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; color:#b45309; margin-top:2px; cursor:pointer;">
+                    <input type="checkbox" class="unlock-category-discount" value="1"> Unlock for Team
+                </label>
+            <?php endif; ?>
         </td>
                 <td></td>
             </tr>
@@ -830,6 +826,9 @@ $("#checkproposal").on("click", function () {
     $(".toggle-related").trigger("click");
 
     // total calculate (optional, tu chahe to delay ke baad bhi rakh sakta hai)
+    if (typeof validateSiteHandling === 'function') {
+        validateSiteHandling();
+    }
     calculateFinalTotal();
 
     // 🔥 5 second delay
@@ -1236,9 +1235,26 @@ $(document).on("click", ".removeblock", function(){
     <input type="text" id="grand-total" class="form-control d-inline-block" style="width:300px;" readonly>
   </h4>
   <h4><label style="width:200px" class="bold text-danger">Site Handling Charges (%):</label>
-        <input type="number" id="siteHandling" class="form-control d-inline-block" style="width:100px;"   value="<?= $proposals_info->siteHandling?>" min="0" max="7">
+        <input
+            type="number"
+            step="0.01"
+            id="siteHandling"
+            class="form-control d-inline-block"
+            style="width:100px;"
+            value="<?= $proposals_info->siteHandling?>"
+            min="<?= !empty($site_handling_ctx['is_admin']) ? '0' : htmlspecialchars((string)($site_handling_ctx['min_percent'] ?? 0), ENT_QUOTES, 'UTF-8'); ?>"
+            <?= (empty($site_handling_ctx['is_admin']) && $site_handling_ctx['max_percent'] !== null) ? 'max="' . htmlspecialchars((string)$site_handling_ctx['max_percent'], ENT_QUOTES, 'UTF-8') . '"' : ''; ?>
+        >
            <input type="text" id="siteHandlingAmount" class="form-control" value="<?= $proposals_info->siteHandlingAmount?>" style="width:200px;" readonly>
-  </h4> 
+  </h4>
+  <small id="siteHandlingHelp" class="text-muted" style="display:block; margin-top:-6px; margin-bottom:6px; font-size:11.5px;">
+      <?php if (!empty($site_handling_ctx['is_admin'])): ?>
+          Admin: No limit restriction
+      <?php else: ?>
+          Allowed range: <?= number_format((float)$site_handling_ctx['min_percent'], 2) ?>% - <?= number_format((float)$site_handling_ctx['max_percent'], 2) ?>%
+      <?php endif; ?>
+  </small>
+  <small id="siteHandlingError" class="text-danger" style="display:none; font-size:12px; font-weight:600; margin-bottom:6px;"></small>
   <h4><label style="width:200px" class="bold text-danger">Paid Amount: </label>
     <input type="text" id="totalToBePaid" class="form-control d-inline-block" style="width:300px;" value="<?= $proposals_info->totalToBePaid?>" readonly>
     
@@ -1277,7 +1293,12 @@ function slideToggle($id) {
 $(document).ready(function() {
  
 $("#phone").trigger("keyup");
+    $(".floor-section").each(function(){
+        calculateCategoryTotals($(this));
+        calculateFloorTotal($(this));
+    });
     calculateGrandTotal();
+    calculateFinalTotal();
     init_items_sortable();
     ins_data(base_url + 'admin/proposals/proposals_state_report')
 });
@@ -1505,15 +1526,11 @@ function calculateRowTotal($row, e) {
         // 🔥 ONLY when addon checkbox is clicked
         if (triggeredByAddon) {
 
-        <?php if($session == 2025) {?>
             basePrice = parseFloat(
+                priceInput.attr("data-edit-price")
+            ) || parseFloat(
                 priceInput.attr("data-base")
             ) || 0;
-        <?php } else { ?>
-                basePrice = parseFloat(
-                priceInput.attr("data-edit-price")
-            ) || 0;
-       <?php } ?>
             $row.find(".relatedCheckbox:checked").each(function () {
                 addonTotal += parseFloat($(this).data("price")) || 0;
             });
@@ -1662,38 +1679,29 @@ $(document).on("click", ".loadItemsBtn", function(){
 
     const IS_ADMIN = <?php echo !empty($is_admin) ? 1 : 0; ?>;
     const IS_REGIONAL_MANAGER = <?php echo !empty($is_regional_manager) ? 1 : 0; ?>;
+    const SITE_HANDLING_UNLIMITED = <?php echo !empty($site_handling_ctx['unlimited']) ? 1 : 0; ?>;
+    const SITE_HANDLING_MIN = <?php echo json_encode((float)($site_handling_ctx['min_percent'] ?? 0)); ?>;
+    const SITE_HANDLING_MAX = <?php echo json_encode($site_handling_ctx['max_percent'] !== null ? (float)$site_handling_ctx['max_percent'] : null); ?>;
+    const PROPOSAL_DISCOUNT_BY_NAME = <?php echo json_encode($discount_limits_ctx['by_name'] ?? []); ?>;
+    const PROPOSAL_DISCOUNT_BY_ID = <?php echo json_encode($discount_limits_ctx['by_id'] ?? []); ?>;
+
+    function getCategoryMaxDiscount(categoryName, categoryId) {
+        if (IS_ADMIN == 1) return 100;
+        const key = String(categoryName || '').trim().toLowerCase();
+        if (key && Object.prototype.hasOwnProperty.call(PROPOSAL_DISCOUNT_BY_NAME, key)) {
+            return parseFloat(PROPOSAL_DISCOUNT_BY_NAME[key]) || 0;
+        }
+        if (categoryId && Object.prototype.hasOwnProperty.call(PROPOSAL_DISCOUNT_BY_ID, String(categoryId))) {
+            return parseFloat(PROPOSAL_DISCOUNT_BY_ID[String(categoryId)]) || 0;
+        }
+        return 0;
+    }
 
     
  function ensureCategorySection(floorId, categoryName, locationName){
     let tbody = $("#itemTable_" + floorId + " tbody");
 
-      let maxDiscount = 0;
-
-    if (categoryName === 'Electrical + Plumbing + Civil (EPC)') {
-
-        if (IS_ADMIN == 1) {
-            maxDiscount = 20;
-        } 
-        else if (IS_REGIONAL_MANAGER == 1) {
-            maxDiscount = 10;
-        } 
-        else {
-            maxDiscount = 8;
-        }
-
-    } 
-        else if (categoryName === 'Wooden Work') {
-
-            if (IS_ADMIN == 1) {
-                maxDiscount = 40;
-            } 
-            else if (IS_REGIONAL_MANAGER == 1) {
-                maxDiscount = 30;
-            } 
-            else {
-                maxDiscount = 25;
-            }
-        }
+      let maxDiscount = getCategoryMaxDiscount(categoryName);
     // Ensure CATEGORY header exists
     let categoryRow = tbody.find(`tr.category-row[data-category='${categoryName}']`);
     if(categoryRow.length === 0){
@@ -1748,6 +1756,11 @@ $(document).on("click", ".loadItemsBtn", function(){
 
  
 function validateDiscount(discountInput) {
+    if (discountInput.prop("readonly")) {
+        discountInput.siblings(".discount-error").hide();
+        discountInput.removeClass("is-invalid");
+        return true;
+    }
 
     let enteredValue = parseFloat(discountInput.val()) || 0;
     let maxValue = parseFloat(discountInput.data("max")) || 0;
@@ -1762,6 +1775,10 @@ function validateDiscount(discountInput) {
         discountInput.addClass("is-invalid");
         // 🔄 Auto Reset
         discountInput.val(maxValue);
+        let $floorReset = discountInput.closest(".floor-section");
+        if ($floorReset.length) {
+            calculateCategoryTotals($floorReset);
+        }
 
         return false;
     }
@@ -1770,13 +1787,18 @@ function validateDiscount(discountInput) {
     errorElement.hide();
     discountInput.removeClass("is-invalid");
 
-    // ✅ Run your calculation
-    calculateCategoryTotal();
+    // ✅ Run category & floor recalculation
+    let $floor = discountInput.closest(".floor-section");
+    if ($floor.length) {
+        calculateCategoryTotals($floor);
+    }
+    return true;
 }
 
 
 function ensureCustomCategorySection(floorId, categoryId, categoryName, locationId, locationName){
     let tbody = $("#itemTable_" + floorId + " tbody");
+    let maxDiscount = getCategoryMaxDiscount(categoryName, categoryId);
 
     // 1. Ensure CATEGORY header exists
     let categoryRow = tbody.find(`tr.category-row[data-category-id='${categoryId}']`);
@@ -1803,7 +1825,10 @@ function ensureCustomCategorySection(floorId, categoryId, categoryName, location
             </tr>
             <tr class="category-discount-row table-light" data-category-id="${categoryId}">
                 <td colspan="5" class="text-right"><strong>Discount (%):</strong></td>
-                <td><input type="number" class="form-control category-discount" value="0" min="0"></td>
+                <td>
+                    <input type="number" step="0.01" class="form-control category-discount" value="0" min="0" data-max="${maxDiscount}">
+                    <small class="discount-error text-danger" style="display:none;"></small>
+                </td>
                 <td></td>
             </tr>
             <tr class="category-total-row table-light" data-category-id="${categoryId}">
@@ -1866,30 +1891,75 @@ let total = subtotal - discount;
 }
 
 $(document).on("input change", ".category-discount", function(){
-     $('#saveProposalBtn').hide();
+    if (!$(this).prop("readonly")) {
+        $(this).attr("data-discount-dirty", "1");
+    }
+    $('#saveProposalBtn').hide();
     let $floor = $(this).closest(".floor-section");
     calculateCategoryTotals($floor);
 });
 
 
 
+function validateSiteHandling() {
+    let $input = $("#siteHandling");
+    let $err = $("#siteHandlingError");
+    let raw = parseFloat($input.val());
+
+    if (SITE_HANDLING_UNLIMITED == 1 || IS_ADMIN == 1) {
+        if (isNaN(raw) || raw < 0) {
+            $input.val(0);
+            raw = 0;
+        }
+        $err.hide();
+        $input.removeClass("is-invalid");
+        calculateFinalTotal();
+        return true;
+    }
+
+    if (isNaN(raw) || raw < SITE_HANDLING_MIN) {
+        $err.text("Minimum site handling charges allowed is " + SITE_HANDLING_MIN + "%").show();
+        $input.addClass("is-invalid").val(SITE_HANDLING_MIN);
+        calculateFinalTotal();
+        return false;
+    }
+
+    if (SITE_HANDLING_MAX !== null && raw > SITE_HANDLING_MAX) {
+        $err.text("Maximum site handling charges allowed is " + SITE_HANDLING_MAX + "%").show();
+        $input.addClass("is-invalid").val(SITE_HANDLING_MAX);
+        calculateFinalTotal();
+        return false;
+    }
+
+    $err.hide();
+    $input.removeClass("is-invalid");
+    calculateFinalTotal();
+    return true;
+}
+
+$(document).on("blur keydown", "#siteHandling", function (e) {
+    if (e.type === "keydown" && e.key !== "Enter") return;
+    validateSiteHandling();
+});
+
+$(document).on("keydown", "#siteHandling", function (e) {
+    if (e.key === "-") e.preventDefault();
+});
+
 function calculateFinalTotal() {
     let grandTotal = parseFloat($("#grand-total").val()) || 0;  
-    let siteHandlingPercent = parseFloat($("#siteHandling").val()) || 0;
+    let rawVal = parseFloat($("#siteHandling").val());
+    let siteHandlingPercent = (isNaN(rawVal) || rawVal < 0) ? 0 : rawVal;
 
-    if (siteHandlingPercent > 7) {
-        siteHandlingPercent = 7; 
-        $("#siteHandling").val(7);
+    if (!SITE_HANDLING_UNLIMITED && IS_ADMIN != 1 && SITE_HANDLING_MAX !== null && siteHandlingPercent > SITE_HANDLING_MAX) {
+        siteHandlingPercent = SITE_HANDLING_MAX; 
+        $("#siteHandling").val(SITE_HANDLING_MAX);
     }
 
     let siteHandlingAmount = (grandTotal * siteHandlingPercent) / 100;
     $("#siteHandlingAmount").val(siteHandlingAmount.toFixed(2)); 
 
     let totalToBePaid = grandTotal + siteHandlingAmount;
-
-    // console.log('grandTotal', grandTotal);
-    // console.log('siteHandlingAmount', siteHandlingAmount);
-    // console.log('totalToBePaid', totalToBePaid);
 
     $("#totalToBePaid").val(totalToBePaid.toFixed(2));
 }
@@ -1931,6 +2001,24 @@ $(document).ready(function(){
       return false;   
     }  
 
+    let discountInvalid = false;
+    $(".category-discount:not([readonly])").each(function(){
+      if (!validateDiscount($(this))) {
+        discountInvalid = true;
+      }
+    });
+    if (discountInvalid) {
+      $('.saveProposalDisableBtn').prop('disabled', false).html('Save Proposal');
+      alert("Entered discount exceeds the allowed category limit. Adjusted to maximum allowed value—please verify and save again.");
+      return false;
+    }
+
+    if (!validateSiteHandling()) {
+      $('.saveProposalDisableBtn').prop('disabled', false).html('Save Proposal');
+      alert("Site Handling Charges (%) adjusted to allowed range—please verify and save again.");
+      return false;
+    }
+
     let formData = {
       proposal_id: $("#proposal_id").val(),
 	  client_id: $("#client_id").val(),
@@ -1965,11 +2053,16 @@ $(document).ready(function(){
         let catName = $(this).data("category");
             let itemRow = $(this).nextUntil(".category-total-row").filter("tr[data-id]").first();
     let category_name_id = itemRow.data("category_name_id") || null;
+        let $discRow = $(this).nextAll(".category-discount-row:first");
+        let $discInput = $discRow.find(".category-discount");
         let category = {
           name: catName,
           category_name_id: category_name_id,
+          source_category_id: $discInput.data("source-cat-id") || null,
+          discount_dirty: $discInput.attr("data-discount-dirty") === "1" ? 1 : 0,
+          unlock_discount: $discRow.find(".unlock-category-discount").is(":checked") ? 1 : 0,
           subtotal: $(this).nextAll(".category-subtotal-row:first").find(".category-subtotal").val(),
-          discount: $(this).nextAll(".category-discount-row:first").find(".category-discount").val(),
+          discount: $discInput.val(),
           total: $(this).nextAll(".category-total-row:first").find(".category-total").val(),
           items: []
         };
@@ -2015,7 +2108,8 @@ console.log(formData);
     alert(res.message);
     window.location.href = res.redirect_url; // ✅ redirect via JS
   } else {
-    alert("Something went wrong!");
+    alert(res.message || "Something went wrong!");
+    $('.saveProposalDisableBtn').prop('disabled', false).html('Save Proposal');
   }
 }, 'json');
 

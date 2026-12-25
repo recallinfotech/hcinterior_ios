@@ -1,18 +1,33 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Search,
+  Bell,
   SlidersHorizontal,
   ChevronLeft,
+  ChevronDown,
+  ChevronRight,
+  LogOut,
   User,
   Clock,
-  RotateCw,
-  Moon,
-  Building2,
-  TrendingUp,
+  Users,
+  Layers,
+  X,
+  Package,
+  Truck,
+  CheckCircle2,
+  ShieldCheck,
+  ShieldAlert,
+  ShoppingCart,
+  Calendar,
+  FileCheck,
+  FileText,
   Sparkles,
-  LogOut,
+  FileSpreadsheet,
+  PencilRuler,
 } from 'lucide-react';
 import { CompanyLogo } from './CompanyLogo';
+import type { UserData } from '../services/authApi';
+import { canAccessMobileTab } from '../utils/tabPermissions';
 
 interface HeaderBarProps {
   title?: string;
@@ -21,9 +36,9 @@ interface HeaderBarProps {
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   onOpenFilter?: () => void;
+  activeFilterCount?: number;
   onSync?: () => void;
   isSyncing?: boolean;
-  activeClientName?: string;
   currentUser?: string;
   onLogout?: () => void;
   onNotificationClick?: () => void;
@@ -34,11 +49,13 @@ interface HeaderBarProps {
     clockInTime?: string;
     isPending?: boolean;
   };
-  totalClients?: number;
-  activeCount?: number;
-  pendingCount?: number;
-  categoryFilter?: string;
-  onSelectCategory?: (category: string) => void;
+  activeTab: string;
+  onChangeTab: (tab: any) => void;
+  activeSectionKey?: string;
+  onSelectSection?: (sectionKey: string) => void;
+  canViewClients?: boolean;
+  canAccessBom3?: boolean;
+  userData?: UserData | null;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -48,152 +65,420 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   searchQuery,
   onSearchChange,
   onOpenFilter,
-  onSync,
-  isSyncing = false,
+  activeFilterCount = 0,
   currentUser,
   onLogout,
-  onMarkAttendance,
+  onNotificationClick,
   onOpenProfile,
   clockInStatus,
-  totalClients = 9,
-  activeCount = 1,
-  pendingCount = 0,
-  categoryFilter = 'All',
-  onSelectCategory,
+  activeTab,
+  onChangeTab,
+  activeSectionKey,
+  onSelectSection,
+  canViewClients = true,
+  canAccessBom3 = false,
+  userData = null,
 }) => {
-  // SUB-PAGE HEADER (when viewing specific client checklist/section)
-  if (showBack) {
-    return (
-      <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-white sticky top-0 z-20 shadow-md">
-        <div className="px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={onBack}
-              className="p-1.5 rounded-full bg-white/20 hover:bg-white/30 text-white transition-colors cursor-pointer"
-              aria-label="Go back"
-            >
-              <ChevronLeft className="w-5 h-5 text-white stroke-[2.5]" />
-            </button>
-            <CompanyLogo className="h-8" variant="badge" />
-            <h1 className="text-sm font-black text-white tracking-tight">{title}</h1>
-          </div>
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
 
-          <div className="flex items-center space-x-2">
-            {onSync && (
+  const moreSections = [
+    {
+      key: 'jobOrders',
+      title: 'Job Orders',
+      desc: 'All Job Orders with Client & Vendor filters',
+      icon: FileText,
+      color: 'bg-orange-500/10 text-orange-400 border-orange-500/30',
+    },
+    {
+      key: 'escalation',
+      title: 'Escalation',
+      desc: 'Client issue logs & tickets tracker',
+      icon: ShieldAlert,
+      color: 'bg-rose-500/10 text-rose-400 border-rose-500/30',
+    },
+    {
+      key: 'dispatch',
+      title: 'Modular Dispatch',
+      desc: 'Logistics & Dispatch tracking',
+      icon: Truck,
+      color: 'bg-sky-500/10 text-sky-400 border-sky-500/30',
+    },
+    {
+      key: 'bom3Dispatch',
+      title: 'BOM 3 Dispatch',
+      desc: 'Factory verify, Field check & Short material',
+      icon: Package,
+      color: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
+    },
+    {
+      key: 'bom',
+      title: 'BOM',
+      desc: 'Bill of Materials & Tree',
+      icon: Package,
+      color: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
+    },
+    {
+      key: 'mom',
+      title: 'MoM / Checklist',
+      desc: 'Minutes of Meeting & Checklist documents',
+      icon: FileSpreadsheet,
+      color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+    },
+    {
+      key: 'civilDrawing',
+      title: 'Civil Drawing',
+      desc: 'Civil design drawings & files',
+      icon: PencilRuler,
+      color: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
+    },
+    {
+      key: 'looseFurniture',
+      title: 'Loose Furniture',
+      desc: 'Custom furniture items & status',
+      icon: Sparkles,
+      color: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30',
+    },
+    {
+      key: 'qcDesign',
+      title: 'QC Design',
+      desc: 'Quality control checklist files',
+      icon: CheckCircle2,
+      color: 'bg-orange-500/10 text-orange-400 border-orange-500/30',
+    },
+    {
+      key: 'finalValidation',
+      title: 'Final Production Drawing',
+      desc: 'Site validation drawings & files',
+      icon: ShieldCheck,
+      color: 'bg-teal-500/10 text-teal-400 border-teal-500/30',
+    },
+    {
+      key: 'onSitePurchaseWithItem',
+      title: 'On Site Purchase Request',
+      desc: 'On-site item purchase requests & receiving logs',
+      icon: ShoppingCart,
+      color: 'bg-rose-500/10 text-rose-400 border-rose-500/30',
+    },
+    {
+      key: 'executionTimeline',
+      title: 'Execution Timeline',
+      desc: 'Site progress milestones & dates',
+      icon: Calendar,
+      color: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
+    },
+    {
+      key: 'handover',
+      title: 'Handover',
+      desc: 'Final client site handover checklist',
+      icon: FileCheck,
+      color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+    },
+  ];
+
+  const visibleMoreSections = moreSections.filter(
+    (sec) => canAccessMobileTab(userData, sec.key) || (sec.key === 'bom3Dispatch' && canAccessBom3)
+  );
+
+  const handleMoreItemClick = (key: string) => {
+    setIsMoreOpen(false);
+    if (key === 'escalation') {
+      onChangeTab('escalation');
+    } else if (key === 'dispatch') {
+      onChangeTab('dispatch');
+    } else if (key === 'jobOrders') {
+      onChangeTab('jobOrders');
+    } else if (onSelectSection) {
+      onSelectSection(key);
+    }
+  };
+
+  const isMoreActive =
+    isMoreOpen ||
+    activeTab === 'escalation' ||
+    activeTab === 'dispatch' ||
+    activeTab === 'jobOrders' ||
+    (activeTab === 'checklist' && !!activeSectionKey && activeSectionKey !== 'menu');
+
+  return (
+    <>
+      <header
+        className="bg-zinc-950 text-white border-b border-zinc-800 sticky top-0 z-30 shadow-md"
+        style={{
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+        }}
+      >
+        {/* Row 1: Top Brand & Quick Utility Actions */}
+        <div className="px-3.5 py-2 flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2 min-w-0">
+            {showBack && onBack && (
               <button
-                onClick={onSync}
-                disabled={isSyncing}
-                className="p-2 rounded-xl bg-white/20 hover:bg-white/30 text-white transition-colors cursor-pointer"
-                title="Sync Data"
+                type="button"
+                onClick={() => {
+                  setIsMoreOpen(false);
+                  onBack();
+                }}
+                className="min-w-[38px] min-h-[38px] rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 transition-colors cursor-pointer border border-zinc-800 flex items-center justify-center shrink-0"
+                aria-label="Go back"
               >
-                <RotateCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+                <ChevronLeft className="w-5 h-5 text-amber-400" />
               </button>
             )}
+
+            <CompanyLogo className="h-8 shrink-0" variant="badge" />
+
+            {title && (
+              <div className="pl-2 border-l border-zinc-800 min-w-0">
+                <h1 className="text-xs font-bold text-zinc-200 tracking-tight truncate">{title}</h1>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center space-x-1.5 shrink-0">
+            {activeTab === 'dashboard' && onOpenFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMoreOpen(false);
+                  onOpenFilter();
+                }}
+                className="min-w-[38px] min-h-[38px] p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 transition-colors cursor-pointer border border-zinc-800 relative flex items-center justify-center"
+                title="Filter Clients"
+                aria-label="Filter Clients"
+              >
+                <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+                {activeFilterCount > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-amber-400 text-zinc-950 text-[9px] w-4 h-4 rounded-full flex items-center justify-center font-extrabold">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {onNotificationClick && (
+              <button
+                type="button"
+                onClick={onNotificationClick}
+                className="min-w-[38px] min-h-[38px] p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 transition-colors cursor-pointer border border-zinc-800 relative flex items-center justify-center"
+                title="Push Notifications"
+                aria-label="Push Notifications"
+              >
+                <Bell className="w-4 h-4 text-zinc-300" />
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-zinc-950" />
+              </button>
+            )}
+
             {onOpenProfile && (
               <button
-                onClick={onOpenProfile}
-                className="w-8 h-8 rounded-full bg-white text-orange-600 flex items-center justify-center font-black text-xs shadow-sm cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setIsMoreOpen(false);
+                  onOpenProfile();
+                }}
+                className="min-w-[38px] min-h-[38px] p-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 transition-colors cursor-pointer border border-zinc-800 flex items-center justify-center"
+                title={`User Profile: ${currentUser || 'User'}`}
+                aria-label={`User Profile: ${currentUser || 'User'}`}
               >
-                {currentUser ? currentUser.charAt(0).toUpperCase() : <User className="w-4 h-4" />}
+                <div className="w-6 h-6 rounded-md bg-gradient-to-br from-amber-400 to-amber-600 text-zinc-950 flex items-center justify-center font-bold text-xs shadow-xs">
+                  {currentUser ? currentUser.charAt(0).toUpperCase() : <User className="w-3.5 h-3.5" />}
+                </div>
+              </button>
+            )}
+
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="min-w-[38px] min-h-[38px] p-2 rounded-lg bg-zinc-900 hover:bg-rose-950/40 text-zinc-300 hover:text-rose-400 transition-colors cursor-pointer border border-zinc-800 flex items-center justify-center"
+                title="Logout"
+                aria-label="Logout"
+              >
+                <LogOut className="w-4 h-4 text-rose-400" />
               </button>
             )}
           </div>
         </div>
-      </div>
-    );
-  }
 
-  // MAIN CRM DASHBOARD HEADER (Matching Screenshot 2 exactly)
-  return (
-    <div className="bg-gradient-to-b from-amber-500 via-orange-500 to-orange-600 text-white rounded-b-[2.2rem] px-4 pt-3 pb-5 shadow-lg shadow-orange-500/25 sticky top-0 z-20 space-y-3.5">
-      {/* 1. Top Brand Bar: Logo + CRM Title + Right Action Icons (Moon, Profile) */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-2.5">
-          <CompanyLogo className="h-9 w-9" variant="badge" />
-          <h1 className="text-xl font-black text-white tracking-tight">CRM</h1>
-        </div>
-
-        <div className="flex items-center space-x-2">
-          {/* Attendance Indicator / Quick Button */}
-          {onMarkAttendance && (
+        {/* Row 2: Top Primary Navigation (Replaces Bottom Navigation completely) */}
+        <nav
+          aria-label="Primary"
+          className="px-3 pb-2 pt-0.5 flex items-center gap-1.5 border-t border-zinc-900"
+        >
+          {canViewClients && (
             <button
-              onClick={onMarkAttendance}
-              className={`flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-xs cursor-pointer transition-all active:scale-95 border ${
-                clockInStatus?.isClockedIn
-                  ? clockInStatus.isPending
-                    ? 'bg-amber-950/40 border-amber-300/40 text-amber-200'
-                    : 'bg-emerald-950/40 border-emerald-300/40 text-emerald-200'
-                  : 'bg-white/20 border-white/30 text-white'
+              type="button"
+              aria-current={activeTab === 'dashboard' && !isMoreOpen ? 'page' : undefined}
+              onClick={() => {
+                setIsMoreOpen(false);
+                onChangeTab('dashboard');
+              }}
+              className={`flex-1 min-h-[38px] px-2 rounded-lg text-[11px] flex items-center justify-center space-x-1.5 transition-colors cursor-pointer ${
+                activeTab === 'dashboard' && !isMoreOpen
+                  ? 'bg-amber-400 text-zinc-950 font-extrabold shadow-xs'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 font-semibold'
               }`}
-              title="Attendance Status"
             >
-              <Clock className="w-3.5 h-3.5" />
-              <span className="text-[11px]">
-                {clockInStatus?.isClockedIn ? (clockInStatus.isPending ? 'Pending' : 'In') : 'Punch'}
-              </span>
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Clients</span>
             </button>
           )}
 
+          <button
+            type="button"
+            aria-current={activeTab === 'attendance' && !isMoreOpen ? 'page' : undefined}
+            onClick={() => {
+              setIsMoreOpen(false);
+              onChangeTab('attendance');
+            }}
+            className={`flex-1 min-h-[38px] px-2 rounded-lg text-[11px] flex items-center justify-center space-x-1.5 transition-colors cursor-pointer relative ${
+              activeTab === 'attendance' && !isMoreOpen
+                ? 'bg-amber-400 text-zinc-950 font-extrabold shadow-xs'
+                : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 font-semibold'
+            }`}
+          >
+            <div className="relative shrink-0">
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              {clockInStatus?.isClockedIn && activeTab !== 'attendance' && (
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-zinc-900" />
+              )}
+            </div>
+            <span className="truncate">Attendance</span>
+          </button>
 
-          {/* Profile Avatar Button */}
-          {onOpenProfile && (
+          <button
+            type="button"
+            aria-current={activeTab === 'profile' && !isMoreOpen ? 'page' : undefined}
+            onClick={() => {
+              setIsMoreOpen(false);
+              onChangeTab('profile');
+            }}
+            className={`flex-1 min-h-[38px] px-2 rounded-lg text-[11px] flex items-center justify-center space-x-1.5 transition-colors cursor-pointer ${
+              activeTab === 'profile' && !isMoreOpen
+                ? 'bg-amber-400 text-zinc-950 font-extrabold shadow-xs'
+                : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 font-semibold'
+            }`}
+          >
+            <User className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Profile</span>
+          </button>
+
+          {canViewClients && (
             <button
-              onClick={onOpenProfile}
-              className="w-8 h-8 rounded-full bg-white text-orange-600 hover:bg-slate-50 flex items-center justify-center font-black text-xs shadow-xs cursor-pointer transition-all active:scale-95"
-              title={`Profile: ${currentUser || 'User'}`}
+              type="button"
+              aria-expanded={isMoreOpen}
+              onClick={() => setIsMoreOpen((prev) => !prev)}
+              className={`flex-1 min-h-[38px] px-2 rounded-lg text-[11px] flex items-center justify-center space-x-1 transition-colors cursor-pointer relative ${
+                isMoreActive
+                  ? 'bg-amber-400 text-zinc-950 font-extrabold shadow-xs'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 font-semibold'
+              }`}
             >
-              {currentUser ? currentUser.charAt(0).toUpperCase() : <User className="w-4 h-4 text-orange-600" />}
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">More</span>
+              <ChevronDown className={`w-3 h-3 shrink-0 transition-transform ${isMoreOpen ? 'rotate-180' : ''}`} />
             </button>
           )}
-        </div>
-      </div>
+        </nav>
 
-      {/* 2. Search Bar + Action Buttons Row */}
-      <div className="flex items-center space-x-2">
-        <div className="flex-1 relative flex items-center">
-          <Search className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search name or phone..."
-            value={searchQuery || ''}
-            onChange={(e) => onSearchChange?.(e.target.value)}
-            className="w-full bg-white text-slate-800 font-semibold placeholder-slate-400 text-xs pl-10 pr-3.5 py-3 rounded-2xl shadow-sm focus:outline-none focus:ring-2 focus:ring-white transition-all"
-          />
-        </div>
-
-        {/* Sync / Refresh Button */}
-        {onSync && (
-          <button
-            onClick={onSync}
-            disabled={isSyncing}
-            className="w-10 h-10 bg-white hover:bg-slate-50 text-slate-700 rounded-2xl shadow-sm transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center shrink-0 active:scale-95"
-            title="Sync Data from CRM"
-          >
-            <RotateCw className={`w-4 h-4 text-slate-700 ${isSyncing ? 'animate-spin text-orange-500' : ''}`} />
-          </button>
+        {/* Row 3: Dashboard Search Input matching Screenshot 1 */}
+        {activeTab === 'dashboard' && onSearchChange !== undefined && (
+          <div className="px-3.5 pb-2.5 pt-0.5">
+            <div className="relative flex items-center">
+              <Search className="w-4 h-4 absolute left-3 text-zinc-400 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search Client ID, Name, Manager, Phase..."
+                value={searchQuery || ''}
+                onChange={(e) => onSearchChange(e.target.value)}
+                className="w-full bg-zinc-900/90 text-white text-xs pl-9 pr-3 py-2 rounded-lg border border-zinc-800 placeholder-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 transition-all font-medium"
+              />
+            </div>
+          </div>
         )}
+      </header>
 
-        {/* Filter Button */}
-        {onOpenFilter && (
-          <button
-            onClick={onOpenFilter}
-            className="w-10 h-10 bg-white hover:bg-slate-50 text-slate-700 rounded-2xl shadow-sm transition-all cursor-pointer flex items-center justify-center shrink-0 active:scale-95"
-            title="Filter Clients"
+      {/* TOP MODULES / SECTIONS MENU DRAWER (Opens from Top - clear of bottom system action buttons & iOS notch) */}
+      {isMoreOpen && (
+        <div
+          className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 flex items-start justify-center px-3 pb-8 animate-in fade-in duration-150"
+          style={{
+            paddingTop: 'max(4rem, calc(env(safe-area-inset-top, 0px) + 1rem))',
+          }}
+          onClick={() => setIsMoreOpen(false)}
+        >
+          <div
+            className="bg-zinc-950 border border-zinc-800 text-zinc-100 rounded-2xl w-full max-w-lg p-4 space-y-3.5 shadow-2xl max-h-[80dvh] overflow-y-auto overscroll-contain animate-in slide-in-from-top duration-200"
+            onClick={(e) => e.stopPropagation()}
           >
-            <SlidersHorizontal className="w-4 h-4 text-slate-700" />
-          </button>
-        )}
-      </div>
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <div className="flex items-center space-x-2">
+                <div className="p-2 rounded-xl bg-amber-400/20 text-amber-400 border border-amber-500/30">
+                  <Layers className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-zinc-100">All Sections &amp; Direct Links</h3>
+                  <p className="text-[11px] text-zinc-400">
+                    Sections permitted by Operation Permission Matrix
+                  </p>
+                </div>
+              </div>
 
-      {/* 3. Category Filter Pill: Only 'All' as requested */}
-      <div className="flex items-center space-x-2 pt-0.5">
-        <div className="px-4 py-1.5 rounded-full text-xs font-black bg-white text-slate-900 shadow-sm flex items-center space-x-2">
-          <span>All Clients</span>
-          <span className="bg-amber-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-extrabold">
-            {totalClients}
-          </span>
+              <button
+                type="button"
+                onClick={() => setIsMoreOpen(false)}
+                className="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer border border-zinc-800"
+                aria-label="Close sections menu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {visibleMoreSections.length === 0 ? (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 text-center text-xs text-zinc-400">
+                No tabs enabled in Operation Permission Matrix for your role.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                {visibleMoreSections.map((sec) => {
+                  const Icon = sec.icon;
+                  const isSelected =
+                    (sec.key === 'escalation' && activeTab === 'escalation') ||
+                    (sec.key === 'dispatch' && activeTab === 'dispatch') ||
+                    (sec.key === 'jobOrders' && activeTab === 'jobOrders') ||
+                    (activeTab === 'checklist' && activeSectionKey === sec.key);
+
+                  return (
+                    <button
+                      type="button"
+                      key={sec.key}
+                      onClick={() => handleMoreItemClick(sec.key)}
+                      className={`flex items-center justify-between p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-amber-400/15 border-amber-400 text-amber-400 font-bold shadow-xs'
+                          : 'bg-zinc-900/80 border-zinc-800 hover:bg-zinc-900 hover:border-zinc-700 text-zinc-200'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-2.5 min-w-0">
+                        <div className={`p-2 rounded-lg border shrink-0 ${sec.color}`}>
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate text-zinc-100">
+                            {sec.title}
+                          </div>
+                          <div className="text-[10px] text-zinc-400 truncate">
+                            {sec.desc}
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0 ml-1" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </>
   );
 };

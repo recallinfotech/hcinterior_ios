@@ -583,14 +583,89 @@ $this->load->view('admin/client/details/remarks_component', [
 </div>
 
 <!-- 2D Design Preview Modal -->
+<style>
+#designPreviewModal .modal-dialog {
+    width: calc(100% - 24px);
+    max-width: none;
+    height: calc(100vh - 24px);
+    margin: 12px auto;
+}
+#designPreviewModal .modal-content {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    border-radius: 6px;
+    overflow: hidden;
+}
+#designPreviewModal .modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 18px;
+    flex-shrink: 0;
+}
+#designPreviewModal .modal-header::before,
+#designPreviewModal .modal-header::after {
+    content: none;
+    display: none;
+}
+#designPreviewModal .modal-header .modal-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+}
+#designPreviewModal .modal-header .modal-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+#designPreviewModal .modal-header .close {
+    float: none;
+    margin: 0;
+    padding: 0 4px;
+    font-size: 26px;
+    line-height: 1;
+    opacity: 0.75;
+}
+#designPreviewModal .modal-header .close:hover {
+    opacity: 1;
+}
+#designPreviewModal .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: auto;
+    background: #f8f9fa;
+}
+#designPreviewModal .modal-body iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+}
+#designPreviewModal .modal-body img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+}
+</style>
 <div class="modal fade" id="designPreviewModal" tabindex="-1" role="dialog">
     <div class="modal-dialog modal-xl modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title">BOM Preview</h5>
-                <button type="button" class="close" data-dismiss="modal">
-                    <span>&times;</span>
-                </button>
+                <div class="modal-header-actions">
+                    <a href="#" id="designPreviewExternalLink" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-default" style="display:none;">Open in New Tab</a>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
             </div>
             <div class="modal-body text-center" id="designPreviewContent">
                 <!-- Dynamic content -->
@@ -602,20 +677,36 @@ $this->load->view('admin/client/details/remarks_component', [
 <script>
 $(document).on('click', '.preview-design', function() {
 
-    var filePath = $(this).data('path');
+    var filePath = String($(this).data('path') || '');
     var fileType = $(this).data('type');
-    var html = '';
+    var $content = $('#designPreviewContent').empty();
+    var $extLink = $('#designPreviewExternalLink');
 
-    if (fileType === 'image') {
-        html = '<img src="' + filePath + '" class="img-fluid" style="width:100%;">';
-    } else if (filePath.toLowerCase().endsWith('.pdf')) {
-        html = '<iframe src="' + filePath + '" width="100%" height="600px"></iframe>';
+    if (filePath) {
+        $extLink.attr('href', filePath).show();
     } else {
-        html = '<a href="' + filePath + '" target="_blank" class="btn btn-primary">Download File</a>';
+        $extLink.attr('href', '#').hide();
     }
 
-    $('#designPreviewContent').html(html);
+    if (fileType === 'image') {
+        $content.append($('<img>', { src: filePath, 'class': 'img-fluid', alt: 'BOM Preview' }));
+    } else if (filePath.toLowerCase().split('?')[0].endsWith('.pdf')) {
+        $content.append($('<iframe>', { src: filePath, title: 'BOM PDF Preview' }));
+    } else {
+        $content.append($('<a>', {
+            href: filePath,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            'class': 'btn btn-primary',
+            text: 'Download File'
+        }));
+    }
+
     $('#designPreviewModal').modal('show');
+});
+
+$('#designPreviewModal').on('hidden.bs.modal', function() {
+    $('#designPreviewContent').empty();
 });
 </script>
 

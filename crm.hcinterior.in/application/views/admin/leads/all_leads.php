@@ -5,6 +5,7 @@
 $created = can_action('55', 'created');
 $edited = can_action('55', 'edited');
 $deleted = can_action('55', 'deleted');
+$designation_id = $this->session->userdata('designations_id');
 $kanban = $this->session->userdata('leads_kanban');
 $uri_segment = $this->uri->segment(4);
 if (!empty($kanban)) {
@@ -43,7 +44,7 @@ if ($k_leads == 'kanban') {
         </div>
         <?php include_once 'assets/plugins/kanban/leads_kan-app.php'; ?>
         <?php } else { ?>
-        <?php if (!empty($created) || !empty($edited)) {
+        <?php if (!empty($created) || !empty($edited) || $designation_id == 158) {
             ?>
 
         <?php
@@ -56,7 +57,27 @@ $is_regional_manager = !empty($current_user) && $current_user->regional_manager 
 $is_admin = $this->session->userdata('user_type') == 1;
 $designation_id     = $this->session->userdata('designations_id');
 ?>
-        <?php if ($is_admin || $is_team_leader || $is_regional_manager) { ?>
+        <?php if ($is_admin || $is_team_leader || $is_regional_manager || $designation_id == 158) { ?>
+
+        <div class="btn-group pull-right btn-with-tooltip-group _filter_data filtered" data-toggle="tooltip"
+            data-title="<?php echo lang('filter_by'); ?>">
+            <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true"
+                aria-expanded="false">
+                <i class="fa fa-filter" aria-hidden="true"></i> Activities
+            </button>
+            <div class="dropdown-menu group animated zoomIn" style="width:250px; padding:10px;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="activity_filter">Activities </label>
+                    <select class="form-control" name="activity_filter" id="activity_filter">
+                        <option value="" selected="">All Leads</option>
+                        <option value="no_activity">No Activities</option>
+                        <option value="has_activity">With Activities</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+
 
         <div class="btn-group pull-right btn-with-tooltip-group _filter_data filtered" data-toggle="tooltip"
             data-title="<?php echo lang('filter_by'); ?>">
@@ -122,12 +143,7 @@ $designation_id     = $this->session->userdata('designations_id');
                 <div class="form-group">
                     <label for="department_filter">Lead Status </label>
                     <?php
- 
-                    $CI =& get_instance();
-                    $CI->load->database();
-
-                    
-                    $lead_status_list = $CI->db
+                    $cached_lead_statuses = $this->db
                         ->order_by('order_no', 'ASC')
                         ->get('tbl_lead_status')
                         ->result();
@@ -135,7 +151,7 @@ $designation_id     = $this->session->userdata('designations_id');
 
                     <select class="form-control" name="lead_status" id="lead_status_filter">
                         <option value="">Select Lead Status</option>
-                        <?php foreach ($lead_status_list as $status): ?>
+                        <?php foreach ($cached_lead_statuses as $status): ?>
                         <option value="<?= htmlspecialchars($status->lead_status_id) ?>">
                             <?= htmlspecialchars($status->lead_status) ?>
                         </option>
@@ -186,7 +202,7 @@ $designation = $this->db->get('tbl_designations')->row();
 
 
 
-  <?php if ($is_admin || $is_regional_manager){ ?>
+  <?php if ($is_admin || $is_regional_manager || $designation_id == 158){ ?>
         <div class="btn-group pull-right btn-with-tooltip-group _filter_data filtered" data-toggle="tooltip"
             data-title="<?php echo lang('filter_by'); ?>">
             <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true"
@@ -202,7 +218,7 @@ $designation = $this->db->get('tbl_designations')->row();
                     <select class="form-control" id="department_select">
                         <option value="">Select Department</option>
                         <?php
-        $departments = $this->db->get('tbl_departments')->result();
+        $departments = $this->db->where('associate_with', 4)->get('tbl_departments')->result();
         foreach ($departments as $dept) {
             echo "<option value='{$dept->departments_id}'>{$dept->deptname}</option>";
         }
@@ -244,13 +260,15 @@ $designation = $this->db->get('tbl_designations')->row();
 // Check karo ki login user kisi department ka head hai ya nahi
 $this->db->select('departments_id, deptname');
 $this->db->where('department_head_id', $user_id);
+$this->db->where('associate_with', 4);
 $department = $this->db->get('tbl_departments')->result();
 
 if (!empty($department)) {
     // Department Head -> sirf apna department
     $departments = $department;
 } else {
-    // Baaki sab -> saare departments
+    // Baaki sab -> saare departments (associate_with = 4)
+    $this->db->where('associate_with', 4);
     $departments = $this->db->get('tbl_departments')->result();
 }
 
@@ -375,6 +393,7 @@ foreach ($departments as $dept) {
             <ul class="dropdown-menu group animated zoomIn" style="width:300px;">
                 <li class="filter_by all_filter" id="all"><a href="#"><?php echo lang('all'); ?></a></li>
                 <li class="divider"></li>
+                <li class="filter_by" id="no_activity"><a href="#">No Activities</a></li>
                 <div class="clearfix"></div>
                 <li class="filter_by" id="converted"><a href="#"><?php echo lang('converted'); ?></a></li>
                 <li class="filter_by" id="assigned_to_me"><a href="#"><?php echo lang('assigned_to_me'); ?></a></li>
@@ -383,7 +402,7 @@ foreach ($departments as $dept) {
                     <a href="#"><?php echo lang('assigned_to') . ' ' . lang('everyone'); ?></a>
                 </li>
                 <?php } ?>
-                <?php if ($is_admin || $is_regional_manager) { ?>
+                <?php if ($is_admin || $is_regional_manager || $designation_id == 158) { ?>
                 <li class="dropdown-submenu pull-left  " id="from_account">
                     <a href="#" tabindex="-1"><?php echo lang('by') . ' ' . lang('source'); ?></a>
                     <ul class="dropdown-menu dropdown-menu-left from_account" style="">
@@ -435,20 +454,14 @@ foreach ($departments as $dept) {
                 <div class="form-group">
                     <label for="department_filter">Lead Status </label>
                     <?php
- 
-                $CI =& get_instance();
-                $CI->load->database();
-
-                
-                $lead_status_list = $CI->db
-                    ->order_by('order_no', 'ASC')
-                    ->get('tbl_lead_status')
-                    ->result();
-                ?>
+                    if (!isset($cached_lead_statuses)) {
+                        $cached_lead_statuses = $this->db->order_by('order_no', 'ASC')->get('tbl_lead_status')->result();
+                    }
+                    ?>
 
                     <select class="form-control" name="lead_status" id="lead_status_filter">
                         <option value="">Select Lead Status</option>
-                        <?php foreach ($lead_status_list as $status): ?>
+                        <?php foreach ($cached_lead_statuses as $status): ?>
                         <option value="<?= htmlspecialchars($status->lead_status_id) ?>">
                             <?= htmlspecialchars($status->lead_status) ?>
                         </option>
@@ -493,6 +506,24 @@ foreach ($departments as $dept) {
 
                 </ul>
 
+            </div>
+        </div>
+
+        <div class="btn-group pull-right btn-with-tooltip-group _filter_data filtered" data-toggle="tooltip"
+            data-title="<?php echo lang('filter_by'); ?>">
+            <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true"
+                aria-expanded="false">
+                <i class="fa fa-filter" aria-hidden="true"></i> Activities
+            </button>
+            <div class="dropdown-menu group animated zoomIn" style="width:250px; padding:10px;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label for="activity_filter">Activities </label>
+                    <select class="form-control" name="activity_filter" id="activity_filter">
+                        <option value="" selected="">All Leads</option>
+                        <option value="no_activity">No Activities</option>
+                        <option value="has_activity">With Activities</option>
+                    </select>
+                </div>
             </div>
         </div>
 
@@ -551,6 +582,7 @@ foreach ($departments as $dept) {
             <ul class="dropdown-menu group animated zoomIn" style="width:300px;">
                 <li class="filter_by all_filter" id="all"><a href="#"><?php echo lang('all'); ?></a></li>
                 <li class="divider"></li>
+                <li class="filter_by" id="no_activity"><a href="#">No Activities</a></li>
 
 
 
@@ -671,11 +703,11 @@ foreach ($departments as $dept) {
                                         <!-- <th><?= lang('email') ?></th> -->
                                         <th><?= lang('phone') ?></th>
                                        <!-- <th><?= lang('city') ?></th>-->
-									    <?php if ($is_admin  || $is_regional_manager) { ?>
+									    <?php if ($is_admin  || $is_regional_manager || $designation_id == 158) { ?>
                                         <th><?= lang('Status Logs') ?></th>
 										<?php } ?>
                                         <!-- <th><?= lang('tags') ?></th> -->
-                                        <?php if ($is_admin || $is_regional_manager) { ?>
+                                        <?php if ($is_admin || $is_regional_manager || $designation_id == 158) { ?>
                                         <th><?= lang('lead_source') ?></th>
 										<th><?= lang('city') ?></th>
                                         <?php } ?>
@@ -683,7 +715,7 @@ foreach ($departments as $dept) {
                                       <th width="200"><?= lang('Presales Remark') ?></th>  
                                         <!-- <th><?= lang('Sub Status') ?></th> -->
                                     
-										<?php  if($is_admin || $is_regional_manager || $designation_id == 3) { ?>
+										<?php  if($is_admin || $is_regional_manager || $designation_id == 3 || $designation_id == 158) { ?>
 										 <th><?= lang('Lead Date') ?></th>
 										
 										<?php } ?>
@@ -833,6 +865,9 @@ $(document).ready(function() {
                     $('#select_all').prop('checked', false);
                     $('#department_mutli_select').val(''); // Clear department dropdown
                     $('#user_mutli_select').empty().append('<option value="">Select User</option>'); // Clear users
+                    $('input[name="delete_comments"]').prop('checked', false);
+                    $('input[name="delete_activities"]').prop('checked', false);
+                    $('input[name="delete_notes"]').prop('checked', false);
                     $('#update_created_date').prop('checked', false);
                     $('#created_date_container').hide();
                 } else {
@@ -970,8 +1005,8 @@ $(document).ready(function() {
                                                 <select class="form-control" name="lead_status_id">
                                                     <option value="">Select Status</option>
                                                     <?php
-                                $lead_status = $this->db->get('tbl_lead_status')->result();
-                                foreach ($lead_status as $lead) {
+                                $lead_status_modal = isset($cached_lead_statuses) ? $cached_lead_statuses : $this->db->order_by('order_no', 'ASC')->get('tbl_lead_status')->result();
+                                foreach ($lead_status_modal as $lead) {
                                     echo "<option value='{$lead->lead_status_id}'>{$lead->lead_status}</option>";
                                 }
                             ?>
@@ -1011,6 +1046,12 @@ $(document).ready(function() {
                                                 <label>
                                                     <input type="checkbox" name="delete_activities" value="1"> Delete all
                                                     related Activities of selected leads
+                                                </label>
+                                            </div>
+
+                                            <div class=" ">
+                                                <label>
+                                                    <input type="checkbox" name="delete_notes" value="1"> Delete all related notes of selected leads
                                                 </label>
                                             </div>
 
@@ -1150,6 +1191,7 @@ $(document).on('click', '.openStatusLogModal', function () {
         var urlToDate = getUrlParameter('to_date');
         var url_lead_status_new = getUrlParameter('lead_status_new');
         var urlRegion = getUrlParameter('region');
+        var urlActivityFilter = getUrlParameter('activity_filter');
         //alert(leadstatus);
         if (urlFromDate) {
             $('#filter_from_date').val(urlFromDate);
@@ -1167,11 +1209,38 @@ $(document).on('click', '.openStatusLogModal', function () {
             $('#region_filter').val(urlRegion);
         }
 
+        if (urlActivityFilter) {
+            $('#activity_filter').val(urlActivityFilter);
+        }
+
+        var leadStatusOptions = <?= json_encode(array_map(function($s) {
+            return [
+                'id' => (int) $s->lead_status_id,
+                'label' => lang($s->lead_type) . '-' . $s->lead_status
+            ];
+        }, isset($cached_lead_statuses) ? $cached_lead_statuses : $this->db->order_by('order_no', 'ASC')->get('tbl_lead_status')->result())); ?>;
+
+        $(document).on('click', '.js-lead-status-toggle', function() {
+            var $btn = $(this);
+            var $menu = $btn.siblings('.js-lead-status-menu');
+            if ($menu.length && !$menu.data('populated')) {
+                var leadId = $btn.data('lead-id');
+                var html = '';
+                for (var i = 0; i < leadStatusOptions.length; i++) {
+                    var st = leadStatusOptions[i];
+                    html += '<li><a href="' + base_url + 'admin/leads/change_status/' + leadId + '/' + st.id + '">' + $('<div>').text(st.label).html() + '</a></li>';
+                }
+                $menu.html(html).data('populated', true);
+            }
+        });
+
         //alert(url_lead_status_new);
         var leadsTable = $('#DataTables').DataTable({
             processing: true,
             serverSide: true,
-			pageLength: 100, // 👈 default number of records per page
+            deferRender: true,
+            searchDelay: 450,
+            pageLength: 100, // 👈 default number of records per page
 
             ajax: {
                 url: base_url + "admin/leads/leadList", // Base URL for the AJAX call
@@ -1187,6 +1256,7 @@ $(document).on('click', '.openStatusLogModal', function () {
                     d.sub_status = $('#sub_status_filter').val();
                     d.lead_status_new = $('#lead_status_filter').val();
                     d.region = $('#region_filter').val();
+                    d.activity_filter = $('#activity_filter').val();
                     
 
                          d.forward_from_date = $('#forward_from_date').val();
@@ -1204,6 +1274,9 @@ $(document).on('click', '.openStatusLogModal', function () {
                     }
                     if (!d.region && urlRegion) {
                         d.region = urlRegion;
+                    }
+                    if (!d.activity_filter && urlActivityFilter) {
+                        d.activity_filter = urlActivityFilter;
                     }
 
                     // --- Add this line to print the POST data in an alert ---
@@ -1304,14 +1377,25 @@ $(document).on('click', '.openStatusLogModal', function () {
             $('.group').hide();
         });
 
+        $('#activity_filter').on('change', function() {
+            var params = {
+                activity_filter: $('#activity_filter').val(),
+            };
+            updateUrlParams(params);
+
+            leadsTable.ajax.reload();
+            $('.group').hide();
+        });
+
 
         // Optional Reset Filters
         $('#reset_filters').on('click', function() {
-            $('#filter_budget_from, #filter_budget_to, #filter_from_date, #filter_to_date, #region_filter').val('');
+            $('#filter_budget_from, #filter_budget_to, #filter_from_date, #filter_to_date, #region_filter, #activity_filter').val('');
             updateUrlParams({
                 from_date: '',
                 to_date: '',
-                region: ''
+                region: '',
+                activity_filter: ''
             }); // Clear date parameters from URL
             leadsTable.ajax.reload();
             $('.group').hide();

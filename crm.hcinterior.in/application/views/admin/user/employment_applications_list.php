@@ -57,16 +57,55 @@
     </div>
 </div>
 
+<style>
+    .emp-app-filter-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+    }
+    .emp-app-filter-bar a.btn.emp-filter-btn {
+        padding: 5px 12px !important;
+        font-size: 12px !important;
+        font-weight: 600 !important;
+        border-radius: 6px !important;
+        line-height: 1.4 !important;
+        text-decoration: none !important;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+    .emp-app-filter-bar a.btn.emp-filter-btn.btn-default {
+        background-color: #ffffff !important;
+        color: #1e293b !important;
+        border: 1px solid #cbd5e1 !important;
+    }
+    .emp-app-filter-bar a.btn.emp-filter-btn.btn-default:hover,
+    .emp-app-filter-bar a.btn.emp-filter-btn.btn-default:focus {
+        background-color: #e2e8f0 !important;
+        color: #0f172a !important;
+        border-color: #94a3b8 !important;
+    }
+    .emp-app-filter-bar a.btn.emp-filter-btn.btn-warning {
+        background-color: #b45309 !important;
+        color: #ffffff !important;
+        border: 1px solid #92400e !important;
+    }
+    .emp-app-filter-bar a.btn.emp-filter-btn.is-active {
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35) !important;
+    }
+</style>
+
 <div class="panel panel-custom" style="border-radius: 8px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-    <div class="panel-heading" style="display: flex; justify-content: space-between; align-items: center; padding: 15px 20px; background: #ffffff; border-bottom: 1px solid #f1f5f9;">
-        <div class="panel-title" style="margin: 0; font-size: 16px; font-weight: 700; color: #1e293b;">
-            <i class="fa fa-id-card-o text-primary" style="margin-right: 8px;"></i> Employee Employment Application & KYC Verification
+    <div class="panel-heading" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding: 15px 20px;">
+        <div class="panel-title" style="margin: 0; font-size: 16px; font-weight: 700;">
+            <i class="fa fa-id-card-o text-info" style="margin-right: 8px;"></i> Employee Employment Application &amp; KYC Verification
         </div>
-        <div class="btn-group">
-            <a href="<?= base_url('admin/employment_applications/index/all') ?>" class="btn btn-xs <?= ($filter == 'all') ? 'btn-primary' : 'btn-default' ?>">All (<?= $count_all ?>)</a>
-            <a href="<?= base_url('admin/employment_applications/index/pending') ?>" class="btn btn-xs <?= ($filter == 'pending') ? 'btn-warning' : 'btn-default' ?>">Pending (<?= $count_pending ?>)</a>
-            <a href="<?= base_url('admin/employment_applications/index/approved') ?>" class="btn btn-xs <?= ($filter == 'approved') ? 'btn-success' : 'btn-default' ?>">Approved (<?= $count_approved ?>)</a>
-            <a href="<?= base_url('admin/employment_applications/index/rejected') ?>" class="btn btn-xs <?= ($filter == 'rejected') ? 'btn-danger' : 'btn-default' ?>">Rejected (<?= $count_rejected ?>)</a>
+        <div class="emp-app-filter-bar" role="navigation" aria-label="Employment application status filter">
+            <a href="<?= base_url('admin/employment_applications/index/all') ?>" <?= ($filter == 'all') ? 'aria-current="page"' : '' ?> class="btn btn-xs emp-filter-btn <?= ($filter == 'all') ? 'btn-primary is-active' : 'btn-default' ?>">All (<?= (int)$count_all ?>)</a>
+            <a href="<?= base_url('admin/employment_applications/index/pending') ?>" <?= ($filter == 'pending') ? 'aria-current="page"' : '' ?> class="btn btn-xs emp-filter-btn <?= ($filter == 'pending') ? 'btn-warning is-active' : 'btn-default' ?>">Pending (<?= (int)$count_pending ?>)</a>
+            <a href="<?= base_url('admin/employment_applications/index/approved') ?>" <?= ($filter == 'approved') ? 'aria-current="page"' : '' ?> class="btn btn-xs emp-filter-btn <?= ($filter == 'approved') ? 'btn-success is-active' : 'btn-default' ?>">Approved (<?= (int)$count_approved ?>)</a>
+            <a href="<?= base_url('admin/employment_applications/index/rejected') ?>" <?= ($filter == 'rejected') ? 'aria-current="page"' : '' ?> class="btn btn-xs emp-filter-btn <?= ($filter == 'rejected') ? 'btn-danger is-active' : 'btn-default' ?>">Rejected (<?= (int)$count_rejected ?>)</a>
         </div>
     </div>
 

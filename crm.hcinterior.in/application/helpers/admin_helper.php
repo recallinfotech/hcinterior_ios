@@ -18,7 +18,7 @@ define('PurchaseitemID', '16292398');
     return $config_items[$key];
 }*/
 
- 
+
 
 
 function send_user_notification($user_id, $title, $body, $data = [])
@@ -107,21 +107,33 @@ function btn_delete($uri, $text = null, $icon = null)
         $title = '';
     }
     return anchor($uri, $icons . ' ' . $title, array(
-        'class' => "btn $btn-danger btn-xs deleteBtn", 'title' => $text, 'data-toggle' => 'tooltip', 'data-placement' => 'top', 'onclick' => "return confirm('" . lang('delete_alert') . "');"
+        'class' => "btn $btn-danger btn-xs deleteBtn",
+        'title' => $text,
+        'data-toggle' => 'tooltip',
+        'data-placement' => 'top',
+        'onclick' => "return confirm('" . lang('delete_alert') . "');"
     ));
 }
 
 function btn_delete_disable($uri)
 {
     return anchor($uri, '<i class="fa fa-trash-o"></i>', array(
-        'class' => "btn btn-danger btn-xs disabled", 'title' => 'Delete', 'data-toggle' => 'tooltip', 'data-placement' => 'top', 'onclick' => "return confirm('You are about to delete a record. This cannot be undone. Are you sure?');"
+        'class' => "btn btn-danger btn-xs disabled",
+        'title' => 'Delete',
+        'data-toggle' => 'tooltip',
+        'data-placement' => 'top',
+        'onclick' => "return confirm('You are about to delete a record. This cannot be undone. Are you sure?');"
     ));
 }
 
 function btn_active($uri)
 {
     return anchor($uri, '<i class="fa fa-check"></i>', array(
-        'class' => "btn btn-success btn-xs", 'title' => 'Active', 'data-toggle' => 'tooltip', 'data-placement' => 'top', 'onclick' => "return confirm('You are about to active new sesion . This cannot be undone. Are you sure?');"
+        'class' => "btn btn-success btn-xs",
+        'title' => 'Active',
+        'data-toggle' => 'tooltip',
+        'data-placement' => 'top',
+        'onclick' => "return confirm('You are about to active new sesion . This cannot be undone. Are you sure?');"
     ));
 }
 
@@ -173,28 +185,44 @@ function btn_add()
 function btn_publish($uri)
 {
     return anchor($uri, '<i class="fa fa-check"></i>', array(
-        'class' => "btn btn-success btn-xs", 'title' => lang('click_to_published'), 'data-toggle' => 'tooltip', 'data-placement' => 'top', 'onclick' => "return confirm('You are about to unpublish this data. Are you sure?');"
+        'class' => "btn btn-success btn-xs",
+        'title' => lang('click_to_published'),
+        'data-toggle' => 'tooltip',
+        'data-placement' => 'top',
+        'onclick' => "return confirm('You are about to unpublish this data. Are you sure?');"
     ));
 }
 
 function btn_unpublish($uri)
 {
     return anchor($uri, '<i class="fa fa-times"></i>', array(
-        'class' => "btn btn-danger btn-xs", 'title' => lang('click_to_unpublished'), 'data-toggle' => 'tooltip', 'data-placement' => 'top', 'onclick' => "return confirm('You are about to publish this data. Are you sure?');"
+        'class' => "btn btn-danger btn-xs",
+        'title' => lang('click_to_unpublished'),
+        'data-toggle' => 'tooltip',
+        'data-placement' => 'top',
+        'onclick' => "return confirm('You are about to publish this data. Are you sure?');"
     ));
 }
 
 function btn_approve($uri)
 {
     return anchor($uri, '<i class="fa fa-times"></i>', array(
-        'class' => "btn btn-danger btn-xs", 'title' => 'Click to Reject', 'data-toggle' => 'tooltip', 'data-placement' => 'top', 'onclick' => "return confirm('You are about to unpublish this data. Are you sure?');"
+        'class' => "btn btn-danger btn-xs",
+        'title' => 'Click to Reject',
+        'data-toggle' => 'tooltip',
+        'data-placement' => 'top',
+        'onclick' => "return confirm('You are about to unpublish this data. Are you sure?');"
     ));
 }
 
 function btn_reject($uri)
 {
     return anchor($uri, '<i class="fa fa-check"></i>', array(
-        'class' => "btn btn-success btn-xs", 'title' => 'Click to Approve', 'data-toggle' => 'tooltip', 'data-placement' => 'top', 'onclick' => "return confirm('You are about to publish this data. Are you sure?');"
+        'class' => "btn btn-success btn-xs",
+        'title' => 'Click to Approve',
+        'data-toggle' => 'tooltip',
+        'data-placement' => 'top',
+        'onclick' => "return confirm('You are about to publish this data. Are you sure?');"
     ));
 }
 
@@ -964,7 +992,7 @@ function custom_form_Fields($id, $edit_id = null, $col_sm = null)
     return $html;
 }
 
- function get_permission($colL, $col, $permission_user, $permissionL = null, $text = null)
+function get_permission($colL, $col, $permission_user, $permissionL = null, $text = null)
 {
     $CI = &get_instance();
     if (empty($text)) {
@@ -1142,7 +1170,7 @@ function get_permission_modal($colL, $col, $permission_user, $permissionL = null
 
     $html .= ' ><span class="fa fa-circle"></span>' . lang('everyone') . '<i title="' . lang('permission_for_all') . '" class="fa fa-question-circle" data-toggle="tooltip data-placement="top"></i></label></div>';
 
-   $html .= '<div class="form-group">
+    $html .= '<div class="form-group">
     <input type="text" id="userSearchInput" class="form-control" placeholder="Search user...">
 </div>';
     if (!empty($permissionL) && $permissionL != 'all') {
@@ -2542,8 +2570,8 @@ function leave_report($id = null)
             $user_cr = $CI->db->select_sum('credits')
                 ->where('user_id', $id)
                 ->group_start()
-                    ->where('leave_category_id', $v_category->leave_category_id)
-                    ->or_where('leave_type', strtoupper(trim($v_category->leave_category)))
+                ->where('leave_category_id', $v_category->leave_category_id)
+                ->or_where('leave_type', strtoupper(trim($v_category->leave_category)))
                 ->group_end()
                 ->get('tbl_user_leave_credits')->row();
             if (!empty($user_cr) && $user_cr->credits !== null) {
@@ -3190,7 +3218,7 @@ function twilio_send_sms($number, $message)
 
     try {
         $client->messages->create(
-        // The number to send the SMS
+            // The number to send the SMS
             $number,
             [
                 // A Twilio phone number you purchased at twilio.com/console
@@ -3217,10 +3245,10 @@ function clickatell_send_sms($number, $message)
     }
     // No from number, in clickatell from is used only in 2 way messaging
     $url = 'https://platform.clickatell.com/messages/http/send?' . http_build_query([
-            'apiKey' => $api_key,
-            'to' => $number,
-            'content' => $message,
-        ]);
+        'apiKey' => $api_key,
+        'to' => $number,
+        'content' => $message,
+    ]);
 
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
@@ -4135,6 +4163,15 @@ function leads_details_tabs($id)
             'count' => total_rows('tbl_activities', array('module' => 'leads', 'module_field_id' => $id)),
             'view' => 'admin/common/activites'
         ],
+        'payment' => [
+            'position' => 11,
+            'name' => 'payment',
+            'tab_name' => 'payment',
+            'icon' => 'fa fa-money',
+            'url' => $url . $id . '/payment',
+            'count' => total_rows('tbl_client_lead_payment', array('lead_id' => $id)),
+            'view' => 'admin/leads/leads_details/payment'
+        ],
     );
     return apply_filters('leads_details_tabs', $tabs);
 }
@@ -4276,7 +4313,7 @@ function client_details_tabs_old($id)
         'details' => [
             'position' => 1,
             'name' => 'details',
-             'tab_name' => 'details',
+            'tab_name' => 'details',
             'url' => $url . $id,
             'count' => '',
             'view' => 'admin/client/details'
@@ -4284,31 +4321,39 @@ function client_details_tabs_old($id)
         'timelines' => [   // 🔴 lowercase key
             'position' => 2,
             'name' => 'timelines', // 🔴 lowercase name
-             'tab_name' => 'Designing TimeLine',
+            'tab_name' => 'Designing TimeLine',
             'url' => $url . $id . '/timelines',
             'view' => 'admin/client/details/timelines'
         ],
         'project_timeline' => [   // 🔴 lowercase key
             'position' => 3,
             'name' => 'project_timeline', // 🔴 lowercase name
-             'tab_name' => 'Execution TimeLine',
+            'tab_name' => 'Execution TimeLine',
             'url' => $url . $id . '/project_timeline',
             'view' => 'admin/client/details/project_timeline'
         ],
-         'boq' => [
+        'boq' => [
             'position' => 3,
             'name' => 'boq',
-             'tab_name' => 'BOQ',
+            'tab_name' => 'BOQ',
             'url' => $url . $id . '/boq',
             'count' => total_rows('tbl_proposals', array('module' => 'client', 'module_id' => $id)),
             'view' => $url . 'proposals',
         ],
-       
-      
+        'job_order' => [
+            'position' => 3.5,
+            'name' => 'job_order',
+            'tab_name' => 'Job Order',
+            'url' => $url . $id . '/job_order',
+            'count' => total_rows('job_orders', array('client_id' => $id)),
+            'view' => $url . 'job_order',
+        ],
+
+
         'payment_history' => [
             'position' => 5,
             'name' => 'payment_history',
-             'tab_name' => 'Payment History',
+            'tab_name' => 'Payment History',
             'url' => $url . $id . '/payment_history',
             'count' => '',
             'view' => $url . 'payment_history'
@@ -4316,7 +4361,7 @@ function client_details_tabs_old($id)
         'assigned_team' => [
             'position' => 6,
             'name' => 'assigned_team',
-             'tab_name' => 'Assinged Team',
+            'tab_name' => 'Assinged Team',
             'url' => $url . $id . '/assigned_team',
             'count' => '',
             'view' => $url . 'assigned_team'
@@ -4324,7 +4369,7 @@ function client_details_tabs_old($id)
         '2ddesign' => [
             'position' => 7,
             'name' => '2ddesign',
-             'tab_name' => '2D Design',
+            'tab_name' => '2D Design',
             'url' => $url . $id . '/2ddesign',
             'count' => '',
             'view' => $url . '2ddesign'
@@ -4332,7 +4377,7 @@ function client_details_tabs_old($id)
         '3ddesign' => [
             'position' => 8,
             'name' => '3ddesign',
-             'tab_name' => '3D Desing',
+            'tab_name' => '3D Desing',
             'url' => $url . $id . '/3ddesign',
             'count' => '',
             'view' => $url . '3ddesign'
@@ -4340,7 +4385,7 @@ function client_details_tabs_old($id)
         'mom' => [
             'position' => 9,
             'name' => 'mom',
-             'tab_name' => 'MOM',
+            'tab_name' => 'MOM',
             'url' => $url . $id . '/mom',
             'count' => '',
             'view' => $url . 'mom'
@@ -4348,30 +4393,30 @@ function client_details_tabs_old($id)
         'kt' => [
             'position' => 10,
             'name' => 'kt',
-             'tab_name' => 'KT',
+            'tab_name' => 'KT',
             'url' => $url . $id . '/kt',
             'count' => '',
             'view' => $url . 'kt'
         ],
-      'filemanager' => [
+        'filemanager' => [
             'position' => 12,
             'name' => 'filemanager',
-             'tab_name' => 'Attachment',
+            'tab_name' => 'Attachment',
             'url' => $url . $id . '/filemanager',
             'count' => '',
             'view' => $url . 'filemanager',
             'hidden' => true
         ],
-          'notes' => [
+        'notes' => [
             'position' => 13,
             'name' => 'notes',
-             'tab_name' => 'Notes',
+            'tab_name' => 'Notes',
             'url' => $url . $id . '/notes',
             'count' => '',
             'view' => $url . 'notes',
             'hidden' => true
         ],
-        
+
 
     );
     return apply_filters('client_details_tabs', $tabs);
@@ -4380,15 +4425,15 @@ function client_details_tabs_old($id)
 
 
 
- function client_details_tabs($id)
+function client_details_tabs($id)
 {
-     
- $url = 'admin/client/details/';
+
+    $url = 'admin/client/details/';
     $tabs = array(
         'details' => [
             'position' => 1,
             'name' => 'details',
-             'tab_name' => 'details',
+            'tab_name' => 'details',
             'url' => $url . $id,
             'count' => '',
             'view' => 'admin/client/details'
@@ -4396,30 +4441,38 @@ function client_details_tabs_old($id)
         'timelines' => [   // 🔴 lowercase key
             'position' => 2,
             'name' => 'timelines', // 🔴 lowercase name
-             'tab_name' => 'Designing TimeLine',
+            'tab_name' => 'Designing TimeLine',
             'url' => $url . $id . '/timelines',
             'view' => 'admin/client/details/timelines'
         ],
         'project_timeline' => [   // 🔴 lowercase key
             'position' => 9,
             'name' => 'project_timeline', // 🔴 lowercase name
-             'tab_name' => 'Execution TimeLine',
+            'tab_name' => 'Execution TimeLine',
             'url' => $url . $id . '/project_timeline',
             'view' => 'admin/client/details/project_timeline'
         ],
-         'boq' => [
+        'boq' => [
             'position' => 4,
             'name' => 'boq',
-             'tab_name' => 'BOQ',
+            'tab_name' => 'BOQ',
             'url' => $url . $id . '/boq',
             'count' => total_rows('tbl_proposals', array('module' => 'client', 'module_id' => $id)),
             'view' => $url . 'proposals',
         ],
-       
+        'job_order' => [
+            'position' => 4.5,
+            'name' => 'job_order',
+            'tab_name' => 'Job Order',
+            'url' => $url . $id . '/job_order',
+            'count' => total_rows('job_orders', array('client_id' => $id)),
+            'view' => $url . 'job_order',
+        ],
+
         'assigned_team' => [
             'position' => 3,
             'name' => 'assigned_team',
-             'tab_name' => 'Assinged Team',
+            'tab_name' => 'Assinged Team',
             'url' => $url . $id . '/assigned_team',
             'count' => '',
             'view' => $url . 'assigned_team'
@@ -4427,7 +4480,7 @@ function client_details_tabs_old($id)
         '2ddesign' => [
             'position' => 7,
             'name' => '2ddesign',
-             'tab_name' => 'Civil Drawing',
+            'tab_name' => 'Civil Drawing',
             'url' => $url . $id . '/2ddesign',
             'count' => '',
             'view' => $url . '2ddesign'
@@ -4435,22 +4488,22 @@ function client_details_tabs_old($id)
         '3ddesign' => [
             'position' => 10,
             'name' => '3ddesign',
-             'tab_name' => '3D Design',
+            'tab_name' => 'CNC Preview Design',
             'url' => $url . $id . '/3ddesign',
             'count' => '',
             'view' => $url . '3ddesign'
         ],
 
-         'validation' => [
+        'validation' => [
             'position' => 10,
             'name' => 'validation',
-             'tab_name' => 'validation',
+            'tab_name' => 'validation',
             'url' => $url . $id . '/validation',
             'count' => '',
             'view' => $url . 'validation'
         ],
-        
-         'final_design' => [
+
+        'final_design' => [
             'position' => 10,
             'name' => 'validation_final',
             'tab_name' => 'Final Production Drawing ',
@@ -4462,16 +4515,32 @@ function client_details_tabs_old($id)
         'bom' => [
             'position' => 11,
             'name' => 'bom',
-             'tab_name' => 'Bill Of Material (BOM)',
+            'tab_name' => 'Bill Of Material (BOM)',
             'url' => $url . $id . '/bom',
             'count' => '',
             'view' => $url . 'bom'
         ],
-        
-         'mom' => [
+        'bom3_dispatch' => [
+            'position' => 11.2,
+            'name' => 'bom3_dispatch',
+            'tab_name' => 'BOM 3 Dispatch',
+            'url' => $url . $id . '/bom3_dispatch',
+            'count' => '',
+            'view' => $url . 'bom3_dispatch'
+        ],
+        'production_tracker' => [
+            'position' => 11.5,
+            'name' => 'production_tracker',
+            'tab_name' => 'Production Tracker',
+            'url' => $url . $id . '/production_tracker',
+            'count' => '',
+            'view' => $url . 'production_tracker'
+        ],
+
+        'mom' => [
             'position' => 5,
             'name' => 'mom',
-             'tab_name' => 'MOM',
+            'tab_name' => 'MOM',
             'url' => $url . $id . '/mom',
             'count' => '',
             'view' => $url . 'mom'
@@ -4479,72 +4548,72 @@ function client_details_tabs_old($id)
         'kt' => [
             'position' => 8,
             'name' => 'kt',
-             'tab_name' => 'KT',
+            'tab_name' => 'KT',
             'url' => $url . $id . '/kt',
             'count' => '',
             'view' => $url . 'kt'
         ],
 
-         'purchase_request' => [
+        'purchase_request' => [
             'position' => 12,
             'name' => 'purchase_request',
-             'tab_name' => 'Purchase Request',
+            'tab_name' => 'Purchase Request',
             'url' => $url . $id . '/purchase_request',
             'count' => '',
             'view' => $url . 'purchase_request'
         ],
-         'on_site_purchase_request' => [
+        'on_site_purchase_request' => [
             'position' => 13,
             'name' => 'on_site_purchase_request',
-             'tab_name' => 'On Site Purchase Request',
+            'tab_name' => 'On Site Purchase Request',
             'url' => $url . $id . '/on_site_purchase_request',
             'count' => '',
             'view' => $url . 'on_site_purchase_request_new'
         ],
-         'on_site_purchase_request_new' => [
+        'on_site_purchase_request_new' => [
             'position' => 13.5,
             'name' => 'on_site_purchase_request_new',
-             'tab_name' => 'On Site Purchase Request (New)',
+            'tab_name' => 'On Site Purchase Request (New)',
             'url' => $url . $id . '/on_site_purchase_request_new',
             'count' => '',
             'view' => $url . 'on_site_purchase_request',
             'hidden' => true
         ],
 
-           'dispatch' => [
+        'dispatch' => [
             'position' => 14,
             'name' => 'dispatch',
-             'tab_name' => 'Dispatch',
+            'tab_name' => 'Modular Dispatch',
             'url' => $url . $id . '/dispatch',
             'count' => '',
             'view' => $url . 'dispatch'
         ],
 
 
-            'loose_furniture' => [
+        'loose_furniture' => [
             'position' => 15,
             'name' => 'loose_furniture',
-             'tab_name' => 'Loose Furniture',
+            'tab_name' => 'Loose Furniture',
             'url' => $url . $id . '/loose_furniture',
             'count' => '',
             'view' => $url . 'loose_furniture'
         ],
 
 
-      
-      'filemanager' => [
+
+        'filemanager' => [
             'position' => 16,
             'name' => 'filemanager',
-             'tab_name' => 'Attachment',
+            'tab_name' => 'Attachment',
             'url' => $url . $id . '/filemanager',
             'count' => '',
             'view' => $url . 'filemanager',
             'hidden' => true
         ],
-          'notes' => [
+        'notes' => [
             'position' => 17,
             'name' => 'notes',
-             'tab_name' => 'Notes',
+            'tab_name' => 'Notes',
             'url' => $url . $id . '/notes',
             'count' => '',
             'view' => $url . 'notes',
@@ -4554,7 +4623,7 @@ function client_details_tabs_old($id)
         'payment_record' => [
             'position' => 18,
             'name' => 'payment_record',
-             'tab_name' => 'Payment Records',
+            'tab_name' => 'Payment Records',
             'url' => $url . $id . '/payment_record',
             'count' => '',
             'view' => $url . 'payment_record'
@@ -4563,7 +4632,7 @@ function client_details_tabs_old($id)
         'completion_file' => [
             'position' => 19,
             'name' => 'completion_file',
-             'tab_name' => 'Handover Attachment',
+            'tab_name' => 'Handover Attachment',
             'url' => $url . $id . '/completion_file',
             'count' => '',
             'view' => $url . 'completion_file'
@@ -4574,154 +4643,185 @@ function client_details_tabs_old($id)
 
 
 
-        );
+    );
 
-    $CI =& get_instance();
+    $CI = &get_instance();
 
- 
-// 🔥 Tab → Table + condition mapping
-$tab_tables = [
 
-    'timelines' => [
-        'table' => 'timelines',
-        'where' => []
-    ],
+    // 🔥 Tab → Table + condition mapping
+    $tab_tables = [
 
-    'mom' => [
-        'table' => 'tbl_client_mom',
-        'where' => []
-    ],
+        'timelines' => [
+            'table' => 'timelines',
+            'where' => []
+        ],
 
-    'bom' => [
-        'table' => 'tbl_client_bom',
-        'where' => []
-    ],
+        'mom' => [
+            'table' => 'tbl_client_mom',
+            'where' => []
+        ],
 
-    '2ddesign' => [
-        'table' => 'tbl_client_two_d_design',
-        'where' => []
-    ],
-    'final_design' => [
-        'table' => 'tbl_client_two_d_design',
-    'where' => [
-        'design_type' => 'Modular Design',
-        'is_final' => 1
-    ]
-    ],
+        'bom' => [
+            'table' => 'tbl_client_bom',
+            'where' => []
+        ],
+        'production_tracker' => [
+            'table' => 'production_tracker',
+            'where' => []
+        ],
 
-    '3ddesign' => [
-        'table' => 'tbl_client_service_request',
-        'where' => ['request_type' => '3d Design']
-    ],
+        '2ddesign' => [
+            'table' => 'tbl_client_two_d_design',
+            'where' => []
+        ],
+        'final_design' => [
+            'table' => 'tbl_client_two_d_design',
+            'where' => [
+                'design_type' => 'Modular Design',
+                'is_final' => 1
+            ]
+        ],
 
-    'project_timeline' => [
-        'table' => 'tbl_client_timeline',
-        'where' => []
-    ],
+        '3ddesign' => [
+            'table' => 'tbl_client_service_request',
+            'where' => ['request_type' => '3d Design']
+        ],
 
-    'on_site_purchase_request' => [
-        'table' => 'tbl_client_on_site_purchase_request',
-        'where' => []
-    ],
+        'project_timeline' => [
+            'table' => 'tbl_client_timeline',
+            'where' => []
+        ],
 
-    'on_site_purchase_request_new' => [
-        'table' => 'tbl_client_on_site_purchase_request',
-        'where' => []
-    ],
+        'on_site_purchase_request' => [
+            'table' => 'tbl_client_on_site_purchase_request',
+            'where' => []
+        ],
 
-    'kt' => [
-        'table' => 'tbl_client_service_request',
-        'where' => ['request_type' => 'KT1']
-    ],
-    'assigned_team' => [
-        'table' => 'tbl_client_assign_team',
-        'where' => ['member_profile' => 'Designer']
-    ],
+        'on_site_purchase_request_new' => [
+            'table' => 'tbl_client_on_site_purchase_request',
+            'where' => []
+        ],
 
-     'purchase_request' => [
-        'table' => 'tbl_client_purchase',
-        'where' => []
-    ],
+        'kt' => [
+            'table' => 'tbl_client_service_request',
+            'where' => ['request_type' => 'KT1']
+        ],
+        'assigned_team' => [
+            'table' => 'tbl_client_assign_team',
+            'where' => ['member_profile' => 'Designer']
+        ],
 
-     'loose_furniture' => [
-        'table' => 'tbl_client_service_request',
-        'where' => ['request_type' => 'Loose Furniture']
-    ],
-     'dispatch' => [
-        'table' => 'tbl_client_service_request',
-        'where' => ['request_type' => 'dispatch']
-    ],
-      'validation' => [
-        'table' => 'tbl_client_remarks',
-        'where' => ['module' => 'validation']
-    ],
-      'completion_file' => [
-        'table' => 'tbl_client_completion_file',
-        'where' => []
-    ],
-];
+        'purchase_request' => [
+            'table' => 'tbl_client_purchase',
+            'where' => []
+        ],
 
-foreach ($tab_tables as $tab_key => $config) {
+        'loose_furniture' => [
+            'table' => 'tbl_client_service_request',
+            'where' => ['request_type' => 'Loose Furniture']
+        ],
+        'dispatch' => [
+            'table' => 'tbl_client_service_request',
+            'where' => ['request_type' => 'dispatch']
+        ],
+        'validation' => [
+            'table' => 'tbl_client_remarks',
+            'where' => ['module' => 'validation']
+        ],
+        'completion_file' => [
+            'table' => 'tbl_client_completion_file',
+            'where' => []
+        ],
+    ];
 
-    if (isset($tabs[$tab_key])) {
+    foreach ($tab_tables as $tab_key => $config) {
 
-        $CI->db->where('client_id', $id);
+        if (isset($tabs[$tab_key])) {
 
-        // 🔥 Extra conditions (important)
-        if (!empty($config['where'])) {
-            foreach ($config['where'] as $k => $v) {
-                $CI->db->where($k, $v);
+            $CI->db->where('client_id', $id);
+
+            // 🔥 Extra conditions (important)
+            if (!empty($config['where'])) {
+                foreach ($config['where'] as $k => $v) {
+                    $CI->db->where($k, $v);
+                }
+            }
+
+            $count = $CI->db->count_all_results($config['table']);
+
+            if ($count > 0) {
+                $tabs[$tab_key]['badge'] = '✔';
             }
         }
-
-        $count = $CI->db->count_all_results($config['table']);
-
-        if ($count > 0) {
-            $tabs[$tab_key]['badge'] = '✔';
-        }
-
     }
-}
 
-        $default_tick_tabs = ['boq', 'timelines'];
+    $default_tick_tabs = ['boq', 'timelines'];
 
-        foreach ($default_tick_tabs as $tab) {
-            if (isset($tabs[$tab])) {
-                $tabs[$tab]['badge'] = '✔';
-            }
+    foreach ($default_tick_tabs as $tab) {
+        if (isset($tabs[$tab])) {
+            $tabs[$tab]['badge'] = '✔';
         }
+    }
 
-        $CI->load->helper('permission_helper');
+    $CI->load->helper('permission_helper');
 
-        // Permission check: Payment Records
-        $can_view_payment = (
-            $CI->session->userdata('user_type') == 1 ||
-            $CI->session->userdata('user_id') == 86 ||
-            check_permission('payment_record') ||
-            check_permission('payment_records_only_view') ||
-            check_permission('payment_records_edit')
-        );
-        if (!$can_view_payment) {
-            unset($tabs['payment_record']);
-        }
+    // Permission check: Payment Records
+    $can_view_payment = (
+        $CI->session->userdata('user_type') == 1 ||
+        $CI->session->userdata('user_id') == 86 ||
+        check_permission('payment_record') ||
+        check_permission('payment_records_only_view') ||
+        check_permission('payment_records_edit') ||
+        check_permission('generate_demand_action')
+    );
+    if (!$can_view_payment) {
+        unset($tabs['payment_record']);
+    }
 
-        // Permission check: Final Production Drawing
-        $can_view_final_design = (
-            $CI->session->userdata('user_type') == 1 ||
-            check_permission('final_production_drawing')
-        );
-        if (!$can_view_final_design) {
-            unset($tabs['final_design']);
-        }
+    // Permission check: Final Production Drawing
+    $can_view_final_design = (
+        $CI->session->userdata('user_type') == 1 ||
+        check_permission('final_production_drawing')
+    );
+    if (!$can_view_final_design) {
+        unset($tabs['final_design']);
+    }
 
-        // Permission check: Completion File
-        $can_view_completion = (
-            $CI->session->userdata('user_type') == 1 ||
-            check_permission('completion_file')
-        );
-        if (!$can_view_completion) {
-            unset($tabs['completion_file']);
-        }
+    // Permission check: Completion File
+    $can_view_completion = (
+        $CI->session->userdata('user_type') == 1 ||
+        check_permission('completion_file')
+    );
+    if (!$can_view_completion) {
+        unset($tabs['completion_file']);
+    }
+
+    // Permission check: Production Tracker
+    $can_view_production_tracker = (
+        $CI->session->userdata('user_type') == 1 ||
+        in_array($desig_id, [45, 71, 72, 76, 111, 112, 113, 114, 116]) ||
+        in_array($op_role, [1, 2, 3, 7, 8]) ||
+        check_permission('production_tracker') ||
+        check_permission('production_tracker_view') ||
+        check_permission('production_tracker_edit') ||
+        has_client_permission($id, 'production_tracker')
+    );
+    if (!$can_view_production_tracker) {
+        unset($tabs['production_tracker']);
+    }
+
+    // Permission check: BOM 3 Dispatch (visible if Admin or has any BOM 3 Dispatch flow permission)
+    $can_view_bom3_dispatch = (
+        $CI->session->userdata('user_type') == 1 ||
+        check_permission('dispatch_bom3') ||
+        check_permission('dispatch_bom3_accept_verify') ||
+        check_permission('dispatch_bom3_field_dispatch') ||
+        check_permission('bom3_report_pendency') ||
+        check_permission('bom3_display_pendency_list')
+    );
+    if (!$can_view_bom3_dispatch) {
+        unset($tabs['bom3_dispatch']);
+    }
 
     $user_type = $CI->session->userdata('user_type');
     $desig_id  = $CI->session->userdata('designations_id');
@@ -4733,7 +4833,7 @@ foreach ($tab_tables as $tab_key => $config) {
 
     // Only Super Admin, Sr Project Coordinator (45 / role 1), SPM/Operation Manager (71, 72 / role 2), Design Manager (76 / role 3) get full bypass
     if ($user_type == 1 || in_array($desig_id, [45, 71, 72, 76]) || in_array($op_role, [1, 2, 3])) {
-       $tabs = array_values($tabs);
+        $tabs = array_values($tabs);
 
         usort($tabs, function ($a, $b) {
             return $a['position'] <=> $b['position'];
@@ -4744,59 +4844,63 @@ foreach ($tab_tables as $tab_key => $config) {
 
     $designation_id = $CI->session->userdata('designations_id');
 
-  if ( $designation_id == 112 ||  $designation_id == 113 ||  $designation_id == 114 ||  $designation_id == 116 ||  $designation_id == 111) {
+    if ($designation_id == 112 ||  $designation_id == 113 ||  $designation_id == 114 ||  $designation_id == 116 ||  $designation_id == 111) {
 
-    $allowed_tabs = [
-        'details',
-        'boq',
-        'bom',
-        'purchase_request',
-        'on_site_purchase_request',
-        'on_site_purchase_request_new',
-        'dispatch',
-        'loose_furniture',
-    ];
+        $allowed_tabs = [
+            'details',
+            'boq',
+            'bom',
+            'production_tracker',
+            'purchase_request',
+            'on_site_purchase_request',
+            'on_site_purchase_request_new',
+            'dispatch',
+            'loose_furniture',
+        ];
 
-    if ($can_view_final_design) {
-        $allowed_tabs[] = 'final_design';
-    }
-    if ($can_view_completion) {
-        $allowed_tabs[] = 'completion_file';
-    }
-    if ($can_view_payment) {
-        $allowed_tabs[] = 'payment_record';
-    }
-
-    $can_view_timelines = (
-        check_permission('design_timeline_view') ||
-        check_permission('design_timeline_date_edit') ||
-        check_permission('timeline_mark_done') ||
-        has_client_permission($id, 'designing_timeline')
-    );
-    if ($can_view_timelines) {
-        $allowed_tabs[] = 'timelines';
-    }
-
-    foreach($tabs as $key => $tab){
-
-        if(!in_array($key, $allowed_tabs)){
-            unset($tabs[$key]);
+        if ($can_view_final_design) {
+            $allowed_tabs[] = 'final_design';
         }
+        if ($can_view_completion) {
+            $allowed_tabs[] = 'completion_file';
+        }
+        if ($can_view_payment) {
+            $allowed_tabs[] = 'payment_record';
+        }
+        if ($can_view_bom3_dispatch) {
+            $allowed_tabs[] = 'bom3_dispatch';
+        }
+
+        $can_view_timelines = (
+            check_permission('design_timeline_view') ||
+            check_permission('design_timeline_date_edit') ||
+            check_permission('timeline_mark_done') ||
+            has_client_permission($id, 'designing_timeline')
+        );
+        if ($can_view_timelines) {
+            $allowed_tabs[] = 'timelines';
+        }
+
+        foreach ($tabs as $key => $tab) {
+
+            if (!in_array($key, $allowed_tabs)) {
+                unset($tabs[$key]);
+            }
+        }
+
+
+        $tabs = array_values($tabs);
+
+        usort($tabs, function ($a, $b) {
+            return $a['position'] <=> $b['position'];
+        });
+
+
+        return apply_filters(
+            'client_details_tabs',
+            $tabs
+        );
     }
-
-
-    $tabs = array_values($tabs);
-
-    usort($tabs, function ($a,$b){
-        return $a['position'] <=> $b['position'];
-    });
-
-
-    return apply_filters(
-        'client_details_tabs',
-        $tabs
-    );
-}
 
 
     // Tab -> [role operation permissions] + [client-specific operation permissions]
@@ -4812,6 +4916,10 @@ foreach ($tab_tables as $tab_key => $config) {
         'boq' => [
             'role_perms'   => ['boq_with_price_view', 'boq_with_price_edit', 'boq_without_price_view_pdf', 'old_boq'],
             'client_perms' => ['boq', 'boq_with_price', 'without_price']
+        ],
+        'job_order' => [
+            'role_perms'   => ['job_order_view', 'job_order_create'],
+            'client_perms' => ['job_order']
         ],
         'mom' => [
             'role_perms'   => ['mom_only_view', 'mom_edit'],
@@ -4834,7 +4942,22 @@ foreach ($tab_tables as $tab_key => $config) {
             'client_perms' => ['assigned_team']
         ],
         'dispatch' => [
-            'role_perms'   => ['dispatch_date_request', 'dispatch_date_approval', 'dispatch_edit', 'dispatch_accept_reject', 'site_dispatch', 'field_dispatch'],
+            'role_perms'   => [
+                'tab_dispatch_items_photos',
+                'ready_for_dispatch',
+                'dispatch_date_request',
+                'dispatch_date_approval',
+                'dispatch_edit',
+                'dispatch_accept_reject',
+                'dispatch_item_photos_add_edit',
+                'dispatch_item_approve_request',
+                'dispatch_item_field_check',
+                'dispatch_item_status',
+                'dispatch_item_query_add',
+                'dispatch_item_query_resolve',
+                'site_dispatch',
+                'field_dispatch'
+            ],
             'client_perms' => ['dispatch']
         ],
         'loose_furniture' => [
@@ -4857,9 +4980,23 @@ foreach ($tab_tables as $tab_key => $config) {
             'role_perms'   => ['bom_only_view', 'bom_edit', 'bom3_cutting_list_only_view', 'cutting_list', 'bom_list'],
             'client_perms' => ['bom']
         ],
+        'production_tracker' => [
+            'role_perms'   => ['production_tracker_view', 'production_tracker_edit', 'production_tracker'],
+            'client_perms' => ['production_tracker']
+        ],
         'validation' => [
             'role_perms'   => ['validation_only_view', 'validation_edit', 'modular_drawing_approval_reject', 'final_design_done'],
             'client_perms' => ['validation']
+        ],
+        'bom3_dispatch' => [
+            'role_perms'   => [
+                'dispatch_bom3',
+                'dispatch_bom3_accept_verify',
+                'dispatch_bom3_field_dispatch',
+                'bom3_report_pendency',
+                'bom3_display_pendency_list'
+            ],
+            'client_perms' => []
         ],
     ];
 
@@ -4899,9 +5036,9 @@ foreach ($tab_tables as $tab_key => $config) {
                 if ($client && !empty($client->leads_id)) {
 
                     $lead = $CI->db->select('permission')
-                                   ->where('leads_id', $client->leads_id)
-                                   ->get('tbl_leads')
-                                   ->row();
+                        ->where('leads_id', $client->leads_id)
+                        ->get('tbl_leads')
+                        ->row();
 
                     if ($lead && !empty($lead->permission)) {
                         $perm = json_decode($lead->permission, true);
@@ -4916,21 +5053,20 @@ foreach ($tab_tables as $tab_key => $config) {
             if (!$hasPermission) {
                 unset($tabs[$tab_key]);
             }
-
         }
-    } 
+    }
 
 
 
- 
 
-$tabs = array_values($tabs);
 
-usort($tabs, function ($a, $b) {
-    return $a['position'] <=> $b['position'];
-});
+    $tabs = array_values($tabs);
 
-return apply_filters('client_details_tabs', $tabs);
+    usort($tabs, function ($a, $b) {
+        return $a['position'] <=> $b['position'];
+    });
+
+    return apply_filters('client_details_tabs', $tabs);
 }
 
 
@@ -4939,13 +5075,14 @@ return apply_filters('client_details_tabs', $tabs);
 
 function get_client_team_members($client_id)
 {
-    $CI =& get_instance();
+    $CI = &get_instance();
 
     return $CI->db
         ->select('t.user_id,t.member_profile,a.fullname,a.designations_id')
         ->from('tbl_client_assign_team t')
         ->join('tbl_account_details a', 'a.user_id=t.user_id', 'left')
-        ->where('t.client_id',$client_id)
+        ->where('t.client_id', $client_id)
+        ->where('t.status !=', 'disabled')
         ->get()
         ->result();
 }
@@ -4953,7 +5090,7 @@ function get_client_team_members($client_id)
 
 function has_client_permission($client_id, $permission_key)
 {
-    $CI =& get_instance();
+    $CI = &get_instance();
 
     if ($CI->session->userdata('user_type') == 1) {
         return true;
@@ -4961,11 +5098,30 @@ function has_client_permission($client_id, $permission_key)
 
     $user_id = $CI->session->userdata('user_id');
 
+    // If member has been disabled for this client and has no active assignment, revoke client-specific permission
+    $disabled_check = $CI->db
+        ->where('client_id', $client_id)
+        ->where('user_id', $user_id)
+        ->where('status', 'disabled')
+        ->get('tbl_client_assign_team')
+        ->row();
+    if (!empty($disabled_check)) {
+        $active_check = $CI->db
+            ->where('client_id', $client_id)
+            ->where('user_id', $user_id)
+            ->where('status !=', 'disabled')
+            ->get('tbl_client_assign_team')
+            ->row();
+        if (empty($active_check)) {
+            return false;
+        }
+    }
+
     $check = $CI->db
         ->where([
             'client_id'     => $client_id,
             'user_id'       => $user_id,
-            'permission_key'=> $permission_key
+            'permission_key' => $permission_key
         ])
         ->get('operation_permissions')
         ->row();
@@ -4976,7 +5132,7 @@ function has_client_permission($client_id, $permission_key)
 
 function get_order_by_with_user($table, $where = [], $order_by = '', $join = [])
 {
-    $CI =& get_instance();
+    $CI = &get_instance();
 
     $CI->db->from($table);
 
@@ -5000,7 +5156,7 @@ function get_order_by_with_user($table, $where = [], $order_by = '', $join = [])
 
 function get_module_remarks($client_id, $module, $module_id = null)
 {
-    $CI =& get_instance();
+    $CI = &get_instance();
 
     $CI->db
         ->select('r.*, a.fullname')
@@ -5011,7 +5167,7 @@ function get_module_remarks($client_id, $module, $module_id = null)
             'r.module'    => $module
         ]);
 
-  
+
     return $CI->db
         ->order_by('r.id', 'DESC')
         ->get()
@@ -5441,9 +5597,900 @@ function generate_qrcode($data, $number = 6)
 }
 
 if (!function_exists('strtolower')) {
-    function strtolower($str)
+    function strtolower($str) {}
+}
+
+if (!function_exists('generate_on_site_purchase_no')) {
+    function generate_on_site_purchase_no($client_id, $exclude_purchase_id = null)
     {
+        $ci = &get_instance();
+        $client_row = $ci->db->select('client_sr_id')->where('client_id', $client_id)->get('tbl_client')->row();
+        $client_code = (!empty($client_row) && !empty($client_row->client_sr_id)) ? trim($client_row->client_sr_id) : ('HC' . $client_id);
+
+        $ci->db->select('purchase_no')->where('client_id', $client_id);
+        if (!empty($exclude_purchase_id)) {
+            $ci->db->where('id !=', $exclude_purchase_id);
+        }
+        $existing = $ci->db->get('tbl_client_on_site_purchase')->result();
+
+        $max_seq = 0;
+        foreach ($existing as $ep) {
+            if (!empty($ep->purchase_no)) {
+                $parts = explode('-', $ep->purchase_no);
+                $last_part = end($parts);
+                if (is_numeric($last_part)) {
+                    $num = (int)$last_part;
+                    if ($num > $max_seq) {
+                        $max_seq = $num;
+                    }
+                }
+            }
+        }
+        if ($max_seq === 0) {
+            $max_seq = count($existing);
+        }
+
+        $next_seq = sprintf('%02d', $max_seq + 1);
+        return 'OSPR-' . $client_code . '-' . $next_seq;
     }
 }
 
+if (!function_exists('get_client_list_tabs_config')) {
+    /**
+     * Top navigation tabs configuration shared across manage_client and client sub-tabs.
+     */
+    function get_client_list_tabs_config()
+    {
+        $CI = &get_instance();
+        $CI->load->helper('permission_helper');
+        $user_type = $CI->session->userdata('user_type');
+        $can = function ($key) {
+            return function_exists('check_permission') && check_permission($key);
+        };
 
+        return [
+            ['active_id' => 1,  'label' => lang('client_list'),                   'url' => base_url('admin/client/manage_client'),         'permission' => true],
+            ['active_id' => 17, 'label' => 'Job Order',                           'url' => base_url('admin/client/job_order_list'),        'permission' => ($user_type == 1 || $can('job_order_view') || $can('tab_job_order'))],
+            ['active_id' => 19, 'label' => 'BOM 3 Dispatch File',                 'url' => base_url('admin/client/bom3_dispatch_list'),       'permission' => ($user_type == 1 || $can('tab_bom3_dispatch_list'))],
+            ['active_id' => 20, 'label' => 'Site Challenge & Response',           'url' => base_url('admin/client/site_challenge_response'),  'permission' => ($user_type == 1 || $can('tab_site_challenge_response'))],
+            ['active_id' => 2,  'label' => lang('Esclation'),                     'url' => base_url('admin/client/esclation'),                'permission' => ($user_type == 1 || $can('tab_escalation'))],
+            ['active_id' => 3,  'label' => lang('Pending Esclation'),             'url' => base_url('admin/client/esclation_pending'),     'permission' => ($user_type == 1 || $can('tab_pending_escalation'))],
+            ['active_id' => 4,  'label' => lang('QC Design'),                     'url' => base_url('admin/client/qc_design'),             'permission' => ($user_type == 1 || $can('tab_qc_design'))],
+            ['active_id' => 5,  'label' => lang('Production Drawing'),            'url' => base_url('admin/client/final_validation_design'), 'permission' => ($user_type == 1 || $can('tab_final_validation_design'))],
+            ['active_id' => 6,  'label' => lang('MOM / Checklist List'),          'url' => base_url('admin/client/mom_checklist'),         'permission' => ($user_type == 1 || $can('tab_mom_checklist_list'))],
+            ['active_id' => 7,  'label' => lang('Civil Drawing'),                 'url' => base_url('admin/client/civil_drawing_list'),    'permission' => ($user_type == 1 || $can('tab_civil_drawing'))],
+            ['active_id' => 8,  'label' => lang('KT Request List'),               'url' => base_url('admin/client/kt_request_list'),        'permission' => ($user_type == 1 || $can('tab_kt_request_list'))],
+            ['active_id' => 9,  'label' => lang('3D Design List'),                'url' => base_url('admin/client/three_d_design_list'),    'permission' => ($user_type == 1 || $can('tab_design_3d_list'))],
+            ['active_id' => 10, 'label' => lang('BOM / Cutting List'),            'url' => base_url('admin/client/bom_list'),               'permission' => ($user_type == 1 || $can('tab_bom_checklist_list'))],
+            ['active_id' => 11, 'label' => lang('Purchase Request List'),         'url' => base_url('admin/client/purchase_request_list'),  'permission' => ($user_type == 1 || $can('tab_purchase_request_list'))],
+            ['active_id' => 12, 'label' => lang('On Site Purchase Request List'), 'url' => base_url('admin/client/on_site_purchase_list'),  'permission' => ($user_type == 1 || $can('tab_onsite_purchase_request_list') || $can('site_dispatch') || $can('field_dispatch'))],
+            ['active_id' => 13, 'label' => 'Modular Dispatch',                    'url' => base_url('admin/client/dispatch_list'),          'permission' => ($user_type == 1 || $can('tab_dispatch_items_photos'))],
+            ['active_id' => 14, 'label' => lang('Loose Furniture List'),          'url' => base_url('admin/client/loose_furniture_list'),   'permission' => ($user_type == 1 || $can('tab_loose_furniture_list'))],
+            ['active_id' => 15, 'label' => 'Monthly Payment Plan',                'url' => base_url('admin/client/monthly_payment_plan'),   'permission' => ($user_type == 1 || $can('tab_monthly_payment_plan'))],
+            ['active_id' => 16, 'label' => 'Payment Section',                     'url' => base_url('admin/client/payment_section'),        'permission' => ($user_type == 1 || $can('tab_payment_section'))],
+            ['active_id' => 21, 'label' => 'BOQ Comparison',                      'url' => base_url('admin/client/boq_comparison'),         'permission' => ($user_type == 1)],
+        ];
+    }
+}
+
+if (!function_exists('get_client_dispatch_payment_summary')) {
+    /**
+     * Compute client BOQ total, paid amount, balance, and 100% payment verification status.
+     */
+    function get_client_dispatch_payment_summary($client_id, $client_details = null)
+    {
+        $CI = &get_instance();
+        $CI->load->database();
+        $client_id = (int) $client_id;
+
+        if (empty($client_details) && $client_id > 0) {
+            $client_details = $CI->db
+                ->select('client_id, leads_id, freeze_boq_amount')
+                ->where('client_id', $client_id)
+                ->get('tbl_client')
+                ->row();
+        }
+
+        $latest_proposal = $CI->db
+            ->where('client_id', $client_id)
+            ->order_by('id', 'DESC')
+            ->limit(1)
+            ->get('proposals')
+            ->row();
+
+        if (empty($latest_proposal) && !empty($client_details->leads_id)) {
+            $latest_proposal = $CI->db
+                ->where('lead_id', $client_details->leads_id)
+                ->order_by('id', 'DESC')
+                ->limit(1)
+                ->get('proposals')
+                ->row();
+        }
+
+        $total_amount = !empty($latest_proposal) ? (float) $latest_proposal->totalToBePaid : 0.0;
+        if ($total_amount <= 0 && !empty($client_details->freeze_boq_amount)) {
+            $total_amount = (float) $client_details->freeze_boq_amount;
+        }
+
+        $paid_row = $CI->db
+            ->select_sum('paid_amount')
+            ->where('client_id', $client_id)
+            ->get('tbl_client_payment_record')
+            ->row();
+        $total_paid = !empty($paid_row->paid_amount) ? (float) $paid_row->paid_amount : 0.0;
+
+        $balance = $total_amount - $total_paid;
+        $is_full_payment_received = ($total_amount > 0 && $balance <= 1.0);
+
+        return [
+            'total_amount'             => $total_amount,
+            'total_paid'               => $total_paid,
+            'balance'                  => $balance,
+            'is_full_payment_received' => $is_full_payment_received,
+        ];
+    }
+}
+
+if (!function_exists('ensure_proposal_discount_settings_table')) {
+    /**
+     * Ensure tbl_proposal_category_discount_settings exists and is seeded with active main categories.
+     */
+    function ensure_proposal_discount_settings_table()
+    {
+        $CI =& get_instance();
+        $CI->load->database();
+
+        if (!$CI->db->table_exists('tbl_proposal_category_discount_settings')) {
+            $CI->db->query("
+                CREATE TABLE IF NOT EXISTS `tbl_proposal_category_discount_settings` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `category_id` INT(11) NULL DEFAULT NULL,
+                    `category_name` VARCHAR(255) NOT NULL,
+                    `regional_manager_max_discount` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+                    `other_user_max_discount` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+                    `updated_by` INT(11) NULL DEFAULT NULL,
+                    `created_at` DATETIME NULL DEFAULT NULL,
+                    `updated_at` DATETIME NULL DEFAULT NULL,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uniq_category_name` (`category_name`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+        }
+
+        // Only seed/manage the 2 discount-eligible categories
+        $allowed_categories = [
+            'Wooden Work'                         => ['rm' => 30.00, 'other' => 25.00],
+            'Electrical + Plumbing + Civil (EPC)' => ['rm' => 10.00, 'other' => 8.00],
+        ];
+
+        $main_cats = $CI->db
+            ->select('category_id, category_name')
+            ->from('tbl_category')
+            ->where('main_category_id', 0)
+            ->where_in('category_name', array_keys($allowed_categories))
+            ->order_by('category_id', 'ASC')
+            ->get()
+            ->result();
+
+        $cat_id_map = [];
+        if (!empty($main_cats)) {
+            foreach ($main_cats as $mc) {
+                $cat_id_map[strtolower(trim((string)$mc->category_name))] = (int)$mc->category_id;
+            }
+        }
+
+        // Remove any extra non-discountable categories if present
+        $CI->db->where_not_in('category_name', array_keys($allowed_categories));
+        $CI->db->delete('tbl_proposal_category_discount_settings');
+
+        $now = date('Y-m-d H:i:s');
+        foreach ($allowed_categories as $cat_name => $def) {
+            $cid = $cat_id_map[strtolower($cat_name)] ?? null;
+            $exists = $CI->db
+                ->where('LOWER(TRIM(category_name)) =', strtolower($cat_name))
+                ->get('tbl_proposal_category_discount_settings')
+                ->row();
+            if (empty($exists)) {
+                $CI->db->insert('tbl_proposal_category_discount_settings', [
+                    'category_id'                   => $cid,
+                    'category_name'                 => $cat_name,
+                    'regional_manager_max_discount' => $def['rm'],
+                    'other_user_max_discount'       => $def['other'],
+                    'created_at'                    => $now,
+                    'updated_at'                    => $now,
+                ]);
+            } elseif (empty($exists->category_id) && !empty($cid)) {
+                $CI->db->where('id', (int)$exists->id)->update('tbl_proposal_category_discount_settings', [
+                    'category_id' => $cid,
+                ]);
+            }
+        }
+    }
+}
+
+if (!function_exists('get_proposal_category_discount_settings')) {
+    /**
+     * Fetch all category-wise discount settings ordered by category ID/name.
+     */
+    function get_proposal_category_discount_settings()
+    {
+        $CI =& get_instance();
+        ensure_proposal_discount_settings_table();
+
+        return $CI->db
+            ->select('d.*, a.fullname AS updated_by_name')
+            ->from('tbl_proposal_category_discount_settings d')
+            ->join('tbl_account_details a', 'a.user_id = d.updated_by', 'left')
+            ->order_by('CASE WHEN d.category_id IS NULL THEN 1 ELSE 0 END', 'ASC', false)
+            ->order_by('d.category_id', 'ASC')
+            ->order_by('d.category_name', 'ASC')
+            ->get()
+            ->result();
+    }
+}
+
+if (!function_exists('get_proposal_discount_limits_context')) {
+    /**
+     * Resolve current user's role ('admin' | 'regional_manager' | 'other') and category discount maps.
+     */
+    function get_proposal_discount_limits_context($user_id = null)
+    {
+        $CI =& get_instance();
+        $CI->load->database();
+        ensure_proposal_discount_settings_table();
+
+        $uid = !empty($user_id) ? (int)$user_id : (int)$CI->session->userdata('user_id');
+        $user_type = 0;
+        if (!empty($uid) && $uid === (int)$CI->session->userdata('user_id')) {
+            $user_type = (int)$CI->session->userdata('user_type');
+        }
+        if ($user_type <= 0 && $uid > 0) {
+            $urow = $CI->db->select('role_id')->where('user_id', $uid)->get('tbl_users')->row();
+            $user_type = !empty($urow) ? (int)$urow->role_id : 0;
+        }
+
+        $is_admin = ($user_type === 1);
+        $acc = ($uid > 0) ? $CI->db->select('regional_manager')->where('user_id', $uid)->get('tbl_account_details')->row() : null;
+        $is_regional_manager = (!$is_admin && !empty($acc) && (int)$acc->regional_manager === 1);
+
+        $rows = $CI->db->get('tbl_proposal_category_discount_settings')->result();
+        $by_name = [];
+        $by_id = [];
+
+        foreach ($rows as $row) {
+            if ($is_admin) {
+                $allowed = 100.0;
+            } elseif ($is_regional_manager) {
+                $allowed = (float)$row->regional_manager_max_discount;
+            } else {
+                $allowed = (float)$row->other_user_max_discount;
+            }
+            $name_key = strtolower(trim((string)$row->category_name));
+            if ($name_key !== '') {
+                $by_name[$name_key] = $allowed;
+            }
+            if (!empty($row->category_id)) {
+                $by_id[(int)$row->category_id] = $allowed;
+            }
+        }
+
+        return [
+            'is_admin'            => $is_admin,
+            'is_regional_manager' => $is_regional_manager,
+            'role_key'            => $is_admin ? 'admin' : ($is_regional_manager ? 'regional_manager' : 'other'),
+            'default_max'         => $is_admin ? 100.0 : 0.0,
+            'by_name'             => $by_name,
+            'by_id'               => $by_id,
+        ];
+    }
+}
+
+if (!function_exists('get_proposal_category_max_discount')) {
+    /**
+     * Get max allowed discount % for a category name / ID using DB settings.
+     */
+    function get_proposal_category_max_discount($category_name = '', $category_id = null, $context = null)
+    {
+        if ($context === null) {
+            $context = get_proposal_discount_limits_context();
+        }
+        if (!empty($context['is_admin'])) {
+            return 100.0;
+        }
+        $name_key = strtolower(trim((string)$category_name));
+        if ($name_key !== '' && array_key_exists($name_key, $context['by_name'])) {
+            return (float)$context['by_name'][$name_key];
+        }
+        if (!empty($category_id) && array_key_exists((int)$category_id, $context['by_id'])) {
+            return (float)$context['by_id'][(int)$category_id];
+        }
+        return (float)($context['default_max'] ?? 0.0);
+    }
+}
+
+if (!function_exists('ensure_proposal_site_handling_table')) {
+    /**
+     * Ensure tbl_proposal_site_handling_settings exists and is seeded for Regional Manager & Other User.
+     */
+    function ensure_proposal_site_handling_table()
+    {
+        $CI =& get_instance();
+        $CI->load->database();
+
+        if (!$CI->db->table_exists('tbl_proposal_site_handling_settings')) {
+            $CI->db->query("
+                CREATE TABLE IF NOT EXISTS `tbl_proposal_site_handling_settings` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `role_key` VARCHAR(50) NOT NULL,
+                    `role_label` VARCHAR(100) NOT NULL,
+                    `min_charge_percent` DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+                    `max_charge_percent` DECIMAL(6,2) NOT NULL DEFAULT 7.00,
+                    `updated_by` INT(11) NULL DEFAULT NULL,
+                    `created_at` DATETIME NULL DEFAULT NULL,
+                    `updated_at` DATETIME NULL DEFAULT NULL,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uniq_role_key` (`role_key`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+        }
+
+        $roles = [
+            'regional_manager' => ['label' => 'Regional Manager', 'min' => 0.00, 'max' => 7.00],
+            'other'            => ['label' => 'Other User',       'min' => 0.00, 'max' => 7.00],
+        ];
+
+        $now = date('Y-m-d H:i:s');
+        foreach ($roles as $rkey => $def) {
+            $exists = $CI->db->where('role_key', $rkey)->get('tbl_proposal_site_handling_settings')->row();
+            if (empty($exists)) {
+                $CI->db->insert('tbl_proposal_site_handling_settings', [
+                    'role_key'           => $rkey,
+                    'role_label'         => $def['label'],
+                    'min_charge_percent' => $def['min'],
+                    'max_charge_percent' => $def['max'],
+                    'created_at'         => $now,
+                    'updated_at'         => $now,
+                ]);
+            }
+        }
+    }
+}
+
+if (!function_exists('get_proposal_site_handling_settings')) {
+    /**
+     * Fetch role-wise Site Handling Charges (%) settings.
+     */
+    function get_proposal_site_handling_settings()
+    {
+        $CI =& get_instance();
+        ensure_proposal_site_handling_table();
+
+        return $CI->db
+            ->select('s.*, a.fullname AS updated_by_name')
+            ->from('tbl_proposal_site_handling_settings s')
+            ->join('tbl_account_details a', 'a.user_id = s.updated_by', 'left')
+            ->order_by("CASE WHEN s.role_key = 'regional_manager' THEN 1 ELSE 2 END", 'ASC', false)
+            ->get()
+            ->result();
+    }
+}
+
+if (!function_exists('get_proposal_site_handling_context')) {
+    /**
+     * Resolve current user's Site Handling Charges (%) limits.
+     * Admin has NO limits (unlimited); Regional Manager & Other User read from DB.
+     */
+    function get_proposal_site_handling_context($user_id = null)
+    {
+        $CI =& get_instance();
+        $CI->load->database();
+        ensure_proposal_site_handling_table();
+
+        $uid = !empty($user_id) ? (int)$user_id : (int)$CI->session->userdata('user_id');
+        $user_type = 0;
+        if (!empty($uid) && $uid === (int)$CI->session->userdata('user_id')) {
+            $user_type = (int)$CI->session->userdata('user_type');
+        }
+        if ($user_type <= 0 && $uid > 0) {
+            $urow = $CI->db->select('role_id')->where('user_id', $uid)->get('tbl_users')->row();
+            $user_type = !empty($urow) ? (int)$urow->role_id : 0;
+        }
+
+        $is_admin = ($user_type === 1);
+        if ($is_admin) {
+            return [
+                'is_admin'            => true,
+                'is_regional_manager' => false,
+                'role_key'            => 'admin',
+                'min_percent'         => 0.0,
+                'max_percent'         => null,
+                'unlimited'           => true,
+            ];
+        }
+
+        $acc = ($uid > 0) ? $CI->db->select('regional_manager')->where('user_id', $uid)->get('tbl_account_details')->row() : null;
+        $is_regional_manager = (!empty($acc) && (int)$acc->regional_manager === 1);
+        $role_key = $is_regional_manager ? 'regional_manager' : 'other';
+
+        $row = $CI->db->where('role_key', $role_key)->get('tbl_proposal_site_handling_settings')->row();
+        $min_pct = !empty($row) ? (float)$row->min_charge_percent : 0.0;
+        $max_pct = !empty($row) ? (float)$row->max_charge_percent : 7.0;
+        if ($max_pct < $min_pct) {
+            $max_pct = $min_pct;
+        }
+
+        return [
+            'is_admin'            => false,
+            'is_regional_manager' => $is_regional_manager,
+            'role_key'            => $role_key,
+            'min_percent'         => $min_pct,
+            'max_percent'         => $max_pct,
+            'unlimited'           => false,
+        ];
+    }
+}
+
+if (!function_exists('ensure_proposal_category_lock_columns')) {
+    /**
+     * Ensure lock tracking columns exist on proposal_floor_categories so Admin-set
+     * discounts remain locked across subsequent edits/versions by non-admin roles.
+     */
+    function ensure_proposal_category_lock_columns()
+    {
+        $CI =& get_instance();
+        $CI->load->database();
+
+        if (!$CI->db->table_exists('proposal_floor_categories')) {
+            return;
+        }
+        if (!$CI->db->field_exists('is_discount_locked', 'proposal_floor_categories')) {
+            $CI->db->query("ALTER TABLE `proposal_floor_categories` ADD COLUMN `is_discount_locked` TINYINT(1) NOT NULL DEFAULT 0 AFTER `total`");
+        }
+        if (!$CI->db->field_exists('locked_by', 'proposal_floor_categories')) {
+            $CI->db->query("ALTER TABLE `proposal_floor_categories` ADD COLUMN `locked_by` INT(11) NULL DEFAULT NULL AFTER `is_discount_locked`");
+        }
+        if (!$CI->db->field_exists('locked_discount', 'proposal_floor_categories')) {
+            $CI->db->query("ALTER TABLE `proposal_floor_categories` ADD COLUMN `locked_discount` DECIMAL(6,2) NULL DEFAULT NULL AFTER `locked_by`");
+        }
+    }
+}
+
+if (!function_exists('is_proposal_admin_user')) {
+    /**
+     * Check whether a given user_id is an Admin (role_id === 1).
+     */
+    function is_proposal_admin_user($user_id = 0)
+    {
+        $uid = (int)$user_id;
+        if ($uid <= 0) {
+            return false;
+        }
+        $CI =& get_instance();
+        $CI->load->database();
+        $row = $CI->db->select('role_id')->where('user_id', $uid)->get('tbl_users')->row();
+        return (!empty($row) && (int)$row->role_id === 1);
+    }
+}
+
+if (!function_exists('get_min_non_admin_category_discount')) {
+    /**
+     * Return lowest configured max discount (%) across non-admin roles for a category.
+     */
+    function get_min_non_admin_category_discount($category_name = '', $category_id = null)
+    {
+        $CI =& get_instance();
+        $CI->load->database();
+        ensure_proposal_discount_settings_table();
+
+        $name_key = trim((string)$category_name);
+        $row = null;
+        if ($name_key !== '') {
+            $row = $CI->db
+                ->where('LOWER(TRIM(category_name)) =', strtolower($name_key))
+                ->get('tbl_proposal_category_discount_settings')
+                ->row();
+        }
+        if (empty($row) && !empty($category_id)) {
+            $row = $CI->db
+                ->where('category_id', (int)$category_id)
+                ->get('tbl_proposal_category_discount_settings')
+                ->row();
+        }
+        if (empty($row)) {
+            return 0.0;
+        }
+        return min((float)$row->regional_manager_max_discount, (float)$row->other_user_max_discount);
+    }
+}
+
+if (!function_exists('get_proposal_category_lock_state')) {
+    /**
+     * Determine whether a category discount row is locked by Admin and its locked value.
+     * Supports both explicit per-category lock columns and legacy Admin-updated rows.
+     */
+    function get_proposal_category_lock_state($category_row, $proposal_row = null)
+    {
+        $cat = is_object($category_row) ? (array)$category_row : (is_array($category_row) ? $category_row : []);
+        $saved_discount = isset($cat['discount']) ? (float)$cat['discount'] : 0.0;
+
+        if (!empty($cat['is_discount_locked']) && (int)$cat['is_discount_locked'] === 1) {
+            $locked_val = (isset($cat['locked_discount']) && $cat['locked_discount'] !== null && $cat['locked_discount'] !== '')
+                ? (float)$cat['locked_discount']
+                : $saved_discount;
+            return [
+                'is_locked'       => true,
+                'locked_by'       => !empty($cat['locked_by']) ? (int)$cat['locked_by'] : null,
+                'locked_discount' => $locked_val,
+            ];
+        }
+
+        // Legacy compatibility: proposals previously edited by an Admin above normal limits
+        $updated_by = is_object($proposal_row)
+            ? (int)($proposal_row->updated_by ?? 0)
+            : (is_array($proposal_row) ? (int)($proposal_row['updated_by'] ?? 0) : 0);
+
+        if ($updated_by > 0 && is_proposal_admin_user($updated_by)) {
+            $min_team_limit = get_min_non_admin_category_discount($cat['category_name'] ?? '', $cat['category_name_id'] ?? null);
+            if ($saved_discount > ($min_team_limit + 0.0001)) {
+                return [
+                    'is_locked'       => true,
+                    'locked_by'       => $updated_by,
+                    'locked_discount' => $saved_discount,
+                ];
+            }
+        }
+
+        return [
+            'is_locked'       => false,
+            'locked_by'       => null,
+            'locked_discount' => null,
+        ];
+    }
+}
+
+if (!function_exists('ensure_client_demand_milestone_table')) {
+    /**
+     * Ensure table for client payment demand milestone completion exists.
+     */
+    function ensure_client_demand_milestone_table()
+    {
+        static $checked = false;
+        if ($checked) {
+            return true;
+        }
+
+        $CI = &get_instance();
+        if (!$CI->db->table_exists('tbl_client_demand_milestone_status')) {
+            $CI->db->query("
+                CREATE TABLE IF NOT EXISTS `tbl_client_demand_milestone_status` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `client_id` INT(11) NOT NULL,
+                    `payment_plan` VARCHAR(50) NOT NULL DEFAULT '',
+                    `stage_index` INT(11) NOT NULL DEFAULT 0,
+                    `stage_title` VARCHAR(150) NOT NULL DEFAULT '',
+                    `status` VARCHAR(20) NOT NULL DEFAULT 'Done',
+                    `completed_by` INT(11) DEFAULT NULL,
+                    `completed_at` DATETIME DEFAULT NULL,
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uniq_client_plan_stage` (`client_id`, `payment_plan`, `stage_index`),
+                    KEY `idx_client_id` (`client_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+        }
+
+        $checked = true;
+        return true;
+    }
+}
+
+if (!function_exists('get_client_demand_milestones_data')) {
+    /**
+     * Build payment demand milestone schedule with separate:
+     * - `status`: driven by Advance (`tbl_client.amount_received`) & Timeline (`timeline_task_status`)
+     * - `demand_status`: driven by explicit Done actions in `tbl_client_demand_milestone_status`
+     */
+    function get_client_demand_milestones_data($client_details, $fallback_plan3 = false)
+    {
+        $client_id = is_object($client_details)
+            ? (int)($client_details->client_id ?? 0)
+            : (is_array($client_details) ? (int)($client_details['client_id'] ?? 0) : (int)$client_details);
+
+        $raw_plan = is_object($client_details)
+            ? trim((string)($client_details->payment_plan ?? ''))
+            : (is_array($client_details) ? trim((string)($client_details['payment_plan'] ?? '')) : '');
+
+        $amount_received = is_object($client_details)
+            ? (float)($client_details->amount_received ?? 0)
+            : (is_array($client_details) ? (float)($client_details['amount_received'] ?? 0) : 0.0);
+
+        $plan_definitions = [
+            'Plan 1' => [
+                ['title' => 'Advance', 'percent' => 10],
+                ['title' => 'After designer visit', 'percent' => 10],
+                ['title' => 'Before start of site work', 'percent' => 40],
+                ['title' => 'Before validation of site', 'percent' => 20],
+                ['title' => 'Before Dispatch', 'percent' => 20],
+            ],
+            'Plan 2' => [
+                ['title' => 'Advance', 'percent' => 10],
+                ['title' => 'After designer visit', 'percent' => 10],
+                ['title' => 'Before validation of site', 'percent' => 40],
+                ['title' => 'Before Dispatch', 'percent' => 40],
+            ],
+            'Plan 3' => [
+                ['title' => 'Advance', 'percent' => 10],
+                ['title' => 'After designer visit', 'percent' => 10],
+                ['title' => 'Before validation of site', 'percent' => 40],
+                ['title' => 'Before start of site work', 'percent' => 20],
+                ['title' => 'Before Dispatch', 'percent' => 20],
+            ],
+        ];
+
+        $plan = $raw_plan;
+        if (!isset($plan_definitions[$plan]) && $fallback_plan3) {
+            $plan = 'Plan 3';
+        }
+
+        if (!isset($plan_definitions[$plan]) || $client_id <= 0) {
+            return [
+                'plan'                => $plan,
+                'milestones'          => [],
+                'first_pending_index' => -1,
+                'required_percent'    => 0,
+                'current_stage'       => 'Advance',
+            ];
+        }
+
+        ensure_client_demand_milestone_table();
+
+        $CI = &get_instance();
+
+        // 1. Fetch timeline task statuses for STATUS column & Shortfall Alert
+        $timeline_rows = $CI->db
+            ->where('client_id', $client_id)
+            ->get('timeline_task_status')
+            ->result();
+
+        $timeline_map = [];
+        foreach ($timeline_rows as $tr) {
+            if (!empty($tr->task_name)) {
+                $timeline_map[$tr->task_name] = !empty($tr->status) ? $tr->status : 'Pending';
+            }
+        }
+
+        $advanceStatus    = ($amount_received > 0) ? 'Done' : 'Pending';
+        $designerStatus   = $timeline_map['designer_site_visit_date'] ?? 'Pending';
+        $siteStartStatus  = $timeline_map['site_start_date'] ?? 'Pending';
+        $validationStatus = $timeline_map['site_validation'] ?? 'Pending';
+        $dispatchStatus   = $timeline_map['dispatch_date'] ?? 'Pending';
+
+        $stage_status_by_title = [
+            'Advance'                   => $advanceStatus,
+            'After designer visit'      => $designerStatus,
+            'Before start of site work' => $siteStartStatus,
+            'Before validation of site' => $validationStatus,
+            'Before Dispatch'           => $dispatchStatus,
+        ];
+
+        // Required percent & current stage remain driven by Advance + Timeline status
+        $required_percent = 0;
+        $current_stage = 'Advance';
+
+        if ($advanceStatus == 'Done') {
+            $required_percent = 10;
+            $current_stage = 'Advance';
+        }
+        if ($designerStatus == 'Done') {
+            $required_percent = 20;
+            $current_stage = 'After designer visit';
+        }
+        if ($plan == 'Plan 1') {
+            if ($siteStartStatus == 'Done') {
+                $required_percent = 60;
+                $current_stage = 'Before start of site work';
+            }
+            if ($validationStatus == 'Done') {
+                $required_percent = 80;
+                $current_stage = 'Before validation';
+            }
+            if ($dispatchStatus == 'Done') {
+                $required_percent = 100;
+                $current_stage = 'Before Dispatch';
+            }
+        } elseif ($plan == 'Plan 2') {
+            if ($validationStatus == 'Done') {
+                $required_percent = 60;
+                $current_stage = 'Before validation';
+            }
+            if ($dispatchStatus == 'Done') {
+                $required_percent = 100;
+                $current_stage = 'Before Dispatch';
+            }
+        } elseif ($plan == 'Plan 3') {
+            if ($validationStatus == 'Done') {
+                $required_percent = 60;
+                $current_stage = 'Before validation';
+            }
+            if ($siteStartStatus == 'Done') {
+                $required_percent = 80;
+                $current_stage = 'Before start of site work';
+            }
+            if ($dispatchStatus == 'Done') {
+                $required_percent = 100;
+                $current_stage = 'Before Dispatch';
+            }
+        }
+
+        // 2. Fetch explicit demand letter Done records for ACTION / DEMAND LETTER column
+        $rows = $CI->db
+            ->where('client_id', $client_id)
+            ->where('payment_plan', $plan)
+            ->get('tbl_client_demand_milestone_status')
+            ->result();
+
+        $done_map = [];
+        foreach ($rows as $r) {
+            if (strcasecmp(trim((string)$r->status), 'Done') === 0) {
+                $done_map[(int)$r->stage_index] = $r;
+            }
+        }
+
+        $milestones = [];
+        $first_pending_index = -1;
+
+        foreach ($plan_definitions[$plan] as $idx => $def) {
+            $is_demand_done = isset($done_map[$idx]);
+            if (!$is_demand_done && $first_pending_index === -1) {
+                $first_pending_index = $idx;
+            }
+
+            $milestones[] = [
+                'title'         => $def['title'],
+                'percent'       => $def['percent'],
+                'status'        => $stage_status_by_title[$def['title']] ?? 'Pending',
+                'demand_status' => $is_demand_done ? 'Done' : 'Pending',
+                'completed_at'  => $is_demand_done ? ($done_map[$idx]->completed_at ?? null) : null,
+                'completed_by'  => $is_demand_done ? ($done_map[$idx]->completed_by ?? null) : null,
+            ];
+        }
+
+        return [
+            'plan'                => $plan,
+            'milestones'          => $milestones,
+            'first_pending_index' => $first_pending_index,
+            'required_percent'    => $required_percent,
+            'current_stage'       => $current_stage,
+        ];
+    }
+}
+
+if (!function_exists('format_client_full_address')) {
+    /**
+     * Format full client/site address without duplicate city/zipcode fragments.
+     * Prefers site_* address columns when set, falling back to primary address columns.
+     */
+    function format_client_full_address($row, $prefix = '')
+    {
+        if (empty($row)) {
+            return '';
+        }
+
+        $get = function ($key) use ($row, $prefix) {
+            $k = $prefix . $key;
+            if (is_object($row)) {
+                return isset($row->$k) ? (string)$row->$k : (isset($row->$key) ? (string)$row->$key : '');
+            }
+            if (is_array($row)) {
+                return isset($row[$k]) ? (string)$row[$k] : (isset($row[$key]) ? (string)$row[$key] : '');
+            }
+            return '';
+        };
+
+        $clean = function ($val) {
+            return trim(preg_replace('/\s+/', ' ', (string)$val));
+        };
+
+        $site_addr = $clean($get('site_address'));
+        $addr      = $clean($get('address'));
+        $street    = ($site_addr !== '') ? $site_addr : $addr;
+
+        $city  = $clean($get('site_city') ?: $get('city'));
+        $state = $clean($get('site_state') ?: $get('state'));
+        $zip   = $clean($get('site_zipcode') ?: $get('zipcode'));
+
+        $parts = [];
+        if ($street !== '') {
+            $parts[] = rtrim($street, ", ");
+        }
+
+        $seen = strtolower($street);
+        if ($city !== '' && ($seen === '' || strpos($seen, strtolower($city)) === false)) {
+            $parts[] = $city;
+            $seen .= ' ' . strtolower($city);
+        }
+        if ($state !== '' && ($seen === '' || strpos($seen, strtolower($state)) === false)) {
+            $parts[] = $state;
+            $seen .= ' ' . strtolower($state);
+        }
+
+        $full = implode(', ', $parts);
+        if ($zip !== '' && ($seen === '' || strpos($seen, strtolower($zip)) === false)) {
+            $full = ($full !== '') ? ($full . ' - ' . $zip) : $zip;
+        }
+
+        return trim($full);
+    }
+}
+
+if (!function_exists('get_clients_assigned_pm_supervisor_map')) {
+    /**
+     * Batch-fetch assigned Project Manager and Supervisor names per client from tbl_client_assign_team.
+     *
+     * @param array $client_ids
+     * @return array<int, array{project_manager: string, supervisor: string}>
+     */
+    function get_clients_assigned_pm_supervisor_map($client_ids)
+    {
+        $cids = [];
+        if (!empty($client_ids) && is_array($client_ids)) {
+            foreach ($client_ids as $cid) {
+                $cid = (int)$cid;
+                if ($cid > 0) {
+                    $cids[$cid] = $cid;
+                }
+            }
+        }
+        $cids = array_values($cids);
+        if (empty($cids)) {
+            return [];
+        }
+
+        $CI = &get_instance();
+        $rows = $CI->db
+            ->select('t.client_id, t.member_profile, a.fullname')
+            ->from('tbl_client_assign_team t')
+            ->join('tbl_account_details a', 'a.user_id = t.user_id', 'left')
+            ->where_in('t.client_id', $cids)
+            ->where_in('t.member_profile', ['Project Manager', 'Supervisor'])
+            ->group_start()
+                ->where('t.status', 'active')
+                ->or_where('t.status IS NULL', null, false)
+                ->or_where('t.status', '')
+            ->group_end()
+            ->order_by('t.id', 'ASC')
+            ->get()
+            ->result();
+
+        $temp = [];
+        foreach ($rows as $row) {
+            $cid  = (int)$row->client_id;
+            $name = trim((string)($row->fullname ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            if (!isset($temp[$cid])) {
+                $temp[$cid] = ['pm' => [], 'sup' => []];
+            }
+            $profile = trim((string)($row->member_profile ?? ''));
+            if ($profile === 'Project Manager') {
+                if (!in_array($name, $temp[$cid]['pm'], true)) {
+                    $temp[$cid]['pm'][] = $name;
+                }
+            } elseif ($profile === 'Supervisor') {
+                if (!in_array($name, $temp[$cid]['sup'], true)) {
+                    $temp[$cid]['sup'][] = $name;
+                }
+            }
+        }
+
+        $result = [];
+        foreach ($cids as $cid) {
+            $result[$cid] = [
+                'project_manager' => isset($temp[$cid]['pm']) ? implode(', ', $temp[$cid]['pm']) : '',
+                'supervisor'      => isset($temp[$cid]['sup']) ? implode(', ', $temp[$cid]['sup']) : '',
+            ];
+        }
+        return $result;
+    }
+}

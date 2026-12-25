@@ -1293,9 +1293,9 @@ export const MarkAttendanceModal: React.FC<MarkAttendanceModalProps> = ({
 
   if (isFullPage) {
     return (
-      <div className="flex-1 flex flex-col min-h-screen bg-[#080c14] text-white">
-        {/* Full Page Sticky Top Header */}
-        <div className="px-4 py-3.5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/95 sticky top-0 z-20 backdrop-blur-md">
+      <div className="flex-1 flex flex-col min-h-full bg-[#080c14] text-white">
+        {/* Full Page Sub-Header */}
+        <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/90">
           <div className="flex items-center space-x-2.5">
             {canViewClients && (
               <button
@@ -1310,8 +1310,8 @@ export const MarkAttendanceModal: React.FC<MarkAttendanceModalProps> = ({
               <MapPin className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-white tracking-tight">Attendance & Leaves</h2>
-              <p className="text-[10px] text-zinc-400">Punches, Leave Requests & Monthly Calendar</p>
+              <h2 className="text-sm font-bold text-white tracking-tight">Attendance &amp; Leaves</h2>
+              <p className="text-[10px] text-zinc-400">Punches, Leave Requests &amp; Monthly Calendar</p>
             </div>
           </div>
           <div className="flex items-center space-x-1.5">
@@ -1327,14 +1327,14 @@ export const MarkAttendanceModal: React.FC<MarkAttendanceModalProps> = ({
         </div>
 
         {/* Full Page Content */}
-        <div className="p-4 max-w-md mx-auto w-full flex-1 pb-24 space-y-4">
+        <div className="p-4 max-w-md mx-auto w-full flex-1 pb-8 space-y-4">
           {bodyContent}
         </div>
 
         {/* Footer info */}
-        <div className="px-4 py-3 bg-zinc-950 border-t border-zinc-800/80 text-center text-[10px] text-zinc-500 flex items-center justify-center space-x-1.5 mb-16">
+        <div className="px-4 py-3 bg-zinc-950 border-t border-zinc-800/80 text-center text-[10px] text-zinc-500 flex items-center justify-center space-x-1.5">
           <Building className="w-3 h-3 text-amber-400" />
-          <span>HC Interior CRM & Attendance System</span>
+          <span>HC Interior CRM &amp; Attendance System</span>
         </div>
       </div>
     );

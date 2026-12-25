@@ -102,7 +102,74 @@ class Menu
             }
         }
 
+        // Teams Permission Check: Vendor Menu
+        $can_view_vendor = ($user_type == 1 || (function_exists('check_permission') && check_permission('vendor_menu')));
+
+        if (!$can_view_vendor) {
+            // Hide Vendor menu completely if the user's team does NOT have vendor_menu permission
+            foreach ($user_menu as $k => $v_m) {
+                if (!empty($v_m->link) && ($v_m->link === 'admin/vendor' || $v_m->label === 'vendor' || (isset($v_m->menu_id) && $v_m->menu_id == 225))) {
+                    unset($user_menu[$k]);
+                }
+            }
+            $user_menu = array_values($user_menu);
+        } else {
+            // Ensure Vendor menu is present in the menu for permitted teams / admin
+            $has_vendor_menu = false;
+            foreach ($user_menu as $v_m) {
+                if (!empty($v_m->link) && ($v_m->link === 'admin/vendor' || $v_m->label === 'vendor')) {
+                    $has_vendor_menu = true;
+                    break;
+                }
+            }
+            if (!$has_vendor_menu) {
+                $vendor_row = $CI->db->where('link', 'admin/vendor')->where('status', 1)->get('tbl_menu')->row();
+                if ($vendor_row) {
+                    $user_menu[] = $vendor_row;
+                }
+            }
+        }
+
+        // Ensure Lead Payments menu is present for admin and permitted users (Leads/Admin)
+        $has_lead_payments = false;
+        foreach ($user_menu as $v_m) {
+            if (!empty($v_m->link) && ($v_m->link === 'admin/lead_payments' || $v_m->label === 'lead_payments')) {
+                $has_lead_payments = true;
+                break;
+            }
+        }
+        if (!$has_lead_payments && ($user_type == 1 || (function_exists('can_action') && !empty(can_action('55', 'view'))) || (function_exists('check_permission') && check_permission('lead_payment_approve_reject')))) {
+            $lp_row = $CI->db->where('link', 'admin/lead_payments')->where('status', 1)->get('tbl_menu')->row();
+            if ($lp_row) {
+                $user_menu[] = $lp_row;
+            }
+        }
+
         $user_menu = apply_filters('sidebar_menu', $user_menu);
+
+        // Admin-only guard for Proposal Discount Settings
+        if ($user_type != 1 && !empty($user_menu)) {
+            foreach ($user_menu as $k => $v_m) {
+                if (!empty($v_m->link) && $v_m->link === 'admin/proposals/discount_settings') {
+                    unset($user_menu[$k]);
+                }
+            }
+            $user_menu = array_values($user_menu);
+        }
+
+        if (!empty($user_menu)) {
+            usort($user_menu, function ($a, $b) {
+                $sortA = isset($a->sort) ? intval($a->sort) : 0;
+                $sortB = isset($b->sort) ? intval($b->sort) : 0;
+                if ($sortA == $sortB) {
+                    $timeA = isset($a->time) ? strtotime($a->time) : 0;
+                    $timeB = isset($b->time) ? strtotime($b->time) : 0;
+                    return $timeA <=> $timeB;
+                }
+                return $sortA <=> $sortB;
+            });
+        }
+
         // Create a multidimensional array to conatin a list of items and parents
         $menu = array(
             'items' => array(),

@@ -190,12 +190,36 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
         <div style="font-weight: 800; text-transform: uppercase; font-size: 13px; margin-bottom: 8px; color: #0f172a; border-left: 4px solid #f59e0b; padding-left: 8px;">
             Personal Information
         </div>
+        <?php
+        $pres_line1 = trim((string)($form_info->present_address ?? ($profile_info->present_address ?? '')));
+        $pres_meta = implode(', ', array_filter([
+            trim((string)($form_info->present_area ?? '')),
+            trim((string)($form_info->present_city ?? '')),
+            trim((string)($form_info->present_state ?? ''))
+        ]));
+        if (!empty($form_info->present_pincode)) {
+            $pres_meta .= ($pres_meta !== '' ? ' - ' : '') . trim((string)$form_info->present_pincode);
+        }
+
+        $perm_line1 = trim((string)($form_info->permanent_address ?? ''));
+        $perm_meta = implode(', ', array_filter([
+            trim((string)($form_info->permanent_area ?? '')),
+            trim((string)($form_info->permanent_city ?? '')),
+            trim((string)($form_info->permanent_state ?? ''))
+        ]));
+        if (!empty($form_info->permanent_pincode)) {
+            $perm_meta .= ($perm_meta !== '' ? ' - ' : '') . trim((string)$form_info->permanent_pincode);
+        }
+        ?>
         <div class="row">
             <div class="col-xs-6" style="padding-right: 10px;">
-                <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; height: 110px;">
-                    <div style="font-weight: 700; font-size: 12px; margin-bottom: 4px;">Present Address:</div>
+                <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; min-height: 110px;">
+                    <div style="font-weight: 700; font-size: 12px; margin-bottom: 4px;">Present Address (complete address with pin code):</div>
                     <div style="font-size: 12px; color: #334155; line-height: 1.4;">
-                        <?= nl2br(html_escape($form_info->present_address ?? ($profile_info->present_address ?? 'N/A'))) ?>
+                        <?= $pres_line1 !== '' ? nl2br(html_escape($pres_line1)) : 'N/A' ?>
+                        <?php if ($pres_meta !== ''): ?>
+                            <div style="margin-top: 2px;"><?= html_escape($pres_meta) ?></div>
+                        <?php endif; ?>
                     </div>
                     <div style="font-size: 11px; margin-top: 6px; color: #64748b;">
                         <strong>Contact No:</strong> <?= html_escape($form_info->present_contact_no ?? ($profile_info->mobile ?? 'N/A')) ?>
@@ -203,10 +227,13 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                 </div>
             </div>
             <div class="col-xs-6" style="padding-left: 10px;">
-                <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; height: 110px;">
-                    <div style="font-weight: 700; font-size: 12px; margin-bottom: 4px;">Permanent Address:</div>
+                <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; min-height: 110px;">
+                    <div style="font-weight: 700; font-size: 12px; margin-bottom: 4px;">Permanent Address (complete address with pin code):</div>
                     <div style="font-size: 12px; color: #334155; line-height: 1.4;">
-                        <?= nl2br(html_escape($form_info->permanent_address ?? 'N/A')) ?>
+                        <?= $perm_line1 !== '' ? nl2br(html_escape($perm_line1)) : 'N/A' ?>
+                        <?php if ($perm_meta !== ''): ?>
+                            <div style="margin-top: 2px;"><?= html_escape($perm_meta) ?></div>
+                        <?php endif; ?>
                     </div>
                     <div style="font-size: 11px; margin-top: 6px; color: #64748b;">
                         <strong>Contact No:</strong> <?= html_escape($form_info->permanent_contact_no ?? 'N/A') ?>
@@ -235,13 +262,17 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
     <!-- Professional References -->
     <div style="margin-bottom: 20px;">
         <div style="font-weight: 800; text-transform: uppercase; font-size: 13px; margin-bottom: 8px; color: #0f172a; border-left: 4px solid #f59e0b; padding-left: 8px;">
-            Professional References (Two Persons other than relative)
+            Professional References (From Last Company)
         </div>
+        <?php
+        $has_ref2 = !empty($ref_list[1]['name']) || !empty($ref_list[1]['designation_or_relation']) || !empty($ref_list[1]['contact_no']);
+        $ref_limit = $has_ref2 ? 2 : 1;
+        ?>
         <div class="row">
-            <?php for ($ri = 0; $ri < 2; $ri++): 
+            <?php for ($ri = 0; $ri < $ref_limit; $ri++): 
                 $r = $ref_list[$ri] ?? null;
             ?>
-            <div class="col-xs-6">
+            <div class="<?= $has_ref2 ? 'col-xs-6' : 'col-xs-12' ?>">
                 <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 14px; font-size: 12px;">
                     <div style="font-weight: 700; color: #0f172a; margin-bottom: 4px;">Reference <?= $ri + 1 ?></div>
                     <div><strong>Name:</strong> <?= html_escape($r['name'] ?? 'N/A') ?></div>
@@ -370,7 +401,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
             Uploaded KYC & Identity Documents
         </div>
         <div class="row">
-            <div class="col-xs-4">
+            <div class="col-xs-3">
                 <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; text-align: center; background: #f8fafc;">
                     <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">Aadhaar Card</div>
                     <?php if (!empty($form_info->aadhaar_card_doc)): ?>
@@ -382,7 +413,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                     <?php endif; ?>
                 </div>
             </div>
-            <div class="col-xs-4">
+            <div class="col-xs-3">
                 <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; text-align: center; background: #f8fafc;">
                     <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">PAN Card</div>
                     <?php if (!empty($form_info->pan_card_doc)): ?>
@@ -394,7 +425,19 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                     <?php endif; ?>
                 </div>
             </div>
-            <div class="col-xs-4">
+            <div class="col-xs-3">
+                <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; text-align: center; background: #f8fafc;">
+                    <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">Driving License</div>
+                    <?php if (!empty($form_info->driving_license_doc)): ?>
+                        <a href="<?= base_url($form_info->driving_license_doc) ?>" target="_blank" class="btn btn-xs btn-primary">
+                            <i class="fa fa-external-link"></i> View Driving License
+                        </a>
+                    <?php else: ?>
+                        <span class="text-muted" style="font-size: 11px;">Not Uploaded</span>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="col-xs-3">
                 <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; text-align: center; background: #f8fafc;">
                     <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">Applicant Signature</div>
                     <?php if (!empty($form_info->signature_doc)): ?>

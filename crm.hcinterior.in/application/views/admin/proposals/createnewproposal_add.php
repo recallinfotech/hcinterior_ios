@@ -7,6 +7,8 @@ $current_user = $this->db->get('tbl_account_details')->row();
 $is_team_leader = !empty($current_user) && $current_user->team_leader == 1;
 $is_regional_manager = !empty($current_user) && $current_user->regional_manager == 1;
 $is_admin = $this->session->userdata('user_type') == 1;
+$discount_limits_ctx = !empty($discount_limits_ctx) ? $discount_limits_ctx : get_proposal_discount_limits_context($user_id);
+$site_handling_ctx = !empty($site_handling_ctx) ? $site_handling_ctx : get_proposal_site_handling_context($user_id);
 
 //  echo 'is_regional_manager';
 //  echo  $is_regional_manager;
@@ -23,6 +25,7 @@ $is_admin = $this->session->userdata('user_type') == 1;
                                                                                                                                                                                     echo $proposals_info->proposals_id;
                                                                                                                                                                                 }
                                                                                                                                                                                 ?>" method="post" class="form-horizontal  ">
+<input type="hidden" id="session_value" name="session_value" value="<?= !empty($session) ? $session : '' ?>">
 <script src="<?php echo base_url(); ?>assets/plugins/bootstrap-tagsinput/fm.tagator.jquery.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery-validate/1.16.0/jquery.validate.js"></script>
     <?php include_once 'assets/admin-ajax.php'; ?>
@@ -90,8 +93,9 @@ $is_admin = $this->session->userdata('user_type') == 1;
                     <li class="active"><a
                             href="<?= base_url('admin/proposals/createnewproposal') ?>"><?= lang('create_proposal') ?></a>
                     </li>
-
-
+                    <?php if ($this->session->userdata('user_type') == 1) { ?>
+                        <li class=""><a href="<?= base_url('admin/proposals/discount_settings') ?>"><i class="fa fa-percent"></i> Discount Settings</a></li>
+                    <?php } ?>
                 </ul>
                 <div class="tab-content bg-white">
                     <!-- ************** general *************-->
@@ -534,8 +538,9 @@ let rowUniqueCounter = 0;
                     data: { 
                         query: request.term,
                         category_location_id: locationId,
-        main_category_id: $("#mainCategory_" + floorId).val(),  // ✅ send main category
-        sub_category_id: $("#subCategory_" + floorId).val()  
+                        main_category_id: $("#mainCategory_" + floorId).val(),  // ✅ send main category
+                        sub_category_id: $("#subCategory_" + floorId).val(),
+                        session: $("#session_value").val()
                     },
                     dataType: "json",
                     success: function(data){
@@ -626,7 +631,7 @@ if ($existingRows.length) {
                 $.ajax({
                     url: "<?= base_url('admin/proposals/get_related_items') ?>",
                     type: "POST",
-                    data: { main_id: item.saved_items_id },
+                    data: { main_id: item.saved_items_id, session: $("#session_value").val() },
                     dataType: "json",
                     success: function(relatedItems){
                         if(Object.keys(relatedItems).length > 0){
@@ -883,10 +888,35 @@ $(document).on("click", ".removeblock", function(){
     <input type="text" id="grand-total" class="form-control d-inline-block" style="width:300px;" readonly>
   </h4>
   
+    <?php
+    $default_site_handling = 7;
+    if (empty($site_handling_ctx['is_admin']) && empty($site_handling_ctx['unlimited'])) {
+        $sh_min_def = (float)($site_handling_ctx['min_percent'] ?? 0);
+        $sh_max_def = $site_handling_ctx['max_percent'] !== null ? (float)$site_handling_ctx['max_percent'] : 7.0;
+        $default_site_handling = min(max(7.0, $sh_min_def), $sh_max_def);
+    }
+    ?>
     <h4><label style="width:200px" class="bold text-danger">Site Handling Charges (%):</label>
-        <input type="number" id="siteHandling" class="form-control d-inline-block" style="width:100px;"  value="7" min="0" max="7">
+        <input
+            type="number"
+            step="0.01"
+            id="siteHandling"
+            class="form-control d-inline-block"
+            style="width:100px;"
+            value="<?= htmlspecialchars((string)$default_site_handling, ENT_QUOTES, 'UTF-8'); ?>"
+            min="<?= !empty($site_handling_ctx['is_admin']) ? '0' : htmlspecialchars((string)($site_handling_ctx['min_percent'] ?? 0), ENT_QUOTES, 'UTF-8'); ?>"
+            <?= (empty($site_handling_ctx['is_admin']) && $site_handling_ctx['max_percent'] !== null) ? 'max="' . htmlspecialchars((string)$site_handling_ctx['max_percent'], ENT_QUOTES, 'UTF-8') . '"' : ''; ?>
+        >
            <input type="text" id="siteHandlingAmount" class="form-control" value="0" style="width:200px;" readonly>
   </h4>
+  <small id="siteHandlingHelp" class="text-muted" style="display:block; margin-top:-6px; margin-bottom:6px; font-size:11.5px;">
+      <?php if (!empty($site_handling_ctx['is_admin'])): ?>
+          Admin: No limit restriction
+      <?php else: ?>
+          Allowed range: <?= number_format((float)$site_handling_ctx['min_percent'], 2) ?>% - <?= number_format((float)$site_handling_ctx['max_percent'], 2) ?>%
+      <?php endif; ?>
+  </small>
+  <small id="siteHandlingError" class="text-danger" style="display:none; font-size:12px; font-weight:600; margin-bottom:6px;"></small>
   <h4><label style="width:200px" class="bold text-danger">Paid Amount: </label>
     <input type="text" id="totalToBePaid" class="form-control d-inline-block" style="width:300px;" value="0" readonly>
     
@@ -1052,6 +1082,9 @@ $(document).on("change", ".relatedCheckbox", function(){
 
  $("#checkproposal").on("click", function(e){
     $(".toggle-related").trigger("click");
+    if (typeof validateSiteHandling === 'function') {
+        validateSiteHandling();
+    }
 	    calculateFinalTotal();
     });  
 
@@ -1263,7 +1296,7 @@ $(document).on("click", ".loadItemsBtn", function(){
     $.ajax({
         url: "<?= base_url('admin/proposals/search_by_category') ?>",
         type: "POST",
-        data: { main_category_id: mainCat, sub_category_id: subCat },
+        data: { main_category_id: mainCat, sub_category_id: subCat, session: $("#session_value").val() },
         dataType: "json",
         success: function(data){
             let tbody = $("#availableItems_" + floorId + " tbody");
@@ -1301,39 +1334,30 @@ $(document).on("click", ".loadItemsBtn", function(){
   
     const IS_ADMIN = <?php echo !empty($is_admin) ? 1 : 0; ?>;
     const IS_REGIONAL_MANAGER = <?php echo !empty($is_regional_manager) ? 1 : 0; ?>;
+    const SITE_HANDLING_UNLIMITED = <?php echo !empty($site_handling_ctx['unlimited']) ? 1 : 0; ?>;
+    const SITE_HANDLING_MIN = <?php echo json_encode((float)($site_handling_ctx['min_percent'] ?? 0)); ?>;
+    const SITE_HANDLING_MAX = <?php echo json_encode($site_handling_ctx['max_percent'] !== null ? (float)$site_handling_ctx['max_percent'] : null); ?>;
+    const PROPOSAL_DISCOUNT_BY_NAME = <?php echo json_encode($discount_limits_ctx['by_name'] ?? []); ?>;
+    const PROPOSAL_DISCOUNT_BY_ID = <?php echo json_encode($discount_limits_ctx['by_id'] ?? []); ?>;
+
+    function getCategoryMaxDiscount(categoryName, categoryId) {
+        if (IS_ADMIN == 1) return 100;
+        const key = String(categoryName || '').trim().toLowerCase();
+        if (key && Object.prototype.hasOwnProperty.call(PROPOSAL_DISCOUNT_BY_NAME, key)) {
+            return parseFloat(PROPOSAL_DISCOUNT_BY_NAME[key]) || 0;
+        }
+        if (categoryId && Object.prototype.hasOwnProperty.call(PROPOSAL_DISCOUNT_BY_ID, String(categoryId))) {
+            return parseFloat(PROPOSAL_DISCOUNT_BY_ID[String(categoryId)]) || 0;
+        }
+        return 0;
+    }
  
  
  
   function ensureCategorySection(floorId, categoryName, locationName){
     let tbody = $("#itemTable_" + floorId + " tbody");
 
-    let maxDiscount = 0;
-
-if (categoryName === 'Electrical + Plumbing + Civil (EPC)') {
-
-    if (IS_ADMIN == 1) {
-        maxDiscount = 20;
-    } 
-    else if (IS_REGIONAL_MANAGER == 1) {
-        maxDiscount = 10;
-    } 
-    else {
-        maxDiscount = 8;
-    }
-
-} 
-else if (categoryName === 'Wooden Work') {
-
-    if (IS_ADMIN == 1) {
-        maxDiscount = 40;
-    } 
-    else if (IS_REGIONAL_MANAGER == 1) {
-        maxDiscount = 30;
-    } 
-    else {
-        maxDiscount = 25;
-    }
-}
+    let maxDiscount = getCategoryMaxDiscount(categoryName);
 
     // Ensure CATEGORY header exists
     let categoryRow = tbody.find(`tr.category-row[data-category='${categoryName}']`);
@@ -1403,6 +1427,11 @@ else if (categoryName === 'Wooden Work') {
 });
 
 function validateDiscount(discountInput) {
+    if (discountInput.prop("readonly")) {
+        discountInput.siblings(".discount-error").hide();
+        discountInput.removeClass("is-invalid");
+        return true;
+    }
 
     let enteredValue = parseFloat(discountInput.val()) || 0;
     let maxValue = parseFloat(discountInput.data("max")) || 0;
@@ -1419,6 +1448,10 @@ function validateDiscount(discountInput) {
 
         // 🔄 Auto Reset
         discountInput.val(maxValue);
+        let $floorReset = discountInput.closest(".floor-section");
+        if ($floorReset.length) {
+            calculateCategoryTotals($floorReset);
+        }
 
         return false;
     }
@@ -1427,14 +1460,19 @@ function validateDiscount(discountInput) {
     errorElement.hide();
     discountInput.removeClass("is-invalid");
 
-    // ✅ Run your calculation
-    calculateCategoryTotal();
+    // ✅ Run category & floor recalculation
+    let $floor = discountInput.closest(".floor-section");
+    if ($floor.length) {
+        calculateCategoryTotals($floor);
+    }
+    return true;
 }
 
 
 
 function ensureCustomCategorySection(floorId, categoryId, categoryName, locationId, locationName){
     let tbody = $("#itemTable_" + floorId + " tbody");
+    let maxDiscount = getCategoryMaxDiscount(categoryName, categoryId);
 
     // 1. Ensure CATEGORY header exists
     let categoryRow = tbody.find(`tr.category-row[data-category-id='${categoryId}']`);
@@ -1461,7 +1499,10 @@ function ensureCustomCategorySection(floorId, categoryId, categoryName, location
             </tr>
             <tr class="category-discount-row table-light" data-category-id="${categoryId}">
                 <td colspan="5" class="text-right"><strong>Discount (%):</strong></td>
-                <td><input type="number" class="form-control category-discount" value="0" min="0"></td>
+                <td>
+                    <input type="number" step="0.01" class="form-control category-discount" value="0" min="0" data-max="${maxDiscount}">
+                    <small class="discount-error text-danger" style="display:none;"></small>
+                </td>
                 <td></td>
             </tr>
             <tr class="category-total-row table-light" data-category-id="${categoryId}">
@@ -1526,6 +1567,9 @@ let total = subtotal - discount;
 }
 
 $(document).on("input change", ".category-discount", function(){
+    if (!$(this).prop("readonly")) {
+        $(this).attr("data-discount-dirty", "1");
+    }
     let $floor = $(this).closest(".floor-section");
     calculateCategoryTotals($floor);
 });
@@ -1535,18 +1579,63 @@ $(document).on("input change", ".category-discount", function(){
     });
 
 
+function validateSiteHandling() {
+    let $input = $("#siteHandling");
+    let $err = $("#siteHandlingError");
+    let raw = parseFloat($input.val());
+
+    if (SITE_HANDLING_UNLIMITED == 1 || IS_ADMIN == 1) {
+        if (isNaN(raw) || raw < 0) {
+            $input.val(0);
+            raw = 0;
+        }
+        $err.hide();
+        $input.removeClass("is-invalid");
+        calculateFinalTotal();
+        return true;
+    }
+
+    if (isNaN(raw) || raw < SITE_HANDLING_MIN) {
+        $err.text("Minimum site handling charges allowed is " + SITE_HANDLING_MIN + "%").show();
+        $input.addClass("is-invalid").val(SITE_HANDLING_MIN);
+        calculateFinalTotal();
+        return false;
+    }
+
+    if (SITE_HANDLING_MAX !== null && raw > SITE_HANDLING_MAX) {
+        $err.text("Maximum site handling charges allowed is " + SITE_HANDLING_MAX + "%").show();
+        $input.addClass("is-invalid").val(SITE_HANDLING_MAX);
+        calculateFinalTotal();
+        return false;
+    }
+
+    $err.hide();
+    $input.removeClass("is-invalid");
+    calculateFinalTotal();
+    return true;
+}
+
+$(document).on("blur keydown", "#siteHandling", function (e) {
+    if (e.type === "keydown" && e.key !== "Enter") return;
+    validateSiteHandling();
+});
+
+$(document).on("keydown", "#siteHandling", function (e) {
+    if (e.key === "-") e.preventDefault();
+});
+
 function calculateFinalTotal() {
-    let grandTotal = parseFloat($("#grand-total").val()) || 0;  // Adjust if you use input instead of span
- 
- //alert(grandTotal);
-    let siteHandlingPercent = parseFloat($("#siteHandling").val()) || 0;
-    if (siteHandlingPercent > 7) {
-        siteHandlingPercent = 7; // cap at 7%
-        $("#siteHandling").val(7);
+    let grandTotal = parseFloat($("#grand-total").val()) || 0;
+    let rawVal = parseFloat($("#siteHandling").val());
+    let siteHandlingPercent = (isNaN(rawVal) || rawVal < 0) ? 0 : rawVal;
+
+    if (!SITE_HANDLING_UNLIMITED && IS_ADMIN != 1 && SITE_HANDLING_MAX !== null && siteHandlingPercent > SITE_HANDLING_MAX) {
+        siteHandlingPercent = SITE_HANDLING_MAX;
+        $("#siteHandling").val(SITE_HANDLING_MAX);
     }
 
     let siteHandlingAmount = (grandTotal * siteHandlingPercent) / 100;
-        $("#siteHandlingAmount").val(siteHandlingAmount.toFixed(2)); // 👈 show ₹ value
+        $("#siteHandlingAmount").val(siteHandlingAmount.toFixed(2));
 
     let totalToBePaid = grandTotal + siteHandlingAmount;
 
@@ -1590,6 +1679,23 @@ $(document).ready(function(){
       $("#lead_id").focus();
       return false;   
     }
+
+    let discountInvalid = false;
+    $(".category-discount:not([readonly])").each(function(){
+      if (!validateDiscount($(this))) {
+        discountInvalid = true;
+      }
+    });
+    if (discountInvalid) {
+      $('.saveProposalDisableBtn').prop('disabled', false).html('Save Proposal');
+      alert("Entered discount exceeds the allowed category limit. Adjusted to maximum allowed value—please verify and save again.");
+      return false;
+    }
+
+    if (!validateSiteHandling()) {
+      alert("Site Handling Charges (%) adjusted to allowed range—please verify and save again.");
+      return false;
+    }
     
     let formData = {
       ref_no: $("#ref_no").val(),
@@ -1603,7 +1709,8 @@ $(document).ready(function(){
       siteHandlingAmount: $("#siteHandlingAmount").val(),
       totalToBePaid: $("#totalToBePaid").val(),
       status: $("#status").val(),
-       exclusive_product: $("#exclusive_product").val(),
+      exclusive_product: $("#exclusive_product").val(),
+      session_value: $("#session_value").val(),
       floors: []
     };
  
@@ -1620,11 +1727,14 @@ $(document).ready(function(){
         let catName = $(this).data("category");
             let itemRow = $(this).nextUntil(".category-total-row").filter("tr[data-id]").first();
              let category_name_id = itemRow.data("category_name_id") || null;
+            let $discRow = $(this).nextAll(".category-discount-row:first");
+            let $discInput = $discRow.find(".category-discount");
             let category = {
           name: catName,
           category_name_id: category_name_id,
+          discount_dirty: $discInput.attr("data-discount-dirty") === "1" ? 1 : 0,
           subtotal: $(this).nextAll(".category-subtotal-row:first").find(".category-subtotal").val(),
-          discount: $(this).nextAll(".category-discount-row:first").find(".category-discount").val(),
+          discount: $discInput.val(),
           total: $(this).nextAll(".category-total-row:first").find(".category-total").val(),
           items: []
         };
@@ -1670,7 +1780,8 @@ console.log(formData);
     alert(res.message);
     window.location.href = res.redirect_url; // ✅ redirect via JS
   } else {
-    alert("Something went wrong!");
+    alert(res.message || "Something went wrong!");
+    $('.saveProposalDisableBtn').prop('disabled', false).html('Save Proposal');
   }
 }, 'json');
 

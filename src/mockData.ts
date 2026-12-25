@@ -61,9 +61,12 @@ export const INITIAL_ESCALATIONS = [
 ];
 
 export const MOCK_DETAILS_CHECKLIST: DetailSectionItem[] = [
+  { id: '1', title: 'MoM / Checklist', key: 'mom', completed: true },
+  { id: '2', title: 'Civil Drawing', key: 'civilDrawing', completed: true },
   { id: '3', title: 'Escalation', key: 'escalation', completed: true },
   { id: '4', title: 'BOM', key: 'bom', completed: true },
   { id: '5', title: 'Dispatch', key: 'dispatch', completed: true },
+  { id: '5b', title: 'BOM 3 Dispatch', key: 'bom3Dispatch', completed: true },
   { id: '6', title: 'Loose Furniture', key: 'looseFurniture', completed: true },
   { id: '7', title: 'QC Design', key: 'qcDesign', completed: true },
   { id: '8', title: 'Final Production Drawing', key: 'finalValidation', completed: true },

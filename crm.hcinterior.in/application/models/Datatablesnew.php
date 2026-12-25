@@ -20,14 +20,17 @@ class Datatablesnew extends MY_Model
     public $selectSum;
     public $group_by;
     public $colId;
+    public $defer_joins_from_count = false;
+    public $skip_filtered_count = false;
+    public $skip_default_order = false;
     
-    function make_query()
+    function make_query($apply_joins = true)
     {
         if ($this->table == 'tbl_transactions') {
             $this->db->select('tbl_transactions.name as title,tbl_transactions.*');
             $this->db->select('tbl_accounts.account_name', false);
         }
-        if (!empty($this->select)) {
+        if ($apply_joins && !empty($this->select)) {
             if (is_array($this->select)) {
                 foreach ($this->select as $select) {
                     $this->db->select($select, FALSE);
@@ -40,28 +43,26 @@ class Datatablesnew extends MY_Model
        // $this->db->order_by('created_time', 'DESC'); // ASC = ascending
         $this->db->from($this->table);
         
-        if (!is_null($this->join_table) && !is_null($this->join_where)) {
+        if ($apply_joins && !is_null($this->join_table) && !is_null($this->join_where)) {
             for ($i = 0; $i < count($this->join_table); $i++) {
                 $this->db->join($this->join_table[$i], $this->join_where[$i], 'left');
             }
         }
         $i = 0;
+        $search_value = isset($_POST['search']['value']) ? trim((string) $_POST['search']['value']) : '';
         
-        if (!empty($this->column_search)) {
+        if ($search_value !== '' && !empty($this->column_search)) {
             foreach ($this->column_search as $item) // loop column
             {
-                if ($_POST['search']['value']) // if datatable send POST for search
+                if ($i === 0) // first loop
                 {
-                    if ($i === 0) // first loop
-                    {
-                        $this->db->group_start(); // open bracket. query Where with OR clause better with bracket. because maybe can combine with other WHERE with AND.
-                        $this->db->like($item, $_POST['search']['value']);
-                    } else {
-                        $this->db->or_like($item, $_POST['search']['value']);
-                    }
-                    if (count($this->column_search) - 1 == $i) //last loop
-                        $this->db->group_end(); //close bracket
+                    $this->db->group_start(); // open bracket. query Where with OR clause better with bracket. because maybe can combine with other WHERE with AND.
+                    $this->db->like($item, $search_value);
+                } else {
+                    $this->db->or_like($item, $search_value);
                 }
+                if (count($this->column_search) - 1 == $i) //last loop
+                    $this->db->group_end(); //close bracket
                 $i++;
             }
         }
@@ -73,19 +74,19 @@ class Datatablesnew extends MY_Model
         $user_type = $this->session->userdata('user_type'); // 1 = admin
         $is_team_leader = $this->session->userdata('is_team_leader') == 1;
         $is_regional_manager = $this->session->userdata('is_regional_manager') == 1;
+        $designations_id = $this->session->userdata('designations_id');
         if (isset($_POST['order']) && !empty($_POST['order'][0]['column'])) {
-
-            $this->db->order_by(
-                $this->column_order[$_POST['order']['0']['column']], 
-                $_POST['order']['0']['dir']
-            );
-
-        } else {
+            $order_col = (int) $_POST['order'][0]['column'];
+            if (isset($this->column_order[$order_col]) && $this->column_order[$order_col] !== null) {
+                $dir = (isset($_POST['order'][0]['dir']) && strtolower($_POST['order'][0]['dir']) === 'asc') ? 'ASC' : 'DESC';
+                $this->db->order_by($this->column_order[$order_col], $dir);
+            }
+        } elseif (!$this->skip_default_order) {
 
             if ($this->table == 'tbl_leads') {
 
-                if ($user_type == 1  || $is_team_leader || $is_regional_manager) {
-                    // 👑 ADMIN
+                if ($user_type == 1  || $is_team_leader || $is_regional_manager || $designations_id == 158) {
+                    // 👑 ADMIN / DMM
                     $this->db->order_by('tbl_leads.leads_id', 'DESC');
 
                 } else {
@@ -156,10 +157,10 @@ class Datatablesnew extends MY_Model
         $this->db->where('tbl_leads.budget_to <=', $budget_to);
     }
     if (!empty($from_date)) {
-        $this->db->where('DATE(tbl_leads.created_time) >=', $from_date);
+        $this->db->where('tbl_leads.created_time >=', date('Y-m-d 00:00:00', strtotime($from_date)));
     }
     if (!empty($to_date)) {
-        $this->db->where('DATE(tbl_leads.created_time) <=', $to_date);
+        $this->db->where('tbl_leads.created_time <=', date('Y-m-d 23:59:59', strtotime($to_date)));
     }
 
     return $this->db->count_all_results();
@@ -1006,7 +1007,10 @@ class Datatablesnew extends MY_Model
             }
         }
 
-        $this->make_query();
+        $search_value = isset($_POST['search']['value']) ? trim((string) $_POST['search']['value']) : '';
+        $defer_joins = ($this->defer_joins_from_count && $search_value === '');
+
+        $this->make_query(!$defer_joins);
 
         if (!empty($where)) {
             $this->db->where($where);
@@ -1015,9 +1019,29 @@ class Datatablesnew extends MY_Model
             $this->db->where_in($where_in[0], $where_in[1]);
         }
 
-        // Clone DB query to count filtered
-        $filtered_db = clone $this->db;
-        $recordsFiltered = (int) $filtered_db->count_all_results('', false);
+        $recordsFiltered = null;
+        if (!$this->skip_filtered_count) {
+            // Clone DB query to count filtered without unnecessary LEFT JOINs when no text search is active
+            $filtered_db = clone $this->db;
+            $recordsFiltered = (int) $filtered_db->count_all_results('', false);
+        }
+
+        if ($defer_joins) {
+            if (!empty($this->select)) {
+                if (is_array($this->select)) {
+                    foreach ($this->select as $select) {
+                        $this->db->select($select, FALSE);
+                    }
+                } else {
+                    $this->db->select($this->select);
+                }
+            }
+            if (!is_null($this->join_table) && !is_null($this->join_where)) {
+                for ($i = 0; $i < count($this->join_table); $i++) {
+                    $this->db->join($this->join_table[$i], $this->join_where[$i], 'left');
+                }
+            }
+        }
 
         // Apply pagination
         if (isset($_POST["length"]) && $_POST["length"] != -1) {
@@ -1033,6 +1057,10 @@ class Datatablesnew extends MY_Model
         } else {
             $this->db->from($this->table);
             $recordsTotal = (int) $this->db->count_all_results();
+        }
+
+        if ($recordsFiltered === null) {
+            $recordsFiltered = $recordsTotal;
         }
 
         return [

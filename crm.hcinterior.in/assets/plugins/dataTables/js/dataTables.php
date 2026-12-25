@@ -1,3 +1,10 @@
+<?php
+$CI = &get_instance();
+$dt_user_type = $CI->session->userdata('user_type');
+$dt_is_admin  = ($dt_user_type == 1 || (function_exists('admin') && admin()));
+$dt_uri       = $CI->uri->uri_string();
+$dt_hide_buttons = (!$dt_is_admin && strpos($dt_uri, 'admin/client') !== false);
+?>
 <script type="text/javascript">
     function fire_datatable(req_url, ttable = null) {
         // For some browsers, `attr` is undefined; for others,
@@ -49,6 +56,11 @@
                 return a - b;
             });
 
+            var show_dt_buttons = <?= ($dt_hide_buttons ? 'false' : 'true') ?>;
+            if (typeof window.hide_dt_buttons !== 'undefined' && window.hide_dt_buttons === true) {
+                show_dt_buttons = false;
+            }
+
             table = $(dtable).dataTable({
                 // $(dtable).dataTable({
                 'retrieve': true,
@@ -57,8 +69,8 @@
                 "serverSide": true,
                 "pageLength": tables_pagination_limit,
                 "aLengthMenu": [length_options, length_options_names],
-                'dom': 'lBfrtip', // Bottom left status text
-                buttons: [{
+                'dom': show_dt_buttons ? 'lBfrtip' : 'lfrtip', // Bottom left status text
+                buttons: show_dt_buttons ? [{
                     extend: 'print',
                     text: "<i class='fa fa-print'> </i>",
                     className: 'btn btn-danger btn-xs mr',
@@ -142,8 +154,8 @@
                         text: '<?= lang('bulk_delete') ?>',
                         className: 'btn btn-xs btn-default custom-bulk-button',
                     },
-                ],
-                select: true,
+                ] : [],
+                select: show_dt_buttons,
                 "order": [],
                 "ajax": {
                     url: req_url,

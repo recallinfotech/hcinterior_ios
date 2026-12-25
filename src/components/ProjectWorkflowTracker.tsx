@@ -7,9 +7,13 @@ import {
 } from 'lucide-react';
 import { fetchClientDetail, ApiClientDetailData } from '../services/clientApi';
 
+import type { UserData } from '../services/authApi';
+import { canAccessMobileTab } from '../utils/tabPermissions';
+
 interface ProjectWorkflowTrackerProps {
   client: ClientProject;
   authToken?: string;
+  userData?: UserData | null;
   onSelectSection?: (key: string) => void;
 }
 
@@ -59,7 +63,7 @@ const DEFAULT_PHASE_DETAILS = [
   },
 ];
 
-export const ProjectWorkflowTracker: React.FC<ProjectWorkflowTrackerProps> = ({ client, authToken, onSelectSection }) => {
+export const ProjectWorkflowTracker: React.FC<ProjectWorkflowTrackerProps> = ({ client, authToken, userData, onSelectSection }) => {
   const [activeTabPhase, setActiveTabPhase] = useState<number>(1);
   const [hoveredPhaseNum, setHoveredPhaseNum] = useState<number | null>(null);
   const [isHold, setIsHold] = useState<boolean>(false);
@@ -179,18 +183,19 @@ export const ProjectWorkflowTracker: React.FC<ProjectWorkflowTrackerProps> = ({ 
           </div>
           <div className="flex items-center space-x-1.5 overflow-x-auto pb-0.5 no-scrollbar">
             {[
+              { key: 'mom', label: 'MoM / Checklist' },
+              { key: 'civilDrawing', label: 'Civil Drawing' },
               { key: 'clientEscalation', label: 'Escalation' },
               { key: 'bom', label: 'BOM' },
-              { key: 'dispatch', label: 'Dispatch' },
+              { key: 'dispatch', label: 'Modular Dispatch' },
               { key: 'looseFurniture', label: 'Loose Furniture' },
               { key: 'qcDesign', label: 'QC Design' },
               { key: 'finalValidation', label: 'Final Production Drawing' },
-              // { key: 'onSitePurchaseRequest', label: 'On Site Purchase Request' },
               { key: 'onSitePurchaseWithItem', label: 'On Site Purchase Request' },
               { key: 'executionTimeline', label: 'Execution Timeline' },
               { key: 'handover', label: 'Handover' },
               { key: 'pushNotification', label: 'Push Notifications' },
-            ].map((tab) => (
+            ].filter((tab) => !userData || tab.key === 'pushNotification' || canAccessMobileTab(userData, tab.key)).map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => onSelectSection(tab.key)}

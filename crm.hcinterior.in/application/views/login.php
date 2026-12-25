@@ -10,14 +10,19 @@
     <?php else: ?>
         <link rel="icon" href="<?php echo base_url('assets/img/favicon.ico'); ?>" type="image/png">
     <?php endif; ?>
-    <!-- =============== VENDOR STYLES ===============-->
+
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
     <!-- FONT AWESOME-->
     <link rel="stylesheet" href="<?php echo base_url(); ?>assets/plugins/fontawesome/css/font-awesome.min.css">
     <!-- Toastr-->
     <link rel="stylesheet" href="<?php echo base_url(); ?>assets/css/toastr.min.css">
-    <!-- =============== BOOTSTRAP STYLES ===============-->
+    <!-- BOOTSTRAP STYLES-->
     <link rel="stylesheet" href="<?php echo base_url(); ?>assets/css/bootstrap.min.css" id="bscss">
-    <!-- =============== APP STYLES ===============-->
+    <!-- APP STYLES-->
     <link rel="stylesheet" href="<?php echo base_url(); ?>assets/css/app.min.css" id="maincss">
 
     <!-- JQUERY-->
@@ -26,328 +31,492 @@
     <?php if (config_item('recaptcha_secret_key') != '' && config_item('recaptcha_site_key') != '') { ?>
         <script src='https://www.google.com/recaptcha/api.js'></script>
     <?php } ?>
-    <?php
 
-    $this->load->helper('file');
+    <?php
     $lbg = config_item('login_background');
-    if (!empty($lbg)) {
-        $login_background = _mime_content_type($lbg);
-        $login_background = explode('/', $login_background);
+    $back_img = '';
+    if (!empty($lbg) && file_exists(FCPATH . $lbg)) {
+        $back_img = base_url() . $lbg;
     }
     ?>
-    <?php if (!empty($login_background[0]) && $login_background[0] == 'video') { ?>
-        <style type="text/css">
-            body {
-                padding: 0;
-                margin: 0;
-                background-color: #ffffff;
-            }
 
-            .vid-container {
-                position: relative;
-                height: 100vh;
-                overflow: hidden;
-            }
+    <style type="text/css">
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
 
-            .bgvid.back {
-                position: fixed;
-                right: 0;
-                bottom: 0;
-                min-width: 100%;
-                min-height: 100%;
-                width: auto;
-                height: auto;
-                z-index: -100;
-            }
+        body {
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #0f172a;
+            position: relative;
+            overflow-x: hidden;
+            color: #1e293b;
+        }
 
-            .inner {
-                position: absolute;
-            }
+        /* Ambient Background Layers */
+        .login-bg-image {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            <?php if (!empty($back_img)) { ?>
+            background-image: url('<?= $back_img ?>');
+            background-size: cover;
+            background-position: center center;
+            background-repeat: no-repeat;
+            filter: brightness(0.35) blur(4px);
+            transform: scale(1.04);
+            <?php } else { ?>
+            background: #0f172a;
+            <?php } ?>
+            z-index: 0;
+        }
 
-            .inner-container {
-                width: 400px;
-                height: 400px;
-                position: absolute;
-                top: calc(50vh - 200px);
-                left: calc(50vw - 200px);
-                overflow: hidden;
-            }
+        .login-bg-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: radial-gradient(circle at 50% 10%, rgba(37, 99, 235, 0.22) 0%, transparent 60%),
+                        linear-gradient(180deg, rgba(15, 23, 42, 0.65) 0%, rgba(15, 23, 42, 0.92) 100%);
+            z-index: 1;
+        }
 
-            .bgvid.inner {
-                width: 100%;
-                /*border: 10px solid red;*/
-                min-height: 100%;
-                height: auto;
-            }
+        /* Top Bar Nav (Languages / Apply Job) */
+        .login-top-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 16px 24px;
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 16px;
+            z-index: 20;
+        }
 
-            .box {
-                position: absolute;
-                height: 100%;
-                width: 100%;
-                font-family: Helvetica;
-                color: #fff;
-                background: rgba(0, 0, 0, 0.13);
-                padding: 30px 0px;
-            }
+        .login-top-bar a.top-link {
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            padding: 6px 14px;
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 20px;
+            transition: all 0.2s ease;
+        }
 
-            .box h1 {
-                text-align: center;
-                margin: 30px 0;
-                font-size: 30px;
-            }
+        .login-top-bar a.top-link:hover {
+            background: rgba(255, 255, 255, 0.16);
+            color: #ffffff;
+        }
 
-            .panel {
-                background: transparent;
+        /* Main Centered Container */
+        .login-main-container {
+            position: relative;
+            z-index: 10;
+            width: 100%;
+            max-width: 440px;
+            padding: 24px 16px;
+            margin: auto;
+        }
 
-            }
+        /* Modern Elevated Card */
+        .login-card {
+            background: #ffffff;
+            border-radius: 18px;
+            box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.15);
+            overflow: hidden;
+            position: relative;
+        }
 
-            input {
-                background: rgba(0, 0, 0, 0.2);
-                color: #fff;
-                border: 0;
-            }
+        /* Top Brand Gradient Ribbon */
+        .login-card-ribbon {
+            height: 5px;
+            width: 100%;
+            background: linear-gradient(90deg, #1e40af 0%, #2563eb 35%, #38bdf8 70%, #7c3aed 100%);
+        }
 
-            input:focus, input:active, button:focus, button:active {
-                outline: none;
-            }
+        .login-card-content {
+            padding: 34px 32px 28px 32px;
+        }
 
-            .box button:active {
-                background: #27ae60;
-            }
+        /* Brand Header */
+        .brand-header {
+            text-align: center;
+            margin-bottom: 24px;
+        }
 
-            .box p {
-                font-size: 14px;
-                text-align: center;
-            }
+        .brand-logo-wrap {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            max-width: 240px;
+            max-height: 60px;
+            margin-bottom: 14px;
+        }
 
-            .box p span {
-                cursor: pointer;
-                color: #666;
+        .brand-logo-img {
+            max-width: 100%;
+            max-height: 58px;
+            object-fit: contain;
+        }
+
+        .brand-title {
+            font-size: 21px;
+            font-weight: 800;
+            color: #0f172a;
+            margin: 0 0 4px 0;
+            letter-spacing: -0.4px;
+        }
+
+        .brand-subtitle {
+            font-size: 13px;
+            color: #64748b;
+            margin: 0;
+            font-weight: 500;
+        }
+
+        /* Modern Form Styling */
+        .form-group-modern {
+            margin-bottom: 18px;
+        }
+
+        .form-label-modern {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            color: #334155;
+            margin-bottom: 6px;
+        }
+
+        .input-group-modern {
+            position: relative;
+            display: flex;
+            align-items: center;
+            width: 100%;
+        }
+
+        .input-group-modern .input-icon {
+            position: absolute;
+            left: 14px;
+            color: #94a3b8;
+            font-size: 15px;
+            pointer-events: none;
+            transition: color 0.15s ease;
+            z-index: 2;
+        }
+
+        .input-modern {
+            width: 100%;
+            min-height: 46px;
+            padding: 10px 14px 10px 42px;
+            font-size: 14px;
+            color: #0f172a;
+            background: #f8fafc;
+            border: 1.5px solid #e2e8f0;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+            font-family: inherit;
+            box-sizing: border-box;
+        }
+
+        .input-modern:focus {
+            outline: none;
+            background: #ffffff;
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .input-modern:focus ~ .input-icon {
+            color: #2563eb;
+        }
+
+        .toggle-password-btn {
+            position: absolute;
+            right: 12px;
+            background: none;
+            border: none;
+            color: #94a3b8;
+            cursor: pointer;
+            padding: 6px;
+            font-size: 14px;
+            transition: color 0.15s ease;
+            z-index: 2;
+        }
+
+        .toggle-password-btn:hover {
+            color: #1e293b;
+        }
+
+        /* Checkbox & Options */
+        .login-options-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 16px 0 22px 0;
+            font-size: 13px;
+        }
+
+        .checkbox-modern {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            user-select: none;
+            color: #475569;
+            font-weight: 500;
+            margin: 0;
+        }
+
+        .checkbox-modern input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            accent-color: #2563eb;
+            cursor: pointer;
+            margin: 0;
+        }
+
+        .forgot-link {
+            color: #2563eb;
+            text-decoration: none;
+            font-weight: 600;
+            transition: color 0.15s ease;
+        }
+
+        .forgot-link:hover {
+            color: #1d4ed8;
+            text-decoration: underline;
+        }
+
+        /* Button CTA */
+        .btn-login-submit {
+            width: 100%;
+            min-height: 46px;
+            background: linear-gradient(135deg, #1e40af 0%, #2563eb 100%);
+            color: #ffffff;
+            border: none;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: 0.2px;
+            cursor: pointer;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 10px 20px;
+        }
+
+        .btn-login-submit:hover {
+            background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
+            box-shadow: 0 6px 20px rgba(37, 99, 235, 0.45);
+            transform: translateY(-1px);
+            color: #ffffff;
+        }
+
+        .btn-login-submit:active {
+            transform: translateY(0);
+        }
+
+        /* Alert notifications */
+        .alert-modern {
+            border-radius: 8px;
+            padding: 11px 14px;
+            font-size: 13px;
+            margin-bottom: 18px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 500;
+            line-height: 1.4;
+        }
+
+        .alert-modern-danger {
+            background: #fef2f2;
+            color: #b91c1c;
+            border: 1px solid #fecaca;
+        }
+
+        .alert-modern-success {
+            background: #f0fdf4;
+            color: #15803d;
+            border: 1px solid #bbf7d0;
+        }
+
+        /* Footer & Badge */
+        .login-footer-wrap {
+            margin-top: 22px;
+            text-align: center;
+        }
+
+        .security-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(8px);
+            padding: 5px 14px;
+            border-radius: 20px;
+            color: #cbd5e1;
+            font-size: 11.5px;
+            font-weight: 600;
+            margin-bottom: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+
+        .security-badge i {
+            color: #22c55e;
+        }
+
+        .login-copyright-text {
+            color: rgba(255, 255, 255, 0.65);
+            font-size: 12px;
+            margin: 0;
+        }
+
+        .login-copyright-text a {
+            color: #93c5fd;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        .login-copyright-text a:hover {
+            text-decoration: underline;
+        }
+
+        .login-version-pill {
+            display: inline-block;
+            background: rgba(255, 255, 255, 0.1);
+            color: #94a3b8;
+            font-size: 10px;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 10px;
+            margin-top: 4px;
+        }
+
+        @media (max-width: 480px) {
+            .login-card-content {
+                padding: 24px 20px;
             }
-        </style>
-    <?php } ?>
+            .brand-title {
+                font-size: 19px;
+            }
+        }
+    </style>
 </head>
-<?php
-$login_position = config_item('login_position');
-if (!empty($login_background[0]) && $login_background[0] == 'image') {
-    $login_background = config_item('login_background');
-    if (!empty($login_background)) {
-        $back_img = base_url() . '/' . config_item('login_background');
-    }
-} ?>
-<style>
-    body {
-        background-color: #ffffff;
-    }
 
-    .left-login {
-        height: auto;
-        min-height: 100%;
-        background: #fff;
-        -webkit-box-shadow: 2px 0px 7px 1px rgba(0, 0, 0, 0.08);
-        -moz-box-shadow: 2px 0px 7px 1px rgba(0, 0, 0, 0.08);
-        box-shadow: 2px 0px 7px 1px rgba(0, 0, 0, 0.08);
-    }
+<body>
+    <!-- Background Layers -->
+    <div class="login-bg-image"></div>
+    <div class="login-bg-overlay"></div>
 
-    .left-login-panel {
-        -webkit-box-shadow: 0px 0px 28px -9px rgba(0, 0, 0, 0.74);
-        -moz-box-shadow: 0px 0px 28px -9px rgba(0, 0, 0, 0.74);
-        box-shadow: 0px 0px 28px -9px rgba(0, 0, 0, 0.74);
-    }
+    <!-- Top Right Bar (Apply for job commented out & language removed) -->
+    <!--
+    <?php /* if (!empty(config_item('allow_apply_job_from_login'))) { ?>
+    <div class="login-top-bar">
+        <a href="<?= base_url() ?>career" class="top-link">
+            <i class="fa fa-briefcase"></i> <?= lang('apply_for_a_job') ?>
+        </a>
+    </div>
+    <?php } */ ?>
+    -->
 
-    .apply_jobs {
-        position: absolute;
-        z-index: 1;
-        right: 0;
-        top: 0
-    }
+    <!-- Main Centered Content -->
+    <div class="login-main-container">
+        <div class="login-card">
+            <!-- Top Gradient Accent -->
+            <div class="login-card-ribbon"></div>
 
-    .login-center {
-        background: #fff;
-        width: 400px;
-        margin: 0 auto;
-    }
-
-    @media only screen and (max-width: 380px) {
-        .login-center {
-            width: 320px;
-            padding: 10px;
-        }
-
-        .wd-xl {
-            width: 260px;
-        }
-    }
-</style>
-<?php
-
-if (!empty($login_position) && $login_position == 'center') {
-    if (!empty($back_img)) {
-        $body_style = 'style="background: url(' . $back_img . ') no-repeat center center fixed;
- -webkit-background-size: cover;
- -moz-background-size: cover;
- -o-background-size: cover;
- background-size: cover;min-height: 100%;width:100%"';
-    } else {
-        $body_style = '';
-    }
-} else {
-    $body_style = '';
-}
-$type = $this->session->userdata('c_message');
-?>
-<body <?= $body_style ?>>
-<?php if (!empty($login_position) && $login_position == 'left') {
-    $lcol = 'col-lg-4 col-sm-6 left-login';
-} else if (!empty($login_position) && $login_position == 'right') {
-    $lcol = 'col-lg-4 col-sm-6 left-login pull-right';
-} else {
-    $lcol = 'login-center';
-} ?>
-<div class="<?= $lcol ?>">
-    <?php if (config_item('enable_languages') == 'TRUE') { ?>
-        <ul class="nav navbar-right">
-            <li class="dropdown">
-                <a href="#" class="dropdown-toggle" data-toggle="dropdown">
-                    <i class="fa fa-flag"></i> <?= lang('languages') ?>
-                </a>
-                <ul class="dropdown-menu animated zoomIn">
-                    <?php
-                    $languages = $this->db->where('active', 1)->order_by('name', 'ASC')->get('tbl_languages')->result();
-                    foreach ($languages as $lang) :
-                        ?>
-                        <li>
-                            <a href="<?= base_url() ?>admin/common/set_language/<?= $lang->name ?>"
-                               title="<?= ucwords(str_replace("_", " ", $lang->name)) ?>">
-                                <img src="<?= base_url() ?>asset/images/flags/<?= $lang->icon ?>.gif"
-                                     alt="<?= ucwords(str_replace("_", " ", $lang->name)) ?>"/> <?= ucwords(str_replace("_", " ", $lang->name)) ?>
-                            </a>
-                        </li>
-                    <?php
-                    endforeach;
-                    ?>
-
-                </ul>
-            </li>
-        </ul>
-    <?php } ?>
-    <div class="wrapper" style="margin: 20% 0 0 auto">
-        <div class="block-center mt-xl wd-xl">
-            <div class="text-center" style="margin-bottom: 20px">
-                <img style="width: 100%;"
-                     src="<?= base_url() . config_item('company_logo') ?>" class="m-r-sm">
-            </div>
-            <?= message_box('success'); ?>
-            <?= message_box('error'); ?>
-            <div class="error_login">
-                <?php
-                $validation_errors = validation_errors();
-                if (!empty($validation_errors)) { ?>
-                    <div class="alert alert-danger"><?php echo $validation_errors; ?></div>
-                    <?php
-                }
-                $error = $this->session->flashdata('error');
-                $success = $this->session->flashdata('success');
-                if (!empty($error)) {
-                    ?>
-                    <div class="alert alert-danger"><?php echo $error; ?></div>
-                <?php } ?>
-                <?php if (!empty($success)) { ?>
-                    <div class="alert alert-success"><?php echo $success; ?></div>
-                <?php } ?>
-            </div>
-            <!-- START panel-->
-            <?php if (config_item('logo_or_icon') == 'logo_title') { ?>
-            <div class="panel panel-dark panel-flat left-login-panel">
-                <div class="panel-heading text-center">
-                    <a href="#" style="color: #ffffff">
-                   <span style="font-size: 15px;"><?= config_item('company_name') ?>
-                    </a>
-                </div>
-                <?php if (!empty($type)) {
-                    ?>
-                    <script>
-                        $(document).ready(function () {
-                            // show when page load
-                            toastr.success('<?= lang($type)?>');
-                        });
-                    </script>
-                    <?php
-                    $this->session->unset_userdata('c_message');
-                } ?>
-
-                <div class="panel-body">
+            <div class="login-card-content">
+                <!-- Branding Header -->
+                <div class="brand-header">
+                    <?php $company_logo = config_item('company_logo'); ?>
+                    <?php if (!empty($company_logo)) { ?>
+                        <div class="brand-logo-wrap">
+                            <img src="<?= base_url() . $company_logo ?>" alt="<?= htmlspecialchars(config_item('company_name')) ?>" class="brand-logo-img">
+                        </div>
                     <?php } ?>
-                    <?= $subview; ?>
-                    <?php if (config_item('logo_or_icon') == 'logo_title') { ?>
+                    <h2 class="brand-title"><?= htmlspecialchars(config_item('company_name') ?: 'High Creation Interior') ?></h2>
+                    <p class="brand-subtitle">Enterprise CRM & Site Management Portal</p>
                 </div>
-            </div>
-        <?php } ?>
-            <!-- END panel-->
-            <div class="p-lg text-center">
-                <span>&copy;</span>
-                <span><a href="<?= config_item('copyright_url') ?>"> <?= config_item('copyright_name') ?></a></span>
-                <br/>
-                <span>2015-<?= date('Y') ?></span>
-                <span>-</span>
-                <span><?= lang('version') . ' ' . config_item('version') ?></span>
+
+                <!-- Alert Messages -->
+                <?php
+                $val_errors = validation_errors();
+                $flash_err = $this->session->flashdata('error');
+                $flash_suc = $this->session->flashdata('success');
+                ?>
+
+                <?php if (!empty($val_errors)) { ?>
+                    <div class="alert-modern alert-modern-danger">
+                        <i class="fa fa-exclamation-circle text-danger" style="font-size:16px;"></i>
+                        <div><?= $val_errors ?></div>
+                    </div>
+                <?php } ?>
+
+                <?php if (!empty($flash_err)) { ?>
+                    <div class="alert-modern alert-modern-danger">
+                        <i class="fa fa-exclamation-circle text-danger" style="font-size:16px;"></i>
+                        <div><?= $flash_err ?></div>
+                    </div>
+                <?php } ?>
+
+                <?php if (!empty($flash_suc)) { ?>
+                    <div class="alert-modern alert-modern-success">
+                        <i class="fa fa-check-circle text-success" style="font-size:16px;"></i>
+                        <div><?= $flash_suc ?></div>
+                    </div>
+                <?php } ?>
+
+                <!-- Form View Content -->
+                <?= $subview; ?>
             </div>
         </div>
+
+        <!-- Footer & Security Badge -->
+        <div class="login-footer-wrap">
+            <div class="security-badge">
+                <i class="fa fa-shield"></i> Secure SSL Encrypted Access
+            </div>
+            <?php if (config_item('version')) { ?>
+                <span class="login-version-pill">v<?= config_item('version') ?></span>
+            <?php } ?>
+        </div>
     </div>
-</div>
-<?php if (!empty(config_item('allow_apply_job_from_login'))) { ?>
-    <a class="pull-right btn btn-info btn-lg mt0 apply_jobs"
-       href="<?= base_url() ?>career"><?= lang('apply_for_a_job') ?></a>
-<?php } ?>
-<?php
-if (!empty($login_position) && $login_position == 'left') {
-    $col = 'col-lg-8 col-sm-6';
-    if (!empty($back_img)) {
-        $leftstyle = 'style="background: url(' . $back_img . ') no-repeat center center fixed;
- -webkit-background-size: cover;
- -moz-background-size: cover;
- -o-background-size: cover;
- background-size: cover;min-height: 100%;"';
-    } else {
-        $leftstyle = '';
-    }
-} else if (!empty($login_position) && $login_position == 'right') {
-    $col = 'col-lg-8 col-sm-6 left-login pull-right';
-    if (!empty($back_img)) {
-        $leftstyle = 'style="background: url(' . $back_img . ') no-repeat center center fixed;
- -webkit-background-size: cover;
- -moz-background-size: cover;
- -o-background-size: cover;
- background-size: cover;min-height: 100%;"';
-    } else {
-        $leftstyle = '';
-    }
-} else {
-    $col = '';
-    $leftstyle = '';
-}
-?>
 
-<div class="<?= $col ?> hidden-xs" <?= $leftstyle ?>>
-    <?php if (!empty($login_background[0]) && $login_background[0] == 'video') { ?>
-        <video class="bgvid inner" autoplay="autoplay" muted="muted" preload="auto" loop>
-            <source
-                    src="<?php echo base_url() . config_item('login_background'); ?>"
-                    type="video/webm">
-        </video>
+    <!-- Scripts -->
+    <script src="<?= base_url() ?>assets/js/toastr.min.js"></script>
+    <script src="<?= base_url() ?>assets/plugins/bootstrap/dist/js/bootstrap.min.js"></script>
+    <script src="<?= base_url() ?>assets/plugins/jQuery-Storage-API/jquery.storageapi.min.js"></script>
+    <script src="<?= base_url() ?>assets/plugins/parsleyjs/parsley.min.js"></script>
+
+    <?php 
+    $c_message = $this->session->userdata('c_message');
+    if (!empty($c_message)) { ?>
+        <script>
+            $(document).ready(function () {
+                toastr.success('<?= lang($c_message) ?>');
+            });
+        </script>
+        <?php $this->session->unset_userdata('c_message'); ?>
     <?php } ?>
-</div>
-
-<!-- =============== VENDOR SCRIPTS ===============-->
-
-<!-- =============== Toastr ===============-->
-<script src="<?= base_url() ?>assets/js/toastr.min.js"></script>
-<!-- BOOTSTRAP-->
-<script src="<?php echo base_url(); ?>assets/plugins/bootstrap/dist/js/bootstrap.min.js"></script>
-<!-- STORAGE API-->
-<script src="<?php echo base_url(); ?>assets/plugins/jQuery-Storage-API/jquery.storageapi.min.js"></script>
-<script src="<?php echo base_url() ?>assets/plugins/parsleyjs/parsley.min.js"></script>
-
 </body>
 
 </html>

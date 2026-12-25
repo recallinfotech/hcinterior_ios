@@ -580,9 +580,10 @@ if (!empty($files)) {
                          <strong>Status</strong> :
                     <span class="label label-<?= 
                     $design->status == 'Order Placed' ? 'success' :
-                    ($design->status == 'Reject' ? 'danger' : 'warning')
+                    ($design->status == 'Reject' ? 'danger' : 
+                    (!empty($design->status) ? 'info' : 'warning'))
                 ?>">
-                        <?= $design->status ?>
+                        <?= !empty($design->status) ? $design->status : 'Pending' ?>
                     </span>
 
                     <?php if($design->status == 'Reject') { ?>
@@ -606,7 +607,7 @@ if (!empty($files)) {
                             <button 
                                 type="button"
                                 class="btn btn-xs btn-success approve_request_btn"
-                                title="Recvied Item "
+                                title="Received Item / Order Placed"
                                 data-toggle="modal"
                                 data-target="#three_d_design_approve_modal"
                                 data-three_design_id="'.$design->id.'"
@@ -614,9 +615,17 @@ if (!empty($files)) {
                                 '.$disabled.'
                                 >
                                 <span class="fa fa-check"></span>
-                            </button>';
+                            </button> ';
                                 }
                             ?>
+                            <?php if (!empty($design->status)) { ?>
+                            <a href="<?= base_url('admin/client/reset_purchase_request_status/' . $design->id . '/' . $client_details->client_id) ?>" 
+                               class="btn btn-xs btn-warning" 
+                               title="Reset Status" 
+                               onclick="return confirm('Are you sure you want to reset this status?');">
+                                <span class="fa fa-refresh"></span> Reset
+                            </a>
+                            <?php } ?>
                     </td>
                 </tr>
                 <?php
@@ -692,6 +701,9 @@ $(document).on('click', '.preview-design', function() {
                     <div class="form-group">
                         <select class="form-control" name="status" id="three_d_request_status" required>
                             <option value="Order Placed">Order Placed</option>
+                            <option value="Recieved">Recieved</option>
+                            <option value="Reject">Reject</option>
+                            <option value="Reset">Reset (Clear Status)</option>
                          </select>
                     </div>
 

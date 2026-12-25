@@ -18,10 +18,23 @@ $assign_team = $this->db->where('user_id', $user_id)->get('tbl_client_assign_tea
 
 $id = $this->uri->segment(5);
 $search_by = $this->uri->segment(4);
+$is_admin = ($user_type == 1 || (function_exists('admin') && admin($user_id)));
 $created = can_action('4', 'created');
 $edited = can_action('4', 'edited');
-$deleted = can_action('4', 'deleted');
+$deleted = ($is_admin && can_action('4', 'deleted'));
 ?>
+<?php if (!$is_admin) { ?>
+    <script type="text/javascript">
+        window.hide_dt_buttons = true;
+    </script>
+    <style>
+        .dt-buttons,
+        .bulk_table th:first-child .checkbox,
+        .bulk_table td:first-child .checkbox {
+            display: none !important;
+        }
+    </style>
+<?php } ?>
 <div class="row">
     <div class="col-sm-12">
         <?php
@@ -66,16 +79,19 @@ $deleted = can_action('4', 'deleted');
                     gap: 12px;
                     margin-bottom: 14px;
                 }
+
                 @media (max-width: 1200px) {
                     .client-kpi-grid {
                         grid-template-columns: repeat(3, 1fr);
                     }
                 }
+
                 @media (max-width: 768px) {
                     .client-kpi-grid {
                         grid-template-columns: repeat(2, 1fr);
                     }
                 }
+
                 .kpi-stat-card {
                     background: #ffffff;
                     border: 1px solid #e2e8f0;
@@ -84,23 +100,27 @@ $deleted = can_action('4', 'deleted');
                     cursor: pointer;
                     position: relative;
                     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-                    box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+                    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
                     user-select: none;
                 }
+
                 .kpi-stat-card:hover {
                     transform: translateY(-2px);
-                    box-shadow: 0 6px 16px rgba(0,0,0,0.08);
+                    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
                 }
+
                 .kpi-stat-card.active-kpi {
                     border-width: 2px !important;
-                    box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+                    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
                 }
+
                 .kpi-stat-card .card-head {
                     display: flex;
                     align-items: center;
                     justify-content: space-between;
                     margin-bottom: 6px;
                 }
+
                 .kpi-stat-card .card-icon {
                     width: 32px;
                     height: 32px;
@@ -110,12 +130,14 @@ $deleted = can_action('4', 'deleted');
                     justify-content: center;
                     font-size: 14px;
                 }
+
                 .kpi-stat-card .card-count {
                     font-size: 22px;
                     font-weight: 700;
                     color: #0f172a;
                     line-height: 1.1;
                 }
+
                 .kpi-stat-card .card-label {
                     font-size: 11px;
                     font-weight: 600;
@@ -125,52 +147,293 @@ $deleted = can_action('4', 'deleted');
                     margin-top: 4px;
                     display: block;
                 }
+
                 .kpi-stat-card .card-subtext {
                     font-size: 10px;
                     color: #94a3b8;
                     margin-top: 2px;
                 }
-                
+
                 /* Color variations */
-                .kpi-card-total { border-left: 4px solid #3b82f6; }
-                .kpi-card-total .card-icon { background: #eff6ff; color: #2563eb; }
-                .kpi-card-total.active-kpi { border-color: #2563eb; background: #f8faff; }
+                .kpi-card-total {
+                    border-left: 4px solid #3b82f6;
+                }
 
-                .kpi-card-active { border-left: 4px solid #10b981; }
-                .kpi-card-active .card-icon { background: #ecfdf5; color: #059669; }
-                .kpi-card-active.active-kpi { border-color: #059669; background: #f0fdf4; }
+                .kpi-card-total .card-icon {
+                    background: #eff6ff;
+                    color: #2563eb;
+                }
 
-                .kpi-card-hold { border-left: 4px solid #f59e0b; }
-                .kpi-card-hold .card-icon { background: #fffbeb; color: #d97706; }
-                .kpi-card-hold.active-kpi { border-color: #d97706; background: #fffdf5; }
+                .kpi-card-total.active-kpi {
+                    border-color: #2563eb;
+                    background: #f8faff;
+                }
 
-                .kpi-card-closed { border-left: 4px solid #8b5cf6; }
-                .kpi-card-closed .card-icon { background: #f5f3ff; color: #7c3aed; }
-                .kpi-card-closed.active-kpi { border-color: #7c3aed; background: #faf5ff; }
+                .kpi-card-active {
+                    border-left: 4px solid #10b981;
+                }
 
-                .kpi-card-month { border-left: 4px solid #0284c7; }
-                .kpi-card-month .card-icon { background: #f0f9ff; color: #0284c7; }
-                .kpi-card-month.active-kpi { border-color: #0284c7; background: #f0f9ff; }
+                .kpi-card-active .card-icon {
+                    background: #ecfdf5;
+                    color: #059669;
+                }
 
-                .kpi-card-week { border-left: 4px solid #0d9488; }
-                .kpi-card-week .card-icon { background: #f0fdfa; color: #0d9488; }
-                .kpi-card-week.active-kpi { border-color: #0d9488; background: #f0fdfa; }
+                .kpi-card-active.active-kpi {
+                    border-color: #059669;
+                    background: #f0fdf4;
+                }
+
+                .kpi-card-hold {
+                    border-left: 4px solid #f59e0b;
+                }
+
+                .kpi-card-hold .card-icon {
+                    background: #fffbeb;
+                    color: #d97706;
+                }
+
+                .kpi-card-hold.active-kpi {
+                    border-color: #d97706;
+                    background: #fffdf5;
+                }
+
+                .kpi-card-closed {
+                    border-left: 4px solid #8b5cf6;
+                }
+
+                .kpi-card-closed .card-icon {
+                    background: #f5f3ff;
+                    color: #7c3aed;
+                }
+
+                .kpi-card-closed.active-kpi {
+                    border-color: #7c3aed;
+                    background: #faf5ff;
+                }
+
+                .kpi-card-month {
+                    border-left: 4px solid #0284c7;
+                }
+
+                .kpi-card-month .card-icon {
+                    background: #f0f9ff;
+                    color: #0284c7;
+                }
+
+                .kpi-card-month.active-kpi {
+                    border-color: #0284c7;
+                    background: #f0f9ff;
+                }
+
+                .kpi-card-week {
+                    border-left: 4px solid #0d9488;
+                }
+
+                .kpi-card-week .card-icon {
+                    background: #f0fdfa;
+                    color: #0d9488;
+                }
+
+                .kpi-card-week.active-kpi {
+                    border-color: #0d9488;
+                    background: #f0fdfa;
+                }
 
                 .onboard-date-bar {
                     background: #ffffff;
                     border: 1px solid #e2e8f0;
                     border-radius: 10px;
-                    padding: 10px 14px;
+                    padding: 10px 16px;
                     margin-bottom: 15px;
-                    box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+                    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
                 }
+
+                .onboard-bar-inner {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    flex-wrap: wrap;
+                    gap: 12px 18px;
+                }
+
+                .onboard-inputs-group {
+                    display: flex;
+                    align-items: center;
+                    flex-wrap: wrap;
+                    gap: 8px;
+                    flex-shrink: 0;
+                }
+
+                .onboard-date-label {
+                    font-weight: 700;
+                    color: #1e293b;
+                    font-size: 13px;
+                    white-space: nowrap;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    margin-right: 4px;
+                }
+
+                .onboard-date-input-wrap {
+                    width: 145px;
+                    flex-shrink: 0;
+                }
+
+                .onboard-date-input-wrap .input-group-addon {
+                    font-size: 11px;
+                    padding: 4px 8px;
+                    font-weight: 600;
+                    background: #f8fafc;
+                    border-color: #cbd5e1;
+                    color: #475569;
+                }
+
+                .onboard-date-input-wrap .form-control {
+                    font-size: 12px;
+                    height: 32px;
+                    border-color: #cbd5e1;
+                    padding: 4px 8px;
+                }
+
+                #apply_onboard_date_btn {
+                    height: 32px;
+                    padding: 0 14px;
+                    font-weight: 600;
+                    font-size: 12px;
+                    white-space: nowrap;
+                    flex-shrink: 0;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    border-radius: 6px;
+                    background-color: #2563eb;
+                    border-color: #1d4ed8;
+                    color: #ffffff;
+                    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.25);
+                    transition: all 0.15s ease-in-out;
+                }
+
+                #apply_onboard_date_btn:hover {
+                    background-color: #1d4ed8;
+                    border-color: #1e40af;
+                    transform: translateY(-1px);
+                    box-shadow: 0 2px 4px rgba(37, 99, 235, 0.3);
+                }
+
+                .onboard-presets-group {
+                    display: flex;
+                    align-items: center;
+                    flex-wrap: wrap;
+                    gap: 10px;
+                    flex-shrink: 0;
+                }
+
+                .quick-date-btn {
+                    height: 32px;
+                    font-weight: 600;
+                    font-size: 11px;
+                    padding: 0 12px;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    border-color: #cbd5e1;
+                    color: #334155;
+                    background: #ffffff;
+                    transition: all 0.15s ease-in-out;
+                }
+
+                .quick-date-btn:hover {
+                    background-color: #f1f5f9;
+                    border-color: #94a3b8;
+                    color: #0f172a;
+                }
+
                 .quick-date-btn.active-btn {
-                    background-color: #3b82f6 !important;
+                    background-color: #2563eb !important;
                     color: #ffffff !important;
-                    border-color: #2563eb !important;
+                    border-color: #1d4ed8 !important;
                 }
+
                 .quick-date-btn.active-btn i {
                     color: #ffffff !important;
+                }
+
+                #clear_onboard_date_btn {
+                    height: 32px;
+                    padding: 0 10px;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    color: #64748b;
+                    border-color: #cbd5e1;
+                    background: #ffffff;
+                }
+
+                #clear_onboard_date_btn:hover {
+                    color: #ef4444;
+                    border-color: #fca5a5;
+                    background: #fef2f2;
+                }
+
+                #active_filter_badge {
+                    display: none;
+                    font-size: 11px;
+                    padding: 6px 12px;
+                    font-weight: 600;
+                    border-radius: 6px;
+                    background-color: #0284c7;
+                    color: #ffffff;
+                    white-space: nowrap;
+                    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+                }
+
+                .client-action-btn {
+                    height: 38px;
+                    border-radius: 6px;
+                    font-weight: 600;
+                    font-size: 13px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 8px;
+                    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+                    transition: all 0.15s ease-in-out;
+                }
+
+                .client-action-btn:hover {
+                    transform: translateY(-1px);
+                    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+                }
+
+                .client-btn-reset {
+                    background-color: #ef4444 !important;
+                    border-color: #dc2626 !important;
+                    color: #ffffff !important;
+                }
+
+                .client-btn-reset:hover {
+                    background-color: #dc2626 !important;
+                }
+
+                .client-btn-excel {
+                    background-color: #059669 !important;
+                    border-color: #047857 !important;
+                    color: #ffffff !important;
+                }
+
+                .client-btn-excel:hover {
+                    background-color: #047857 !important;
+                }
+
+                .client-btn-pdf {
+                    background-color: #dc2626 !important;
+                    border-color: #b91c1c !important;
+                    color: #ffffff !important;
+                }
+
+                .client-btn-pdf:hover {
+                    background-color: #b91c1c !important;
                 }
             </style>
 
@@ -255,115 +518,99 @@ $deleted = can_action('4', 'deleted');
         <?php if (!empty($can_view_filters)) { ?>
             <!-- ONBOARDED DATE-WISE & QUICK FILTER BAR -->
             <div class="onboard-date-bar">
-                <div class="row" style="display:flex; align-items:center; flex-wrap:wrap; margin:0;">
-                    <div class="col-md-5 col-sm-12" style="padding-left:0; margin-bottom:6px;">
-                        <div style="display:flex; align-items:center; gap:8px;">
-                            <span style="font-weight:700; color:#1e293b; font-size:12px; white-space:nowrap;">
-                                <i class="fa fa-calendar" style="color:#3b82f6;"></i> Onboarded Date:
-                            </span>
-                            <div class="input-group input-group-sm" style="max-width:140px;">
-                                <span class="input-group-addon" style="font-size:11px; padding:3px 8px; font-weight:600;">From</span>
-                                <input type="date" id="onboard_date_from" class="form-control" style="font-size:12px; height:30px;">
-                            </div>
-                            <div class="input-group input-group-sm" style="max-width:140px;">
-                                <span class="input-group-addon" style="font-size:11px; padding:3px 8px; font-weight:600;">To</span>
-                                <input type="date" id="onboard_date_to" class="form-control" style="font-size:12px; height:30px;">
-                            </div>
-                            <button type="button" id="apply_onboard_date_btn" class="btn btn-sm btn-primary" style="height:30px; font-weight:600; font-size:11px;">
-                                <i class="fa fa-filter"></i> Apply
-                            </button>
+                <div class="onboard-bar-inner">
+                    <!-- Date Inputs Group -->
+                    <div class="onboard-inputs-group">
+                        <span class="onboard-date-label">
+                            <i class="fa fa-calendar" style="color:#2563eb;"></i> Onboarded Date:
+                        </span>
+                        <div class="input-group input-group-sm onboard-date-input-wrap">
+                            <span class="input-group-addon">From</span>
+                            <input type="date" id="onboard_date_from" class="form-control">
                         </div>
+                        <div class="input-group input-group-sm onboard-date-input-wrap">
+                            <span class="input-group-addon">To</span>
+                            <input type="date" id="onboard_date_to" class="form-control">
+                        </div>
+                        <button type="button" id="apply_onboard_date_btn" class="btn btn-sm btn-primary">
+                            <i class="fa fa-filter"></i> Apply
+                        </button>
                     </div>
 
-                    <div class="col-md-4 col-sm-12" style="margin-bottom:6px;">
+                    <!-- Quick Presets Group -->
+                    <div class="onboard-presets-group">
                         <div class="btn-group btn-group-sm" role="group">
-                            <button type="button" class="btn btn-default quick-date-btn" data-preset="1_week" style="font-weight:600; font-size:11px;">
+                            <button type="button" class="btn btn-default quick-date-btn" data-preset="1_week">
                                 <i class="fa fa-bolt" style="color:#0d9488;"></i> 1 Week
                             </button>
-                            <button type="button" class="btn btn-default quick-date-btn" data-preset="this_month" style="font-weight:600; font-size:11px;">
+                            <button type="button" class="btn btn-default quick-date-btn" data-preset="this_month">
                                 <i class="fa fa-calendar-check-o text-primary"></i> 1 Month (<?= date('M') ?>)
                             </button>
-                            <button type="button" class="btn btn-default quick-date-btn" data-preset="30_days" style="font-weight:600; font-size:11px;">
+                            <button type="button" class="btn btn-default quick-date-btn" data-preset="30_days">
                                 <i class="fa fa-clock-o text-purple"></i> Last 30 Days
                             </button>
-                            <button type="button" class="btn btn-default" id="clear_onboard_date_btn" style="color:#64748b; font-size:11px;" title="Clear date filter">
+                            <button type="button" class="btn btn-default" id="clear_onboard_date_btn" title="Clear date filter">
                                 <i class="fa fa-times"></i>
                             </button>
                         </div>
-                    </div>
-
-                    <div class="col-md-3 col-sm-12 text-right" style="padding-right:0; margin-bottom:6px;">
-                        <span id="active_filter_badge" class="label label-info" style="display:none; font-size:11px; padding:5px 8px; font-weight:600; border-radius:4px;"></span>
+                        <span id="active_filter_badge" class="label label-info"></span>
                     </div>
                 </div>
             </div>
 
+            <!-- ACTION & EXPORT TOOLBAR -->
             <div class="row" style="margin-bottom:15px;">
 
                 <!-- USER FILTER BUTTON -->
-                <div class="<?= !empty($can_export_client) ? 'col-md-2' : 'col-md-4' ?>">
-
+                <div class="<?= !empty($can_export_client) ? 'col-lg-2 col-md-2 col-sm-4 col-xs-12' : 'col-md-4 col-sm-4 col-xs-12' ?>" style="margin-bottom:8px;">
                     <button type="button"
-                        class="btn btn-default btn-block"
+                        class="btn btn-default btn-block client-action-btn"
                         id="toggle_user_filters">
-
-                        <i class="fa fa-users"></i>
+                        <i class="fa fa-users" style="color:#2563eb;"></i>
                         User Filters
-
                     </button>
-
                 </div>
 
                 <!-- TIMELINE FILTER BUTTON -->
-                <div class="<?= !empty($can_export_client) ? 'col-md-2' : 'col-md-4' ?>">
-
+                <div class="<?= !empty($can_export_client) ? 'col-lg-2 col-md-2 col-sm-4 col-xs-12' : 'col-md-4 col-sm-4 col-xs-12' ?>" style="margin-bottom:8px;">
                     <button type="button"
-                        class="btn btn-default btn-block"
+                        class="btn btn-default btn-block client-action-btn"
                         id="toggle_timeline_filters">
-
-                        <i class="fa fa-calendar"></i>
+                        <i class="fa fa-calendar" style="color:#0284c7;"></i>
                         Timeline Filters
-
                     </button>
-
                 </div>
 
                 <!-- RESET BUTTON -->
-                <div class="<?= !empty($can_export_client) ? 'col-md-2' : 'col-md-4' ?>">
-
+                <div class="<?= !empty($can_export_client) ? 'col-lg-2 col-md-2 col-sm-4 col-xs-12' : 'col-md-4 col-sm-4 col-xs-12' ?>" style="margin-bottom:8px;">
                     <button type="button"
                         id="reset_filters"
-                        class="btn btn-danger btn-block">
-
+                        class="btn btn-danger btn-block client-action-btn client-btn-reset">
                         <i class="fa fa-times"></i>
                         Reset Filters
-
                     </button>
-
                 </div>
 
                 <?php if (!empty($can_export_client)) { ?>
-                <!-- EXCEL DOWNLOAD BUTTON -->
-                <div class="col-md-3">
-                    <button type="button"
-                        id="export_excel_btn"
-                        class="btn btn-success btn-block export-excel-trigger"
-                        title="Download Full Filtered Data as Excel"
-                        style="font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
-                        <i class="fa fa-file-excel-o"></i> Excel Download
-                    </button>
-                </div>
+                    <!-- EXCEL DOWNLOAD BUTTON -->
+                    <div class="col-lg-3 col-md-3 col-sm-6 col-xs-12" style="margin-bottom:8px;">
+                        <button type="button"
+                            id="export_excel_btn"
+                            class="btn btn-success btn-block export-excel-trigger client-action-btn client-btn-excel"
+                            title="Download Full Filtered Data as Excel">
+                            <i class="fa fa-file-excel-o"></i> Excel Download
+                        </button>
+                    </div>
 
-                <!-- PDF DOWNLOAD BUTTON -->
-                <div class="col-md-3">
-                    <button type="button"
-                        id="export_pdf_btn"
-                        class="btn btn-danger btn-block export-pdf-trigger"
-                        title="Download Full Filtered Data as PDF"
-                        style="font-weight:600; background-color:#dc2626; border-color:#b91c1c; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
-                        <i class="fa fa-file-pdf-o"></i> PDF Download
-                    </button>
-                </div>
+                    <!-- PDF DOWNLOAD BUTTON -->
+                    <div class="col-lg-3 col-md-3 col-sm-6 col-xs-12" style="margin-bottom:8px;">
+                        <button type="button"
+                            id="export_pdf_btn"
+                            class="btn btn-danger btn-block export-pdf-trigger client-action-btn client-btn-pdf"
+                            title="Download Full Filtered Data as PDF">
+                            <i class="fa fa-file-pdf-o"></i> PDF Download
+                        </button>
+                    </div>
                 <?php } ?>
 
             </div>
@@ -428,7 +675,8 @@ $deleted = can_action('4', 'deleted');
                                     <option value="<?= html_escape($reg) ?>" <?= (isset($_GET['region_filter']) && $_GET['region_filter'] == $reg) ? 'selected' : '' ?>>
                                         <?= html_escape($reg) ?>
                                     </option>
-                            <?php } } ?>
+                            <?php }
+                            } ?>
                         </select>
                     </div>
 
@@ -638,36 +886,16 @@ $deleted = can_action('4', 'deleted');
 
         <?php
         }
-        if (!empty($created) || !empty($edited)) { ?>
+        $all_tabs_config = get_client_list_tabs_config();
+        $allowed_tabs = array_values(array_filter($all_tabs_config, function ($t) {
+            return !empty($t['permission']);
+        }));
+        if (!empty($created) || !empty($edited) || count($allowed_tabs) > 1) { ?>
             <div class="nav-tabs-custom">
                 <!-- Tabs within a box -->
                 <?php
-                $all_tabs_config = [
-                    ['active_id' => 1,  'label' => lang('client_list'),                    'url' => base_url('admin/client/manage_client'),         'permission' => true],
-                    ['active_id' => 2,  'label' => lang('Esclation'),                      'url' => base_url('admin/client/esclation'),             'permission' => ($user_type == 1 || check_permission('tab_escalation'))],
-                    ['active_id' => 3,  'label' => lang('Pending Esclation'),              'url' => base_url('admin/client/esclation_pending'),     'permission' => ($user_type == 1 || check_permission('tab_pending_escalation'))],
-                    ['active_id' => 4,  'label' => lang('QC Design'),                      'url' => base_url('admin/client/qc_design'),             'permission' => ($user_type == 1 || check_permission('tab_qc_design'))],
-                    ['active_id' => 5,  'label' => lang('Final Validation Design'),        'url' => base_url('admin/client/final_validation_design'), 'permission' => ($user_type == 1 || check_permission('tab_final_validation_design'))],
-                    ['active_id' => 6,  'label' => lang('MOM / Checklist List'),           'url' => base_url('admin/client/mom_checklist'),         'permission' => ($user_type == 1 || check_permission('tab_mom_checklist_list'))],
-                    ['active_id' => 7,  'label' => lang('Civil Drawing'),                  'url' => base_url('admin/client/civil_drawing_list'),    'permission' => ($user_type == 1 || check_permission('tab_civil_drawing'))],
-                    ['active_id' => 8,  'label' => lang('KT Request List'),                'url' => base_url('admin/client/kt_request_list'),        'permission' => ($user_type == 1 || check_permission('tab_kt_request_list'))],
-                    ['active_id' => 9,  'label' => lang('3D Design List'),                 'url' => base_url('admin/client/three_d_design_list'),    'permission' => ($user_type == 1 || check_permission('tab_design_3d_list'))],
-                    ['active_id' => 10, 'label' => lang('BOM / Cutting List'),           'url' => base_url('admin/client/bom_list'),               'permission' => ($user_type == 1 || check_permission('tab_bom_checklist_list'))],
-                    ['active_id' => 11, 'label' => lang('Purchase Request List'),          'url' => base_url('admin/client/purchase_request_list'),  'permission' => ($user_type == 1 || check_permission('tab_purchase_request_list'))],
-                    ['active_id' => 12, 'label' => lang('On Site Purchase Request List'),  'url' => base_url('admin/client/on_site_purchase_list'),  'permission' => ($user_type == 1 || check_permission('tab_onsite_purchase_request_list') || check_permission('site_dispatch') || check_permission('field_dispatch'))],
-                    ['active_id' => 13, 'label' => lang('Dispatch Items & Photos'),        'url' => base_url('admin/client/dispatch_list'),          'permission' => ($user_type == 1 || check_permission('tab_dispatch_items_photos'))],
-                    ['active_id' => 14, 'label' => lang('Loose Furniture List'),         'url' => base_url('admin/client/loose_furniture_list'),   'permission' => ($user_type == 1 || check_permission('tab_loose_furniture_list'))],
-                    ['active_id' => 15, 'label' => 'Monthly Payment Plan',                 'url' => base_url('admin/client/monthly_payment_plan'),   'permission' => ($user_type == 1 || check_permission('tab_monthly_payment_plan'))],
-                    ['active_id' => 16, 'label' => 'Payment Section',                      'url' => base_url('admin/client/payment_section'),        'permission' => ($user_type == 1 || check_permission('tab_payment_section'))],
-                ];
-
-                // Filter allowed tabs based on permissions
-                $allowed_tabs = array_values(array_filter($all_tabs_config, function ($t) {
-                    return !empty($t['permission']);
-                }));
-
                 $total_tabs = count($allowed_tabs);
-                $limit = 7;
+                $limit = 8;
                 $visible_tabs = [];
                 $more_tabs = [];
 
@@ -740,15 +968,24 @@ $deleted = can_action('4', 'deleted');
                                 <div style="font-size:13px; font-weight:700; color:#334155;">
                                     <i class="fa fa-users text-primary"></i> Client Records
                                 </div>
-                                <?php if (!empty($can_export_client)) { ?>
-                                <div class="btn-group btn-group-sm">
-                                    <button type="button" class="btn btn-success export-excel-trigger" title="Download Filtered Data as Excel" style="font-weight:600;">
-                                        <i class="fa fa-file-excel-o"></i> Excel
-                                    </button>
-                                    <button type="button" class="btn btn-danger export-pdf-trigger" title="Download Filtered Data as PDF" style="font-weight:600; background-color:#dc2626; border-color:#b91c1c;">
-                                        <i class="fa fa-file-pdf-o"></i> PDF
-                                    </button>
-                                </div>
+                                <?php if (!empty($can_export_client) || $user_type == 1) { ?>
+                                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                        <?php if ($user_type == 1) { ?>
+                                            <a href="<?= base_url('admin/client/boq_comparison') ?>" class="btn btn-sm btn-primary" title="Closed vs Current BOQ Comparison (Admin Only)" style="font-weight:600;">
+                                                <i class="fa fa-line-chart"></i> BOQ Comparison
+                                            </a>
+                                        <?php } ?>
+                                        <?php if (!empty($can_export_client)) { ?>
+                                            <div class="btn-group btn-group-sm">
+                                                <button type="button" class="btn btn-success export-excel-trigger" title="Download Filtered Data as Excel" style="font-weight:600;">
+                                                    <i class="fa fa-file-excel-o"></i> Excel
+                                                </button>
+                                                <button type="button" class="btn btn-danger export-pdf-trigger" title="Download Filtered Data as PDF" style="font-weight:600; background-color:#dc2626; border-color:#b91c1c;">
+                                                    <i class="fa fa-file-pdf-o"></i> PDF
+                                                </button>
+                                            </div>
+                                        <?php } ?>
+                                    </div>
                                 <?php } ?>
                             </div>
                             <table class="table table-striped DataTables bulk_table " id="DataTables" cellspacing="0"
@@ -768,14 +1005,14 @@ $deleted = can_action('4', 'deleted');
                                         <th><?= lang('name') ?> </th>
                                         <th><?= lang('Date') ?></th>
                                         <?php if ($assign_team->member_profile != 'Operation Team') { ?>
-                                            <?php if ($user_type == 1 || $designation_id  == 72 || $designation_id  == 45 || $designation_id  == 48  || $designation_id  == 49 || $designation_id  == 50 || $designation_id  == 54 || $designation_id  == 126 || $designation_id  == 152) {
+                                            <?php if ($user_type == 1 || $designation_id  == 72 || $designation_id  == 45 || $designation_id  == 48  || $designation_id  == 49 || $designation_id  == 50 || $designation_id  == 54 || $designation_id  == 126 || $designation_id  == 152 || $designation_id  == 153) {
                                             ?>
                                                 <th><?= lang('Freeze BOQ Amount') ?> </th>
                                             <?php } ?>
                                             <!-- <th><?= lang('Discount Modular') ?> </th>
                                     <th><?= lang('Discount Civil') ?> </th>-->
 
-                                            <?php if ($user_type == 1 || $designation_id  == 72 || $designation_id  == 45 || $designation_id  == 48  || $designation_id  == 49 || $designation_id  == 50 || $designation_id  == 152) { ?>
+                                            <?php if ($user_type == 1 || $designation_id  == 72 || $designation_id  == 45 || $designation_id  == 48  || $designation_id  == 49 || $designation_id  == 50 || $designation_id  == 152 || $designation_id  == 153) { ?>
                                                 <th><?= lang('Amount Recived') ?> </th>
                                             <?php } ?>
 
@@ -889,7 +1126,7 @@ $deleted = can_action('4', 'deleted');
     function syncKpiCardHighlights() {
         var op_status = $('#operation_status_filter').val();
         var d_from = $('#onboard_date_from').val();
-        var d_to   = $('#onboard_date_to').val();
+        var d_to = $('#onboard_date_to').val();
 
         $('.kpi-stat-card').removeClass('active-kpi');
         $('.quick-date-btn').removeClass('active-btn');
@@ -1210,21 +1447,21 @@ $deleted = can_action('4', 'deleted');
         var params = [];
 
         var kt_meeting_from = $('#kt_meeting_from').val();
-        var kt_meeting_to   = $('#kt_meeting_to').val();
-        var assign_user_id  = $('#assign_user_filter').val();
+        var kt_meeting_to = $('#kt_meeting_to').val();
+        var assign_user_id = $('#assign_user_filter').val();
         var site_validation_from = $('#site_validation_from').val();
-        var site_validation_to   = $('#site_validation_to').val();
-        var dispatch_date_from   = $('#dispatch_date_from').val();
-        var dispatch_date_to     = $('#dispatch_date_to').val();
+        var site_validation_to = $('#site_validation_to').val();
+        var dispatch_date_from = $('#dispatch_date_from').val();
+        var dispatch_date_to = $('#dispatch_date_to').val();
         var site_start_date_from = $('#site_start_date_from').val();
-        var site_start_date_to   = $('#site_start_date_to').val();
+        var site_start_date_to = $('#site_start_date_to').val();
         var hand_over_request_date_from = $('#hand_over_request_date_from').val();
-        var hand_over_request_date_to   = $('#hand_over_request_date_to').val();
+        var hand_over_request_date_to = $('#hand_over_request_date_to').val();
         var onboard_date_from = $('#onboard_date_from').val();
-        var onboard_date_to   = $('#onboard_date_to').val();
-        var payment_filter    = $('#payment_filter').val();
+        var onboard_date_to = $('#onboard_date_to').val();
+        var payment_filter = $('#payment_filter').val();
         var operation_status_filter = $('#operation_status_filter').val();
-        var region_filter     = $('#region_filter').val();
+        var region_filter = $('#region_filter').val();
 
         if (payment_filter) params.push("payment_filter=" + encodeURIComponent(payment_filter));
         if (operation_status_filter) params.push("operation_status_filter=" + encodeURIComponent(operation_status_filter));
@@ -1248,7 +1485,7 @@ $deleted = can_action('4', 'deleted');
             if (search_val) {
                 params.push("search=" + encodeURIComponent(search_val));
             }
-        } catch(e) {}
+        } catch (e) {}
 
         return params.join('&');
     }
@@ -2021,7 +2258,7 @@ $deleted = can_action('4', 'deleted');
 <div class="modal fade" id="clientInvoiceModal" tabindex="-1" role="dialog" aria-labelledby="clientInvoiceModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg" role="document" style="width: 860px; max-width: 95%;">
         <div class="modal-content" style="border-radius: 8px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.25);">
-            
+
             <div class="modal-header" style="background: linear-gradient(135deg, #1e293b, #0f172a); color: #fff; padding: 14px 20px;">
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="color: #fff; opacity: 0.85; font-size: 24px;">
                     <span aria-hidden="true">&times;</span>
@@ -2084,7 +2321,7 @@ $deleted = can_action('4', 'deleted');
                         </button>
                     </div>
                     <div class="panel-body" style="padding: 16px; background: #ffffff;">
-                        
+
                         <form id="cim_upload_form" enctype="multipart/form-data">
                             <input type="hidden" name="client_id" id="cim_client_id_val">
 
@@ -2200,7 +2437,9 @@ $deleted = can_action('4', 'deleted');
         $.ajax({
             url: base_url + 'admin/client/get_client_invoices_ajax',
             type: 'POST',
-            data: { client_id: clientId },
+            data: {
+                client_id: clientId
+            },
             dataType: 'json',
             success: function(res) {
                 if (res.success) {
@@ -2294,7 +2533,9 @@ $deleted = can_action('4', 'deleted');
         $.ajax({
             url: base_url + 'admin/client/delete_client_invoice_ajax',
             type: 'POST',
-            data: { invoice_id: invoiceId },
+            data: {
+                invoice_id: invoiceId
+            },
             dataType: 'json',
             success: function(res) {
                 if (res.success) {
@@ -2383,4 +2624,4 @@ $deleted = can_action('4', 'deleted');
             }
         });
     });
-</script>
+</script>

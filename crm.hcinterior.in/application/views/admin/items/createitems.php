@@ -28,6 +28,8 @@ if (!empty($created) || !empty($edited)) {
         </li>
         <li><a class="import" href="<?= base_url() ?>admin/items/import"><?= lang('import') . ' ' . lang('items') ?></a>
         </li>
+        <li class=""><a href="<?= base_url('admin/items/pricing_sessions') ?>"><i class="fa fa-calendar"></i> Pricing Sessions</a></li>
+        <li class=""><a href="<?= base_url('admin/items/session_item_pricing') ?>"><i class="fa fa-tags"></i> Session Pricing</a></li>
     </ul>
     <style type="text/css">
     .custom-bulk-button {
@@ -355,6 +357,58 @@ $category = $this->db
                                    ?>" name="unit_cost" required="">
                         </div>
                     </div>
+                    <?php
+                    $is_main_prod = (!empty($items_info) && $items_info->product_type == 'Main Product');
+                    ?>
+                    <div class="form-group" id="jo_price_group" style="<?= $is_main_prod ? '' : 'display:none;' ?>">
+                        <label class="col-lg-3 control-label">JO Price</label>
+                        <div class="col-lg-9">
+                            <input type="number" data-parsley-type="number" step="0.01" min="0" class="form-control" value="<?php
+                                   if (isset($items_info->jo_price)) {
+                                       echo $items_info->jo_price;
+                                   }
+                                   ?>" name="jo_price" id="jo_price_input" placeholder="0.00">
+                        </div>
+                    </div>
+
+                    <?php if (!empty($all_pricing_sessions)): ?>
+                    <div class="form-group" style="margin-top: 12px; margin-bottom: 16px;">
+                        <label class="col-lg-3 control-label">
+                            <i class="fa fa-calendar text-primary"></i> Session Pricing
+                            <br/><small class="text-muted" style="font-weight: normal; font-size: 11px;">Custom rate per year</small>
+                        </label>
+                        <div class="col-lg-9">
+                            <div class="panel panel-default" style="margin-bottom: 0; background: #fafbfc; border-color: #e2e8f0; border-radius: 4px;">
+                                <div class="panel-body" style="padding: 12px 15px;">
+                                    <div class="row">
+                                        <?php foreach ($all_pricing_sessions as $sess): 
+                                            $sess_val = isset($item_session_prices[$sess->session_code]) ? $item_session_prices[$sess->session_code] : (!empty($items_info->unit_cost) ? $items_info->unit_cost : '');
+                                        ?>
+                                            <div class="col-sm-6 col-md-3" style="margin-bottom: 10px;">
+                                                <label style="font-size: 12px; margin-bottom: 4px; display: block; color: #334155;">
+                                                    <strong><?= html_escape($sess->session_code) ?></strong>
+                                                    <?php if ($sess->is_current == 1): ?>
+                                                        <span class="badge bg-success" style="font-size: 9px; padding: 2px 4px; vertical-align: text-top;">Active</span>
+                                                    <?php endif; ?>
+                                                    <span class="text-muted" style="font-weight: normal; font-size: 11px;">(<?= html_escape($sess->session_name) ?>)</span>
+                                                </label>
+                                                <div class="input-group input-group-sm">
+                                                    <span class="input-group-addon" style="font-weight: bold; background: #f1f5f9; color: #555;">₹</span>
+                                                    <input type="number" step="0.01" min="0" class="form-control input-sm" 
+                                                           name="session_prices[<?= html_escape($sess->session_code) ?>]" 
+                                                           value="<?= $sess_val !== '' ? number_format((float)$sess_val, 2, '.', '') : '' ?>" 
+                                                           style="text-align: right; font-weight: 600;"
+                                                           placeholder="0.00">
+                                                </div>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                    <small class="text-muted" style="font-size: 11px;"><i class="fa fa-info-circle text-info"></i> Individual price for each session. If left empty, base Unit Price is used.</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <?php endif; ?>
                     <div class="form-group">
                         <label class="col-lg-3 control-label"><?= lang('unit') . ' ' . lang('type') ?></label>
                         <div class="col-lg-9">
@@ -626,6 +680,17 @@ $category = $this->db
                         </div>
                     </div>
 
+                    <div class="mt-lg">
+                        <label class="">JO Description</label>
+                        <div class="">
+                            <textarea name="jo_description" class="form-control" rows="4" placeholder="Enter Job Order Description"><?php
+                                    if (!empty($items_info->jo_description)) {
+                                        echo $items_info->jo_description;
+                                    }
+                                    ?></textarea>
+                        </div>
+                    </div>
+
                 </div>
             </form>
         </div>
@@ -754,6 +819,14 @@ $category = $this->db
         $('#product_type').on('change', function() {
             var type = $(this).val();
             $('#main_product_id, #sub_product_id, #child_product_id').closest('.form-group').hide();
+
+            // JO Price is only for Main Product
+            if (type === 'Main Product') {
+                $('#jo_price_group').slideDown();
+            } else {
+                $('#jo_price_group').slideUp();
+                $('#jo_price_input').val('0.00');
+            }
 
             if (type === 'Sub Product') {
                 $('#main_product_id').closest('.form-group').show();

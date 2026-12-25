@@ -190,8 +190,17 @@
         color: #ffffff !important;
     }
     .panel-custom > .panel-heading .panel-title,
-    .panel-custom > .panel-heading a {
+    .panel-custom > .panel-heading a:not(.btn) {
         color: #ffffff !important;
+    }
+    .panel-custom > .panel-heading a.btn-default {
+        background-color: #ffffff !important;
+        color: #1e293b !important;
+        border: 1px solid #cbd5e1 !important;
+    }
+    .panel-custom > .panel-heading a.btn-default:hover {
+        background-color: #f1f5f9 !important;
+        color: #0f172a !important;
     }
 
     /* DataTables & Responsive Tables */

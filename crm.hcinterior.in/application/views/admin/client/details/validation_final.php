@@ -143,7 +143,6 @@ $(document).on('click', '.preview-design', function(e) {
             <strong>
                 <?= lang('Modular Drawing') ?>
             </strong>
-            <button id="new_design" class="btn btn-xs pull-right b0">Add Modular Drawing</button>
         </div>
     </div>
     <?php
@@ -202,7 +201,6 @@ if (!empty($two_d_design)) {
                     <th>Modular Design File</th>
                     <th>Loose Furniture File</th>
                     <th><?= lang('Design Type') ?></th>
-                    <th><?= lang('URL') ?></th>
                     <th><?= lang('Status') ?></th>
                     <th><?= lang('Uploaded By') ?></th>
                     <th class="col-sm-2"><?= lang('date') ?> </th>
@@ -270,19 +268,7 @@ if (!empty($two_d_design)) {
                         ?>
                     </td>
 
-                    <td> <?= $design->design_type ?></a> </td>
-                                        <td>
-                                            <?php if (!empty($design->upload_url)) { 
-                                                $url = trim($design->upload_url);
-                                                $href = (preg_match('#^https?://#i', $url)) ? $url : 'http://' . $url;
-                                            ?>
-                                                <a href="<?= htmlspecialchars($href) ?>" target="_blank" class="btn btn-xs btn-info" title="<?= htmlspecialchars($url) ?>">
-                                                    <i class="fa fa-external-link"></i> View URL
-                                                </a>
-                                            <?php } else { ?>
-                                                <span class="text-muted">-</span>
-                                            <?php } ?>
-                                        </td>
+                    <td> <?= $design->design_type ?></td>
                                         <td>
     <span class="label label-<?= 
         $design->status == 'Approved' ? 'success' :

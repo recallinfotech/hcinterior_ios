@@ -10,6 +10,8 @@
     ->get('tbl_client_service_request')
     ->row();   // sirf ek record
 
+    $three_d_design = get_result('tbl_client_three_d_design', array('client_id' => $client_details->client_id));
+
 
     
  
@@ -39,26 +41,67 @@
     <div class="panel-body">
  
         <div class="request_box">
-            <?php if (empty($kt_request)) { ?>
-           
-
-            <div class="panel panel-default">
-                <div class="panel-body">
-                    <form action="<?= base_url('admin/client/new_client_request') ?>" method="post"
-                        class="form-horizontal">
+            <?php if (empty($kt_request) || $kt_request->status == 'Reject') { ?>
+            <div class="panel panel-default" style="border: 1px solid #dcdcdc; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 20px;">
+                <div class="panel-heading" style="background: #f7f9fa; font-weight: 600; color: #333; border-bottom: 1px solid #e5e5e5;">
+                    <i class="fa fa-pencil-square-o text-primary"></i> <?= lang('Create 3D Design Request') ?>
+                </div>
+                <div class="panel-body" style="padding: 20px;">
+                    <form action="<?= base_url('admin/client/new_client_request') ?>" method="post" enctype="multipart/form-data" class="form-horizontal">
 
                         <input type="hidden" name="client_id" value="<?= $client_details->client_id ?>">
                         <input type="hidden" name="request_type" value="3d Design">
 
-                        <div class="form-group">
-                            <label class="col-sm-3 control-label">
-                                Request Date <span class="text-danger">*</span>
-                            </label>
-                            <div class="col-sm-6">
-                                <input type="date" name="request_date" class="form-control" required>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-group" style="margin-left: 0; margin-right: 0;">
+                                    <label class="control-label" style="text-align: left; font-weight: 600; display: block; margin-bottom: 6px;">
+                                        3D Field (Google Drive Link) <span class="text-danger">*</span>
+                                    </label>
+                                    <div class="input-group">
+                                        <span class="input-group-addon"><i class="fa fa-google text-primary"></i></span>
+                                        <input type="text" name="drive_link" class="form-control" placeholder="https://drive.google.com/..." required>
+                                    </div>
+                                    <small class="text-muted"><i class="fa fa-info-circle"></i> Paste Google Drive link containing 3D requirements</small>
+                                </div>
                             </div>
-                            <div class="col-sm-3 text-right">
-                                <button class="btn btn-primary">
+
+                            <div class="col-md-6">
+                                <div class="form-group" style="margin-left: 0; margin-right: 0;">
+                                    <label class="control-label" style="text-align: left; font-weight: 600; display: block; margin-bottom: 6px;">
+                                        Type <span class="text-danger">*</span>
+                                    </label>
+                                    <select name="design_type" class="form-control" required>
+                                        <option value="Modular Design" selected>Modular Design</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-group" style="margin-left: 0; margin-right: 0;">
+                                    <label class="control-label" style="text-align: left; font-weight: 600; display: block; margin-bottom: 6px;">
+                                        Reference File Upload
+                                    </label>
+                                    <input type="file" name="reference_files[]" class="form-control" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.rar,.dwg">
+                                    <small class="text-muted"><i class="fa fa-paperclip"></i> Select reference files (Images, PDF, DWG, Zip, etc.)</small>
+                                </div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <div class="form-group" style="margin-left: 0; margin-right: 0;">
+                                    <label class="control-label" style="text-align: left; font-weight: 600; display: block; margin-bottom: 6px;">
+                                        Request Date <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="date" name="request_date" class="form-control" value="<?= date('Y-m-d') ?>" required>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row" style="margin-top: 10px;">
+                            <div class="col-md-12 text-right">
+                                <button type="submit" class="btn btn-primary" style="padding: 8px 24px; font-weight: 600;">
                                     <i class="fa fa-paper-plane"></i> Send Request
                                 </button>
                             </div>
@@ -67,64 +110,133 @@
                     </form>
                 </div>
             </div>
-            <?php  } ?>
+            <?php } ?>
 
 
             <?php if (!empty($kt_request)) { ?>
-
-           
-
-            <div class="row">
-                <div class="col-sm-4">
-                    <strong>Request Type</strong> :
-                    <span class="text-muted"><?php echo $kt_request->request_type;?></span>
+            <div class="panel panel-default" style="border: 1px solid #d9edf7; border-left: 4px solid #31708f; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 15px;">
+                <div class="panel-heading" style="background: #f4f8fa; font-weight: 600; color: #31708f; border-bottom: 1px solid #e1eef5;">
+                    <i class="fa fa-info-circle"></i> 3D Design Request Details
                 </div>
+                <div class="panel-body" style="padding: 15px 20px;">
+                    <div class="row" style="align-items: center;">
+                        <div class="col-sm-3 col-xs-6" style="margin-bottom: 10px;">
+                            <span class="text-muted" style="font-size: 12px; display: block;">Request Type</span>
+                            <strong style="font-size: 14px; color: #333;"><?= htmlspecialchars($kt_request->request_type) ?></strong>
+                        </div>
 
-                <div class="col-sm-4">
-                    <strong>Request Date</strong> :
-                    <?= date('d-m-Y', strtotime($kt_request->request_date)) ?>
-                </div>
+                        <div class="col-sm-3 col-xs-6" style="margin-bottom: 10px;">
+                            <span class="text-muted" style="font-size: 12px; display: block;">Type</span>
+                            <span class="label label-info" style="font-size: 12px; padding: 4px 8px;"><?= !empty($kt_request->design_type) ? htmlspecialchars($kt_request->design_type) : 'Modular Design' ?></span>
+                        </div>
 
-                <div class="col-sm-2">
-                    <strong>Status</strong> :
-                    <span class="label label-<?= 
-                    $kt_request->status == 'Approved' ? 'success' :
-                    ($kt_request->status == 'Reject' ? 'danger' : 'warning')
-                ?>">
-                        <?= $kt_request->status ?>
-                    </span>
+                        <div class="col-sm-2 col-xs-6" style="margin-bottom: 10px;">
+                            <span class="text-muted" style="font-size: 12px; display: block;">Request Date</span>
+                            <span style="font-weight: 600; color: #333;"><?= !empty($kt_request->request_date) ? date('d-m-Y', strtotime($kt_request->request_date)) : '-' ?></span>
+                        </div>
 
-                    <?php if($kt_request->status == 'Reject') { ?>
-                    <p> <?php echo $kt_request->remark;?>
-                    </p>
-                    <?php } ?>
+                        <div class="col-sm-2 col-xs-6" style="margin-bottom: 10px;">
+                            <span class="text-muted" style="font-size: 12px; display: block;">Status</span>
+                            <span class="label label-<?= 
+                                $kt_request->status == 'Approved' ? 'success' :
+                                ($kt_request->status == 'Reject' ? 'danger' : 'warning')
+                            ?>" style="font-size: 12px; padding: 4px 8px;">
+                                <?= $kt_request->status ?>
+                            </span>
+                        </div>
 
-
-                </div>
-                <div class="col-sm-2">
-                    <?php
-        $disabled = ($kt_request->status == 'Approved') ? 'disabled' : '';
-       // if ($user_type == 1 || $designation_id == 76 || $designation_id == 45) {
-        ?>
-                
-                 <?php if($user_type == 1  || check_permission('3d_design_edit')) { ?>
-                 <div class="text-right">
-                        <button class="btn btn-success approve_request_btn" data-toggle="modal"
-                            data-target="#approveHandOverModal" data-design_id="<?= $kt_request->id ?>"
-                            data-client_id="<?= $kt_request->client_id ?>" <?= $disabled ?>>
-                            <i class="fa fa-check"></i>
-                            Approve Request
-                        </button>
+                        <div class="col-sm-2 col-xs-12 text-right" style="margin-bottom: 10px;">
+                            <?php
+                            $disabled = ($kt_request->status == 'Approved') ? 'disabled' : '';
+                            if ($user_type == 1 || check_permission('3d_design_edit')) { ?>
+                                <button class="btn btn-success btn-sm approve_request_btn" data-toggle="modal"
+                                    data-target="#approveHandOverModal" data-design_id="<?= $kt_request->id ?>"
+                                    data-client_id="<?= $kt_request->client_id ?>" <?= $disabled ?>>
+                                    <i class="fa fa-check"></i> <?= ($kt_request->status == 'Approved') ? 'Approved' : 'Approve Request' ?>
+                                </button>
+                            <?php } ?>
+                        </div>
                     </div>
+
+                    <?php if ($kt_request->status == 'Reject') { ?>
+                        <div class="alert alert-danger" style="margin: 10px 0 5px; padding: 8px 12px;">
+                            <strong>Rejection Reason:</strong> <?= htmlspecialchars($kt_request->remark) ?>
+                        </div>
                     <?php } ?>
+
+                    <hr style="margin: 12px 0; border-top: 1px dashed #dcdcdc;">
+
+                    <!-- 3D Field Google Drive Link -->
+                    <div class="row" style="margin-bottom: 10px;">
+                        <div class="col-sm-12">
+                            <span class="text-muted" style="font-size: 12px; display: block; font-weight: 600; margin-bottom: 4px;">
+                                <i class="fa fa-google text-primary"></i> 3D Field (Google Drive Link):
+                            </span>
+                            <?php if (!empty($kt_request->drive_link)) { ?>
+                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <a href="<?= htmlspecialchars($kt_request->drive_link) ?>" target="_blank" class="btn btn-primary btn-sm" style="font-weight: 600;">
+                                        <i class="fa fa-external-link"></i> Open Google Drive Link
+                                    </a>
+                                    <span class="text-muted" style="word-break: break-all; font-size: 13px;">
+                                        <?= htmlspecialchars($kt_request->drive_link) ?>
+                                    </span>
+                                </div>
+                            <?php } else { ?>
+                                <span class="text-muted">Not Provided</span>
+                            <?php } ?>
+                        </div>
+                    </div>
+
+                    <!-- Reference Files -->
+                    <div class="row" style="margin-top: 10px;">
+                        <div class="col-sm-12">
+                            <span class="text-muted" style="font-size: 12px; display: block; font-weight: 600; margin-bottom: 6px;">
+                                <i class="fa fa-paperclip text-info"></i> Reference Files:
+                            </span>
+                            <?php
+                            $ref_files = !empty($kt_request->reference_file) ? json_decode($kt_request->reference_file, true) : [];
+                            if (!empty($ref_files) && is_array($ref_files)) {
+                            ?>
+                                <div class="row" style="margin: 0 -5px;">
+                                    <?php foreach ($ref_files as $r_file) {
+                                        $file_rel = $r_file['path'] ?? ('uploads/' . ($r_file['savedName'] ?? ''));
+                                        $file_url = base_url($file_rel);
+                                        $file_title = $r_file['fileName'] ?? ($r_file['savedName'] ?? 'Reference File');
+                                        $is_image_file = !empty($r_file['is_image']);
+                                    ?>
+                                        <div class="col-md-3 col-sm-4 col-xs-6" style="padding: 5px;">
+                                            <div style="border: 1px solid #e1e8ed; border-radius: 6px; padding: 10px; background: #fafbfc; text-align: center;">
+                                                <?php if ($is_image_file) { ?>
+                                                    <a href="<?= $file_url ?>" target="_blank" title="Click to view full image">
+                                                        <img src="<?= $file_url ?>" style="max-height: 80px; max-width: 100%; border-radius: 4px; object-fit: contain; margin-bottom: 6px;">
+                                                    </a>
+                                                <?php } else { ?>
+                                                    <div style="font-size: 38px; color: #7f8c8d; margin-bottom: 6px;">
+                                                        <i class="fa fa-file-text-o"></i>
+                                                    </div>
+                                                <?php } ?>
+                                                <div style="font-size: 12px; font-weight: 600; color: #333; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;" title="<?= htmlspecialchars($file_title) ?>">
+                                                    <?= htmlspecialchars($file_title) ?>
+                                                </div>
+                                                <?php if (!empty($r_file['size'])) { ?>
+                                                    <small class="text-muted" style="display: block; font-size: 11px; margin-bottom: 5px;"><?= $r_file['size'] ?> KB</small>
+                                                <?php } ?>
+                                                <a href="<?= $file_url ?>" target="_blank" download class="btn btn-default btn-xs" style="margin-top: 2px;">
+                                                    <i class="fa fa-download"></i> View / Download
+                                                </a>
+                                            </div>
+                                        </div>
+                                    <?php } ?>
+                                </div>
+                            <?php } else { ?>
+                                <span class="text-muted">No reference files uploaded</span>
+                            <?php } ?>
+                        </div>
+                    </div>
+
                 </div>
             </div>
-
-
-
-
-
-            <?php  } ?>
+            <?php } ?>
         </div>
 
     
@@ -220,7 +332,7 @@ $(document).on('change', '#request_status', function() {
 
 
 
-    <?php if($kt_request->status == 'Approved'){  ?>
+    <?php if (!empty($kt_request) || !empty($three_d_design)) {  ?>
  
  <section class="panel panel-custom">
     <div class="3d_design">
@@ -736,7 +848,11 @@ $(document).on('change', '#three_d_request_status', function() {
 
 
 </div>
-
+</section>
+<?php } else { ?>
+    <div class="alert alert-info text-center" style="margin-top: 15px; border-radius: 4px; padding: 15px;">
+        <i class="fa fa-info-circle fa-lg"></i> <strong>Please fill out and submit the 3D Design Request form above first to view references and upload 3D designs.</strong>
+    </div>
 <?php } ?>
 <style>
 #designPreviewModal .modal-dialog {

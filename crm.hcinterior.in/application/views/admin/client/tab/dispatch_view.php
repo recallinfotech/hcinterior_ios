@@ -9,16 +9,16 @@ $get_end_date   = $this->input->get('end_date', true);
 <div class="panel panel-custom" style="margin-top:10px">
     <div class="panel-heading">
         <div class="panel-title">
-            <strong>Dispatch Items & Photos List</strong>
+            <strong>Modular Dispatch List</strong>
         </div>
     </div>
 
     <div class="panel-body">
-        
+
         <!-- Filter Bar -->
         <form method="get" action="" class="form-horizontal mb-lg">
             <div class="row" style="margin-bottom: 15px;">
-                
+
                 <div class="col-md-2">
                     <label>Client ID</label>
                     <input type="text" name="client_id" class="form-control" placeholder="Search Client ID" value="<?= html_escape($get_client_id) ?>">
@@ -28,7 +28,7 @@ $get_end_date   = $this->input->get('end_date', true);
                     <label>Status</label>
                     <select name="status" class="form-control">
                         <option value="">All Status</option>
-                        <option value="Approved" <?= ($get_status == 'Approved') ? 'selected' : '' ?>>Approved</option>
+                        <option value="Approved" <?= ($get_status == 'Approved') ? 'selected' : '' ?>>Accepted</option>
                         <option value="Pending" <?= ($get_status == 'Pending') ? 'selected' : '' ?>>Pending</option>
                         <option value="Reject" <?= ($get_status == 'Reject') ? 'selected' : '' ?>>Reject</option>
                     </select>
@@ -67,7 +67,7 @@ $get_end_date   = $this->input->get('end_date', true);
                 <thead>
                     <tr>
                         <th>Client</th>
-                        <th>Item Name</th>
+                        <th>Lot Type</th>
                         <th>Images / Files</th>
                         <th>Status</th>
                         <th>Received Status</th>
@@ -77,25 +77,53 @@ $get_end_date   = $this->input->get('end_date', true);
                 <tbody>
                     <?php if (!empty($dispatch_list)): ?>
                         <?php foreach ($dispatch_list as $item): ?>
+                            <?php $full_addr = format_client_full_address($item, 'client_'); ?>
                             <tr>
-                                <td> 
-                            
-                             <a href="<?= base_url('admin/client/details/'.$item->client_id) ?>" target="_blank"> <?= html_escape($item->client_name) ?> (<?= html_escape($item->client_sr_id) ?>)
-                             </a></td>
+                                <td style="max-width: 280px;">
+                                    <a href="<?= base_url('admin/client/details/' . (int)$item->client_id . '/dispatch') ?>" target="_blank" style="font-weight: 600;">
+                                        <?= html_escape($item->client_name) ?><?= !empty($item->client_sr_id) ? ' (' . html_escape($item->client_sr_id) . ')' : '' ?>
+                                    </a>
+                                    <?php if (!empty($full_addr)): ?>
+                                        <div style="font-size: 11.5px; color: #475569; margin-top: 3px; line-height: 1.35;">
+                                            <i class="fa fa-map-marker text-primary"></i> <?= html_escape($full_addr) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <div style="font-size: 11px; color: #334155; margin-top: 4px; line-height: 1.4;">
+                                        <div>
+                                            <i class="fa fa-user-secret text-info"></i> <strong>Project Manager:</strong>
+                                            <?= !empty($item->assigned_pm) ? html_escape($item->assigned_pm) : '<span class="text-muted">-</span>' ?>
+                                        </div>
+                                        <div>
+                                            <i class="fa fa-user text-success"></i> <strong>Supervisor:</strong>
+                                            <?= !empty($item->assigned_supervisor) ? html_escape($item->assigned_supervisor) : '<span class="text-muted">-</span>' ?>
+                                        </div>
+                                    </div>
+                                </td>
 
 
-                                
-                                <td><strong><?= !empty($item->file_name) ? $item->file_name : '-' ?></strong></td>
+
+                                <td>
+                                    <strong><?= !empty($item->file_name) ? html_escape($item->file_name) : '-' ?></strong>
+                                    <?php if (!empty($item->modular_type)): ?>
+                                        <span class="label label-<?= ($item->modular_type === 'Full') ? 'success' : 'info' ?>" style="margin-left:5px; font-size:10px;">
+                                            <?= html_escape($item->modular_type) ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </td>
                                 <td>
                                     <?php
                                     $files = json_decode($item->upload_file);
                                     if (!empty($files)) {
                                         foreach ($files as $file) {
                                             $filePath = base_url($file->path);
-                                            if (!empty($file->is_image)) {
-                                                echo '<img src="'.$filePath.'" width="50" height="40" class="preview-design" data-path="'.$filePath.'" data-type="image" style="cursor:pointer; object-fit:cover; margin-right:5px; border:1px solid #ccc;">';
+                                            $fExt = strtolower(pathinfo((string)$file->path, PATHINFO_EXTENSION));
+                                            $fIsVid = !empty($file->is_video) || in_array($fExt, ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'], true);
+                                            if (!empty($file->is_image) || in_array($fExt, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true)) {
+                                                echo '<img src="' . $filePath . '" width="50" height="40" class="preview-design" data-path="' . $filePath . '" data-type="image" style="cursor:pointer; object-fit:cover; margin-right:5px; border:1px solid #ccc;">';
+                                            } elseif ($fIsVid) {
+                                                echo '<a href="javascript:void(0)" class="preview-design label label-primary" data-path="' . $filePath . '" data-type="video" style="margin-right:5px; background:#7c3aed;"><i class="fa fa-video-camera"></i> Video</a>';
                                             } else {
-                                                echo '<a href="javascript:void(0)" class="preview-design label label-info" data-path="'.$filePath.'" data-type="pdf" style="margin-right:5px;">'.$file->fileName.'</a>';
+                                                echo '<a href="javascript:void(0)" class="preview-design label label-info" data-path="' . $filePath . '" data-type="pdf" style="margin-right:5px;">' . $file->fileName . '</a>';
                                             }
                                         }
                                     } else {
@@ -105,7 +133,7 @@ $get_end_date   = $this->input->get('end_date', true);
                                 </td>
                                 <td>
                                     <span class="label label-<?= ($item->status == 'Approved') ? 'success' : (($item->status == 'Reject') ? 'danger' : 'warning') ?>">
-                                        <?= !empty($item->status) ? $item->status : 'Pending' ?>
+                                        <?= ($item->status == 'Approved') ? 'Accepted' : (!empty($item->status) ? html_escape($item->status) : 'Pending') ?>
                                     </span>
 
                                     <?php if ($item->status == 'Reject' && !empty($item->remark)): ?>
@@ -131,19 +159,47 @@ $get_end_date   = $this->input->get('end_date', true);
                                     <td colspan="6" style="padding: 5px 15px; background: #fafafa;">
                                         <small><strong>Queries / Remarks History:</strong></small>
                                         <?php foreach ($item->queries as $q): ?>
-                                            <div style="background:#ffebdf; padding:6px 10px; border-radius:4px; margin-top:4px; font-size:12px;">
-                                                <strong>Query:</strong> <?= $q->remarks ?> | 
-                                                <small>By: <?= $q->fullname ?? 'N/A' ?> (<?= date('d-m-Y h:i A', strtotime($q->created_date)) ?>)</small>
+                                            <?php $q_is_resolved = (!empty($q->status) && $q->status === 'Resolved'); ?>
+                                            <div style="background:<?= $q_is_resolved ? '#ecfdf5' : '#ffebdf' ?>; padding:6px 10px; border-radius:4px; margin-top:4px; font-size:12px; border:1px solid <?= $q_is_resolved ? '#bbf7d0' : '#fed7aa' ?>;">
+                                                <?php if (!empty($q->query_type)): ?>
+                                                    <span class="label label-danger" style="margin-right:6px;"><?= html_escape($q->query_type) ?></span>
+                                                <?php endif; ?>
+                                                <?php if ($q_is_resolved): ?>
+                                                    <span class="label label-success" style="margin-right:6px;">Resolved</span>
+                                                <?php else: ?>
+                                                    <span class="label label-warning" style="margin-right:6px;">Pending</span>
+                                                <?php endif; ?>
+                                                <?php if (!empty($q->box_no)): ?>
+                                                    <span style="margin-right:8px;"><strong><?= ($q->query_type === 'Validation Error / Additional Requirement') ? 'Box No / Area' : 'Box No' ?>:</strong> <?= html_escape($q->box_no) ?></span>
+                                                <?php endif; ?>
+                                                <?php if (!empty($q->received_size)): ?>
+                                                    <span style="margin-right:8px;"><strong>Received Size:</strong> <?= html_escape($q->received_size) ?></span>
+                                                <?php endif; ?>
+                                                <?php if (!empty($q->required_size)): ?>
+                                                    <span style="margin-right:8px;"><strong>Required Size:</strong> <?= html_escape($q->required_size) ?></span>
+                                                <?php endif; ?>
+                                                <?php if (!empty($q->reason_of_requirement)): ?>
+                                                    <div><strong>Reason:</strong> <?= html_escape($q->reason_of_requirement) ?></div>
+                                                <?php endif; ?>
+                                                <strong>Query:</strong> <?= html_escape($q->remarks) ?> |
+                                                <small>By: <?= html_escape($q->fullname ?? 'N/A') ?> (<?= date('d-m-Y h:i A', strtotime($q->created_date)) ?>)</small>
 
                                                 <?php if (!empty($q->file_name)): ?>
-                                                    <?php 
-                                                        $q_filePath = base_url('uploads/'.$q->file_name);
-                                                        $ext = pathinfo($q->file_name, PATHINFO_EXTENSION);
-                                                        $is_img = in_array(strtolower($ext), ['jpg','jpeg','png','gif','webp']);
+                                                    <?php
+                                                    $q_filePath = base_url('uploads/' . $q->file_name);
+                                                    $ext = strtolower(pathinfo($q->file_name, PATHINFO_EXTENSION));
+                                                    $is_img = in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
+                                                    $is_vid = in_array($ext, ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'], true);
                                                     ?>
                                                     <span style="margin-left: 10px;">
-                                                        <a href="javascript:void(0)" class="preview-design label label-primary" data-path="<?= $q_filePath ?>" data-type="<?= $is_img ? 'image' : 'pdf' ?>">View Attachment</a>
+                                                        <a href="javascript:void(0)" class="preview-design label <?= $is_vid ? 'label-info' : 'label-primary' ?>" data-path="<?= $q_filePath ?>" data-type="<?= $is_img ? 'image' : ($is_vid ? 'video' : 'pdf') ?>"><?= $is_vid ? 'View Video' : 'View Attachment' ?></a>
                                                     </span>
+                                                <?php endif; ?>
+                                                <?php if ($q_is_resolved && !empty($q->resolve_remarks)): ?>
+                                                    <div style="margin-top:4px; padding-top:4px; border-top:1px dashed #86efac; color:#14532d;">
+                                                        <strong>Resolution:</strong> <?= html_escape($q->resolve_remarks) ?>
+                                                        <small>(By: <?= html_escape($q->resolved_by_name ?? 'N/A') ?><?= !empty($q->resolved_at) ? ' | ' . date('d-m-Y h:i A', strtotime($q->resolved_at)) : '' ?>)</small>
+                                                    </div>
                                                 <?php endif; ?>
                                             </div>
                                         <?php endforeach; ?>
@@ -178,20 +234,22 @@ $get_end_date   = $this->input->get('end_date', true);
 </div>
 
 <script>
-$(document).on('click', '.preview-design', function() {
-    var filePath = $(this).data('path');
-    var fileType = $(this).data('type');
-    var html = '';
+    $(document).on('click', '.preview-design', function() {
+        var filePath = $(this).data('path');
+        var fileType = $(this).data('type');
+        var html = '';
 
-    if (fileType === 'image') {
-        html = '<img src="' + filePath + '" class="img-responsive" style="margin:0 auto; max-height: 500px;">';
-    } else if (filePath.toLowerCase().endsWith('.pdf')) {
-        html = '<iframe src="' + filePath + '" width="100%" height="500px"></iframe>';
-    } else {
-        html = '<a href="' + filePath + '" target="_blank" class="btn btn-primary">Download File</a>';
-    }
+        if (fileType === 'image') {
+            html = '<img src="' + filePath + '" class="img-responsive" style="margin:0 auto; max-height: 500px;">';
+        } else if (fileType === 'video' || /\.(mp4|mov|webm|avi|mkv|m4v|3gp)(\?|$)/i.test(filePath || '')) {
+            html = '<video src="' + filePath + '" controls autoplay style="width:100%; max-height: 500px; background:#000; border-radius:6px;"></video>';
+        } else if (filePath.toLowerCase().endsWith('.pdf')) {
+            html = '<iframe src="' + filePath + '" width="100%" height="500px"></iframe>';
+        } else {
+            html = '<a href="' + filePath + '" target="_blank" class="btn btn-primary">Download File</a>';
+        }
 
-    $('#designPreviewContent').html(html);
-    $('#designPreviewModal').modal('show');
-});
+        $('#designPreviewContent').html(html);
+        $('#designPreviewModal').modal('show');
+    });
 </script>

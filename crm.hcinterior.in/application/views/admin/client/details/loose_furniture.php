@@ -34,10 +34,10 @@
 
     ?>
  
-<?php if (empty($dispatch_request) || $dispatch_request->dispatch_type != 'Full') { ?>
+<?php if (empty($dispatch_request)) { ?>
 
 <div class="alert alert-warning text-center" style="margin:20px;">
-    <strong>Please Proceed to Full Dispatch</strong>
+    <strong>Please Proceed to Dispatch Request</strong>
 </div>
 
 <?php return; } ?>

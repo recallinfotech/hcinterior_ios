@@ -7,9 +7,10 @@
 
     <!-- iOS Notch & Input Zoom Fix Styles -->
     <style>
-      /* Safe Area padding for iPhone Notch / Dynamic Island */
+      /* Keep body edge-to-edge while HeaderBar and LoginPage handle top notch / Dynamic Island inset */
       body {
-        padding-top: env(safe-area-inset-top);
+        background-color: #09090b;
+        padding-top: 0;
         padding-bottom: 0;
         padding-left: env(safe-area-inset-left);
         padding-right: env(safe-area-inset-right);

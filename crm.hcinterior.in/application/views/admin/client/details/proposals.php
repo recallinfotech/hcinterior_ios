@@ -39,16 +39,74 @@ $is_designer = $this->db
     ->row();
 
 $can_edit_designer = !empty($is_designer);
+$is_modular_final = is_modular_drawing_final($client_details->client_id);
+$is_boq_unlocked_by_admin = is_boq_edit_unlocked_by_admin($client_details->client_id);
+$is_boq_locked = ($is_modular_final && !$is_boq_unlocked_by_admin && $user_type != 1);
+
+$boq_toggled_by_name = '';
+$boq_toggled_at_str  = '';
+if (!empty($client_details->boq_edit_toggled_by)) {
+    $tb_row = $this->db->select('fullname')->where('user_id', (int)$client_details->boq_edit_toggled_by)->get('tbl_account_details')->row();
+    if (!empty($tb_row->fullname)) {
+        $boq_toggled_by_name = $tb_row->fullname;
+    }
+}
+if (!empty($client_details->boq_edit_toggled_at)) {
+    $boq_toggled_at_str = date('d-m-Y h:i A', strtotime($client_details->boq_edit_toggled_at));
+}
 ?>
         
         
         <div class="panel panel-custom">
-    <div class="panel-heading">
-        <div class="panel-title">
+    <div class="panel-heading" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div class="panel-title" style="margin:0;">
             <?= lang('all_proposals') ?>
         </div>
+        <?php if ($user_type == 1 && $is_modular_final) { ?>
+            <form action="<?= base_url('admin/client/toggle_boq_edit/' . (int) $client_details->client_id) ?>" method="post" style="margin:0;">
+                <input type="hidden" name="client_id" value="<?= (int) $client_details->client_id ?>">
+                <?php if ($is_boq_unlocked_by_admin) { ?>
+                    <input type="hidden" name="allow_boq_edit" value="0">
+                    <button type="submit"
+                            class="btn btn-xs btn-danger"
+                            onclick="return confirm('Lock BOQ Edit for this client again? After locking, only Admin can edit the BOQ.');">
+                        <i class="fa fa-lock"></i> Close / Lock BOQ Edit
+                    </button>
+                <?php } else { ?>
+                    <input type="hidden" name="allow_boq_edit" value="1">
+                    <button type="submit"
+                            class="btn btn-xs btn-success"
+                            onclick="return confirm('Allow users with BOQ Edit (boq_with_price_edit) permission to edit BOQ for this client?');">
+                        <i class="fa fa-unlock"></i> Allow BOQ Edit (Unlock Team)
+                    </button>
+                <?php } ?>
+            </form>
+        <?php } ?>
     </div>
     <div class="panel-body">
+        <?php if ($is_boq_locked) { ?>
+            <div class="alert alert-warning" style="margin-bottom: 15px;">
+                <i class="fa fa-lock"></i>
+                <strong>BOQ Locked:</strong> Modular Drawing is marked as <strong>Final Design</strong>. Only Admin can change the BOQ (unless unlocked by Admin).
+            </div>
+        <?php } elseif ($is_modular_final && $is_boq_unlocked_by_admin) { ?>
+            <div class="alert alert-success" style="margin-bottom: 15px;">
+                <i class="fa fa-unlock"></i>
+                <strong>BOQ Edit Enabled by Admin:</strong> Modular Drawing is marked as <strong>Final Design</strong>, and Admin has unlocked BOQ editing for this client
+                (users with <code>boq_with_price_edit</code> permission can edit).
+                <?php if (!empty($boq_toggled_by_name) || !empty($boq_toggled_at_str)) { ?>
+                    <small style="display:block; margin-top:3px;">
+                        Unlocked <?= !empty($boq_toggled_by_name) ? 'by <strong>' . html_escape($boq_toggled_by_name) . '</strong>' : '' ?>
+                        <?= !empty($boq_toggled_at_str) ? 'on ' . html_escape($boq_toggled_at_str) : '' ?>
+                    </small>
+                <?php } ?>
+            </div>
+        <?php } elseif ($is_modular_final) { ?>
+            <div class="alert alert-info" style="margin-bottom: 15px;">
+                <i class="fa fa-info-circle"></i>
+                Modular Drawing is marked as <strong>Final Design</strong>. BOQ modifications are currently restricted to Admin only — use <strong>Allow BOQ Edit (Unlock Team)</strong> above when needed.
+            </div>
+        <?php } ?>
         <div class="table-responsive">
             <table class="table table-striped " id="datatable_action" cellspacing="0" width="100%">
                 <thead>
@@ -143,7 +201,12 @@ if (!empty($all_proposals_info)) {
 ?>
 <tr>
     <td><?= $v_proposals->ref_no ?></td>
-    <td><?= strftime(config_item('date_format'), strtotime($v_proposals->proposal_date)) ?></td>
+    <td><?php 
+        $display_date = (!empty($v_proposals->updated_at) && $v_proposals->updated_at != '0000-00-00 00:00:00') 
+            ? $v_proposals->updated_at 
+            : $v_proposals->proposal_date;
+        echo !empty($display_date) ? date('d-m-Y', strtotime($display_date)) : '-';
+    ?></td>
     <td><?= $v_proposals->phone ?></td>
 
      <?php if($user_type == 1 ||  check_permission('boq_with_price_view') || $show_action){ ?>
@@ -159,7 +222,7 @@ if (!empty($all_proposals_info)) {
 
     <td>
 
-      <?php if($user_type == 1 || check_permission('boq_with_price_edit')) { ?>
+      <?php if (!$is_boq_locked && ($user_type == 1 || check_permission('boq_with_price_edit'))) { ?>
 
           <a href="javascript:void(0)" 
    class="btn btn-xs btn-primary open-session-modal"
@@ -184,11 +247,17 @@ if (!empty($all_proposals_info)) {
             <i class="fa fa-file-pdf-o"></i>
  </a>
  
- <?= btn_view('admin/proposals/pdf/generate_pdf//'.$v_proposals->id.'/'.$client_details->client_id) ?>
+ <a href="<?= base_url('admin/proposals/view/proposal/' . $v_proposals->id) ?>"
+    class="btn btn-xs btn-info"
+    title="View Proposal"
+    target="_blank">
+     <i class="fa fa-eye"></i>
+ </a>
 
-
+ <?php if (!$is_boq_locked) { ?>
  <?= btn_delete('admin/proposals/delete/delete_proposals/' . $v_proposals->id) ?>
-<?php  if($v_proposals->exclusive_product) { ?>
+ <?php } ?>
+<?php  if (!$is_boq_locked && $v_proposals->exclusive_product) { ?>
                 <a href="#" 
     class="btn btn-xs btn-warning open-exclusive-modal" 
     data-proposal-id="<?php echo $v_proposals->id;?>" 
@@ -283,8 +352,12 @@ if (!empty($all_proposals_info)) {
                                    ><?= $v_proposals->ref_no ?></a>
                           
                             </td>
-                            <td><?= strftime(config_item('date_format'), strtotime($v_proposals->proposal_date)) ?>
-                            </td>
+                            <td><?php 
+                                $old_display_date = (!empty($v_proposals->updated_at) && $v_proposals->updated_at != '0000-00-00 00:00:00') 
+                                    ? $v_proposals->updated_at 
+                                    : $v_proposals->proposal_date;
+                                echo !empty($old_display_date) ? date('d-m-Y', strtotime($old_display_date)) : '-';
+                            ?></td>
                            
                             <td><?= $v_proposals->phone ?>  </td>
                            <?php if($user_type == 1 ||  check_permission('boq_with_price_view') || $show_action){ ?>
@@ -303,7 +376,7 @@ if (!empty($all_proposals_info)) {
  
 
                                    <?php // if($user_type == 1  || $can_edit_designer){ ?>
-                                   <?php if($user_type == 1 || check_permission('boq_with_price_edit')) { ?>
+                                   <?php if (!$is_boq_locked && ($user_type == 1 || check_permission('boq_with_price_edit'))) { ?>
 
 
                                   <a href="javascript:void(0)" 
@@ -329,9 +402,17 @@ if (!empty($all_proposals_info)) {
             <i class="fa fa-file-pdf-o"></i>
  </a>
  
- <?= btn_view('admin/proposals/pdf/generate_pdf/'.$v_proposals->id.'/'.$client_details->client_id) ?>
+ <a href="<?= base_url('admin/proposals/view/proposal/' . $v_proposals->id) ?>"
+    class="btn btn-xs btn-info"
+    title="View Proposal"
+    target="_blank">
+     <i class="fa fa-eye"></i>
+ </a>
+
+ <?php if (!$is_boq_locked) { ?>
  <?= btn_delete('admin/proposals/delete/delete_proposals/' . $v_proposals->id) ?>
-<?php  if($v_proposals->exclusive_product) { ?>
+ <?php } ?>
+<?php  if (!$is_boq_locked && $v_proposals->exclusive_product) { ?>
                 <a href="#" 
     class="btn btn-xs btn-warning open-exclusive-modal" 
     data-proposal-id="<?php echo $v_proposals->id;?>" 
@@ -380,9 +461,6 @@ if (!empty($all_proposals_info)) {
     </div>
 </div>
 
-
-
-
 <script type="text/javascript">
 function slideToggle($id) {
     $('#quick_state').attr('data-original-title', '<?= lang('view_quick_state') ?>');
@@ -395,7 +473,7 @@ $(document).ready(function() {
     ins_data(base_url + 'admin/proposals/proposals_state_report');
 });
 
-
+<?php if (!$is_boq_locked) { ?>
  $(document).ready(function () {
 
   // Open modal and load data
@@ -458,7 +536,7 @@ $(document).ready(function() {
             alert('Products saved successfully!');
             $('#exclusive_product').modal('hide');
           } else {
-            alert('Error saving data');
+            alert(data.message || 'Error saving data');
           }
         } catch (e) {
           alert('Invalid response');
@@ -529,10 +607,12 @@ $(document).on('click', '#continueEdit', function (e) {
 
     window.location.href = url;
 });
+<?php } ?>
 
 </script>
 
 
+<?php if (!$is_boq_locked) { ?>
  <div class="modal fade" id="exclusive_product" tabindex="-1" role="dialog" aria-labelledby="myModalLabel">
   <div class="modal-dialog modal-lg" role="document">
     <div class="modal-content">
@@ -590,23 +670,39 @@ $(document).on('click', '#continueEdit', function (e) {
     <div class="modal-content">
       
       <div class="modal-header">
+        <button type="button" class="close" data-dismiss="modal">&times;</button>
         <h4>Select Session</h4>
       </div>
 
       <div class="modal-body">
-        <label>
-          <input type="radio" name="session_year" value="2026" checked> New Price (2026-27)
-        </label><br>
-
-        <label>
-          <input type="radio" name="session_year" value="2025"> Old Price (2025-26)
-        </label>
+        <?php 
+        $pricing_sessions = $this->db->where('status', 1)->order_by('sort_order', 'ASC')->get('tbl_pricing_sessions')->result();
+        if (!empty($pricing_sessions)) {
+            foreach ($pricing_sessions as $idx => $ps) {
+        ?>
+            <label style="font-weight: normal; margin-bottom: 8px; cursor: pointer;">
+              <input type="radio" name="session_year" value="<?= html_escape($ps->session_code) ?>" <?= ($ps->is_current == 1 || $idx == 0) ? 'checked' : '' ?>> 
+              <?= html_escape($ps->session_name) ?>
+            </label><br>
+        <?php 
+            }
+        } else { 
+        ?>
+            <label>
+              <input type="radio" name="session_year" value="2026" checked> New Price (2026-27)
+            </label><br>
+            <label>
+              <input type="radio" name="session_year" value="2025"> Old Price (2025-26)
+            </label>
+        <?php } ?>
       </div>
 
       <div class="modal-footer">
-        <button class="btn btn-primary"  type="button" id="continueEdit">Continue</button>
+        <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" type="button" id="continueEdit">Continue</button>
       </div>
 
     </div>
   </div>
 </div>
+<?php } ?>

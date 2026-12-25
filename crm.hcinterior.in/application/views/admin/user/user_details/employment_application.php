@@ -98,13 +98,37 @@ $fam_list = !empty($form_info->family_details) ? json_decode($form_info->family_
             </div>
         </div>
 
+        <?php
+        $pres_line1 = trim((string)($form_info->present_address ?? ($profile_info->present_address ?? '')));
+        $pres_meta = implode(', ', array_filter([
+            trim((string)($form_info->present_area ?? '')),
+            trim((string)($form_info->present_city ?? '')),
+            trim((string)($form_info->present_state ?? ''))
+        ]));
+        if (!empty($form_info->present_pincode)) {
+            $pres_meta .= ($pres_meta !== '' ? ' - ' : '') . trim((string)$form_info->present_pincode);
+        }
+
+        $perm_line1 = trim((string)($form_info->permanent_address ?? ''));
+        $perm_meta = implode(', ', array_filter([
+            trim((string)($form_info->permanent_area ?? '')),
+            trim((string)($form_info->permanent_city ?? '')),
+            trim((string)($form_info->permanent_state ?? ''))
+        ]));
+        if (!empty($form_info->permanent_pincode)) {
+            $perm_meta .= ($perm_meta !== '' ? ' - ' : '') . trim((string)$form_info->permanent_pincode);
+        }
+        ?>
         <!-- Addresses -->
         <div class="row" style="margin-bottom: 20px;">
             <div class="col-sm-6">
                 <div style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;">
-                    <div style="font-weight: 700; font-size: 12px; color: #0f172a; margin-bottom: 4px;">Present Address:</div>
+                    <div style="font-weight: 700; font-size: 12px; color: #0f172a; margin-bottom: 4px;">Present Address (complete address with pin code):</div>
                     <div style="font-size: 12px; color: #334155;">
-                        <?= nl2br(html_escape($form_info->present_address ?? ($profile_info->present_address ?? 'N/A'))) ?>
+                        <?= $pres_line1 !== '' ? nl2br(html_escape($pres_line1)) : 'N/A' ?>
+                        <?php if ($pres_meta !== ''): ?>
+                            <div style="margin-top: 2px;"><?= html_escape($pres_meta) ?></div>
+                        <?php endif; ?>
                     </div>
                     <div style="font-size: 11px; margin-top: 4px; color: #64748b;">
                         <strong>Contact:</strong> <?= html_escape($form_info->present_contact_no ?? ($profile_info->mobile ?? 'N/A')) ?>
@@ -113,9 +137,16 @@ $fam_list = !empty($form_info->family_details) ? json_decode($form_info->family_
             </div>
             <div class="col-sm-6">
                 <div style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;">
-                    <div style="font-weight: 700; font-size: 12px; color: #0f172a; margin-bottom: 4px;">Permanent Address:</div>
+                    <div style="font-weight: 700; font-size: 12px; color: #0f172a; margin-bottom: 4px;">Permanent Address (complete address with pin code):</div>
                     <div style="font-size: 12px; color: #334155;">
-                        <?= !empty($form_info->permanent_address) ? nl2br(html_escape($form_info->permanent_address)) : '<span class="text-muted">Same as present / Not provided</span>' ?>
+                        <?php if ($perm_line1 !== '' || $perm_meta !== ''): ?>
+                            <?= $perm_line1 !== '' ? nl2br(html_escape($perm_line1)) : '' ?>
+                            <?php if ($perm_meta !== ''): ?>
+                                <div style="margin-top: 2px;"><?= html_escape($perm_meta) ?></div>
+                            <?php endif; ?>
+                        <?php else: ?>
+                            <span class="text-muted">Same as present / Not provided</span>
+                        <?php endif; ?>
                     </div>
                     <div style="font-size: 11px; margin-top: 4px; color: #64748b;">
                         <strong>Contact:</strong> <?= html_escape($form_info->permanent_contact_no ?? 'N/A') ?>
@@ -137,12 +168,17 @@ $fam_list = !empty($form_info->family_details) ? json_decode($form_info->family_
                     <i class="fa fa-credit-card text-success"></i> PAN Card File
                 </a>
             <?php endif; ?>
+            <?php if (!empty($form_info->driving_license_doc)): ?>
+                <a href="<?= base_url($form_info->driving_license_doc) ?>" target="_blank" class="btn btn-xs btn-default" style="border-radius: 4px;">
+                    <i class="fa fa-id-card-o text-info"></i> Driving License File
+                </a>
+            <?php endif; ?>
             <?php if (!empty($form_info->signature_doc)): ?>
                 <a href="<?= base_url($form_info->signature_doc) ?>" target="_blank" class="btn btn-xs btn-default" style="border-radius: 4px;">
                     <i class="fa fa-pencil text-warning"></i> Signature
                 </a>
             <?php endif; ?>
-            <?php if (empty($form_info->aadhaar_card_doc) && empty($form_info->pan_card_doc) && empty($form_info->signature_doc)): ?>
+            <?php if (empty($form_info->aadhaar_card_doc) && empty($form_info->pan_card_doc) && empty($form_info->driving_license_doc) && empty($form_info->signature_doc)): ?>
                 <span class="text-muted" style="font-size: 11px;">No documents attached yet.</span>
             <?php endif; ?>
         </div>

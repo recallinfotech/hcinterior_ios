@@ -141,8 +141,47 @@ class Employment_applications extends Admin_Controller
             }
         }
 
+        $data['office_places'] = $this->get_company_office_places();
         $data['subview'] = $this->load->view('admin/user/edit_employment_application', $data, true);
         $this->load->view('admin/_layout_main', $data);
+    }
+
+    /**
+     * Build ordered list of company office names & addresses for declaration place dropdown
+     */
+    private function get_company_office_places()
+    {
+        $office_places = [];
+
+        if ($this->db->table_exists('tbl_office_locations')) {
+            $offices = $this->db->where('status', 1)
+                ->order_by('is_default DESC, id ASC')
+                ->get('tbl_office_locations')
+                ->result();
+
+            foreach ($offices as $off) {
+                $loc_name = trim((string)($off->location_name ?? ''));
+                $loc_addr = trim((string)($off->address ?? ''));
+
+                if ($loc_name !== '' && $loc_addr !== '' && strcasecmp($loc_name, $loc_addr) !== 0) {
+                    $label = $loc_name . ' - ' . $loc_addr;
+                } elseif ($loc_name !== '') {
+                    $label = $loc_name;
+                } else {
+                    $label = $loc_addr;
+                }
+
+                if ($label !== '' && !in_array($label, $office_places, true)) {
+                    $office_places[] = $label;
+                }
+            }
+        }
+
+        if (empty($office_places)) {
+            $office_places = ['HC Interior Head Office, Noida - Head Office Campus, Noida'];
+        }
+
+        return $office_places;
     }
 
     /**
@@ -163,25 +202,20 @@ class Employment_applications extends Admin_Controller
             @mkdir(FCPATH . $upload_dir, 0777, true);
         }
 
-        $photograph_path = !empty($existing->photograph) ? $existing->photograph : '';
-        $aadhaar_doc_path = !empty($existing->aadhaar_card_doc) ? $existing->aadhaar_card_doc : '';
-        $pan_doc_path = !empty($existing->pan_card_doc) ? $existing->pan_card_doc : '';
-        $signature_path = !empty($existing->signature_doc) ? $existing->signature_doc : '';
-
-        // Handle file uploads
-        foreach (['photograph', 'aadhaar_card_doc', 'pan_card_doc', 'signature_doc'] as $fld) {
+        $doc_fields = ['photograph', 'aadhaar_card_doc', 'pan_card_doc', 'driving_license_doc', 'signature_doc'];
+        $doc_paths = [];
+        foreach ($doc_fields as $fld) {
+            $doc_paths[$fld] = !empty($existing->{$fld}) ? $existing->{$fld} : '';
             if (!empty($_FILES[$fld]['name'])) {
                 $ext = pathinfo($_FILES[$fld]['name'], PATHINFO_EXTENSION);
                 $file_name = 'kyc_' . $fld . '_' . $user_id . '_' . time() . '.' . $ext;
                 $target = FCPATH . $upload_dir . $file_name;
                 if (move_uploaded_file($_FILES[$fld]['tmp_name'], $target)) {
-                    if ($fld === 'photograph') $photograph_path = $upload_dir . $file_name;
-                    if ($fld === 'aadhaar_card_doc') $aadhaar_doc_path = $upload_dir . $file_name;
-                    if ($fld === 'pan_card_doc') $pan_doc_path = $upload_dir . $file_name;
-                    if ($fld === 'signature_doc') $signature_path = $upload_dir . $file_name;
+                    $doc_paths[$fld] = $upload_dir . $file_name;
                 }
             }
         }
+        $photograph_path = $doc_paths['photograph'];
 
         // Education array
         $edu_arr = [];
@@ -264,35 +298,64 @@ class Employment_applications extends Admin_Controller
 
         $status = $this->input->post('status', true) ?: 'approved';
 
+        $fresher_exp_post = $this->input->post('fresher_experience', true);
+        $total_exp_post   = $this->input->post('total_experience_years', true);
+        $dom_post         = $this->input->post('date_of_marriage', true);
+        $spouse_post      = $this->input->post('spouse_name', true);
+        $hw_post          = $this->input->post('height_weight', true);
+
+        $present_address  = trim((string)$this->input->post('present_address', true));
+        $present_area     = trim((string)$this->input->post('present_area', true));
+        $present_city     = trim((string)$this->input->post('present_city', true));
+        $present_pincode  = trim((string)$this->input->post('present_pincode', true));
+        $present_state    = trim((string)$this->input->post('present_state', true));
+        $permanent_address = trim((string)$this->input->post('permanent_address', true));
+        $permanent_area    = trim((string)$this->input->post('permanent_area', true));
+        $permanent_city    = trim((string)$this->input->post('permanent_city', true));
+        $permanent_pincode = trim((string)$this->input->post('permanent_pincode', true));
+        $permanent_state   = trim((string)$this->input->post('permanent_state', true));
+
+        $fresher_exp_val = ($fresher_exp_post !== null) ? ($fresher_exp_post ?: 'Fresher') : ($existing->fresher_experience ?? 'Fresher');
+        $is_fresher_submit = ($fresher_exp_val === 'Fresher');
+
         $save_data = [
             'user_id'                   => $user_id,
             'father_mob_no'             => $this->input->post('father_mob_no', true),
-            'fresher_experience'        => $this->input->post('fresher_experience', true) ?: 'Fresher',
-            'total_experience_years'    => $this->input->post('total_experience_years', true),
-            'last_salary'               => $this->input->post('last_salary', true),
-            'present_salary'            => $this->input->post('present_salary', true),
+            'fresher_experience'        => $fresher_exp_val,
+            'total_experience_years'    => $is_fresher_submit ? '' : (($total_exp_post !== null) ? $total_exp_post : ($existing->total_experience_years ?? '')),
+            'last_salary'               => $is_fresher_submit ? '' : (string)$this->input->post('last_salary', true),
+            'present_salary'            => trim((string)$this->input->post('present_salary', true)),
             'aadhaar_no'                => $this->input->post('aadhaar_no', true),
             'pan_no'                    => $this->input->post('pan_no', true),
-            'date_of_marriage'          => $this->input->post('date_of_marriage', true) ?: null,
-            'spouse_name'               => $this->input->post('spouse_name', true),
+            'date_of_marriage'          => ($dom_post !== null) ? ($dom_post ?: null) : ($existing->date_of_marriage ?? null),
+            'spouse_name'               => ($spouse_post !== null) ? $spouse_post : ($existing->spouse_name ?? ''),
             'blood_group'               => $this->input->post('blood_group', true),
-            'height_weight'             => $this->input->post('height_weight', true),
-            'present_address'           => $this->input->post('present_address', true),
+            'height_weight'             => ($hw_post !== null) ? $hw_post : ($existing->height_weight ?? ''),
+            'present_address'           => $present_address,
+            'present_area'              => $present_area,
+            'present_city'              => $present_city,
+            'present_pincode'           => $present_pincode,
+            'present_state'             => $present_state,
             'present_contact_no'        => $this->input->post('present_contact_no', true),
-            'permanent_address'         => $this->input->post('permanent_address', true),
+            'permanent_address'         => $permanent_address,
+            'permanent_area'            => $permanent_area,
+            'permanent_city'            => $permanent_city,
+            'permanent_pincode'         => $permanent_pincode,
+            'permanent_state'           => $permanent_state,
             'permanent_contact_no'      => $this->input->post('permanent_contact_no', true),
             'relative_friend_in_company'=> $this->input->post('relative_friend_in_company', true),
             'previously_applied'        => $this->input->post('previously_applied', true),
-            'photograph'                => $photograph_path,
-            'aadhaar_card_doc'          => $aadhaar_doc_path,
-            'pan_card_doc'              => $pan_doc_path,
-            'signature_doc'             => $signature_path,
+            'photograph'                => $doc_paths['photograph'],
+            'aadhaar_card_doc'          => $doc_paths['aadhaar_card_doc'],
+            'pan_card_doc'              => $doc_paths['pan_card_doc'],
+            'driving_license_doc'       => $doc_paths['driving_license_doc'],
+            'signature_doc'             => $doc_paths['signature_doc'],
             'educational_qualifications'=> json_encode($edu_arr),
             'professional_references'   => json_encode($ref_arr),
             'family_details'            => json_encode($fam_arr),
             'work_experience'           => json_encode($exp_arr),
             'declaration_date'          => $this->input->post('declaration_date', true) ?: date('Y-m-d'),
-            'declaration_place'         => $this->input->post('declaration_place', true) ?: 'Noida',
+            'declaration_place'         => trim((string)$this->input->post('declaration_place', true)) ?: ($this->get_company_office_places()[0] ?? 'Noida'),
             'status'                    => $status,
             'updated_at'                => date('Y-m-d H:i:s')
         ];
@@ -319,8 +382,14 @@ class Employment_applications extends Admin_Controller
         if (!empty($gender)) $acc_updates['gender'] = $gender;
         $marital = $this->input->post('marital_status', true);
         if (!empty($marital)) $acc_updates['maratial_status'] = $marital;
-        $pres_addr = $this->input->post('present_address', true);
-        if (!empty($pres_addr)) $acc_updates['present_address'] = $pres_addr;
+        $pres_parts = array_filter([$present_address, $present_area, $present_city, $present_state], function ($v) {
+            return $v !== '';
+        });
+        $full_present_addr = implode(', ', $pres_parts);
+        if ($present_pincode !== '') {
+            $full_present_addr .= ($full_present_addr !== '' ? ' - ' : '') . $present_pincode;
+        }
+        if (!empty($full_present_addr)) $acc_updates['present_address'] = $full_present_addr;
         $mobile = $this->input->post('candidate_mobile', true);
         if (!empty($mobile)) $acc_updates['mobile'] = $mobile;
         if (!empty($photograph_path)) $acc_updates['avatar'] = $photograph_path;

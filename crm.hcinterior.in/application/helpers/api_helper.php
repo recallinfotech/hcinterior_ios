@@ -127,21 +127,30 @@ function ensure_application_form_table()
       `blood_group` varchar(20) DEFAULT '',
       `height_weight` varchar(50) DEFAULT '',
       `present_address` text DEFAULT NULL,
+      `present_area` varchar(150) DEFAULT '',
+      `present_city` varchar(100) DEFAULT '',
+      `present_pincode` varchar(20) DEFAULT '',
+      `present_state` varchar(100) DEFAULT '',
       `present_contact_no` varchar(50) DEFAULT '',
       `permanent_address` text DEFAULT NULL,
+      `permanent_area` varchar(150) DEFAULT '',
+      `permanent_city` varchar(100) DEFAULT '',
+      `permanent_pincode` varchar(20) DEFAULT '',
+      `permanent_state` varchar(100) DEFAULT '',
       `permanent_contact_no` varchar(50) DEFAULT '',
       `relative_friend_in_company` text DEFAULT NULL,
       `previously_applied` text DEFAULT NULL,
       `photograph` varchar(255) DEFAULT '',
       `aadhaar_card_doc` varchar(255) DEFAULT '',
       `pan_card_doc` varchar(255) DEFAULT '',
+      `driving_license_doc` varchar(255) DEFAULT '',
       `signature_doc` varchar(255) DEFAULT '',
       `educational_qualifications` longtext DEFAULT NULL,
       `professional_references` longtext DEFAULT NULL,
       `family_details` longtext DEFAULT NULL,
       `work_experience` longtext DEFAULT NULL,
       `declaration_date` date DEFAULT NULL,
-      `declaration_place` varchar(150) DEFAULT '',
+      `declaration_place` varchar(255) DEFAULT '',
       `status` enum('draft','submitted','approved','rejected') NOT NULL DEFAULT 'draft',
       `rejection_reason` text DEFAULT NULL,
       `approved_by` int(11) DEFAULT NULL,
@@ -152,6 +161,31 @@ function ensure_application_form_table()
       UNIQUE KEY `idx_user_app` (`user_id`),
       KEY `idx_status` (`status`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;");
+
+    if (!$CI->db->field_exists('driving_license_doc', 'tbl_employee_application_form')) {
+        $CI->db->query("ALTER TABLE `tbl_employee_application_form` ADD COLUMN `driving_license_doc` varchar(255) DEFAULT '' AFTER `pan_card_doc`");
+    }
+
+    $address_cols = [
+        'present_area'      => "varchar(150) DEFAULT '' AFTER `present_address`",
+        'present_city'      => "varchar(100) DEFAULT '' AFTER `present_area`",
+        'present_pincode'   => "varchar(20) DEFAULT '' AFTER `present_city`",
+        'present_state'     => "varchar(100) DEFAULT '' AFTER `present_pincode`",
+        'permanent_area'    => "varchar(150) DEFAULT '' AFTER `permanent_address`",
+        'permanent_city'    => "varchar(100) DEFAULT '' AFTER `permanent_area`",
+        'permanent_pincode' => "varchar(20) DEFAULT '' AFTER `permanent_city`",
+        'permanent_state'   => "varchar(100) DEFAULT '' AFTER `permanent_pincode`",
+    ];
+    foreach ($address_cols as $col_name => $col_def) {
+        if (!$CI->db->field_exists($col_name, 'tbl_employee_application_form')) {
+            $CI->db->query("ALTER TABLE `tbl_employee_application_form` ADD COLUMN `{$col_name}` {$col_def}");
+        }
+    }
+
+    $decl_col = $CI->db->query("SHOW COLUMNS FROM `tbl_employee_application_form` LIKE 'declaration_place'")->row();
+    if (!empty($decl_col) && stripos((string)$decl_col->Type, 'varchar(150)') !== false) {
+        $CI->db->query("ALTER TABLE `tbl_employee_application_form` MODIFY COLUMN `declaration_place` varchar(255) DEFAULT ''");
+    }
 
     try {
         // Ensure menu 24 acts as parent

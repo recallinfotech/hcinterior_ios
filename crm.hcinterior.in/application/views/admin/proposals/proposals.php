@@ -94,6 +94,9 @@
                 <ul class="nav nav-tabs">
                     <li class="active"><a href="<?= base_url('admin/proposals') ?>"><?= lang('all_proposals') ?></a></li>
                     <li><a href="<?= base_url('admin/proposals/createnewproposal') ?>"><?= lang('create_proposal') ?></a></li>
+                    <?php if ($this->session->userdata('user_type') == 1) { ?>
+                        <li><a href="<?= base_url('admin/proposals/discount_settings') ?>"><i class="fa fa-percent"></i> Discount Settings</a></li>
+                    <?php } ?>
                 </ul>
 
                 <div class="tab-content bg-white">

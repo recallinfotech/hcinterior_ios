@@ -516,6 +516,23 @@ public function mobile_login()
         $client_access = (int)$user->client_access;
     }
 
+    // Operation Permission Matrix flags for BOM 3 Dispatch Mobile Workflow (Steps 2-5; Step 1 is web-only)
+    $this->load->helper('permission_helper');
+    $bom3_uid      = (int)$user->user_id;
+    $bom3_is_admin = ((int)$user->role_id === 1);
+    $bom3_step1    = $bom3_is_admin || check_permission('dispatch_bom3', $bom3_uid);
+    $bom3_step2    = $bom3_is_admin || check_permission('dispatch_bom3_accept_verify', $bom3_uid);
+    $bom3_step3    = $bom3_is_admin || check_permission('dispatch_bom3_field_dispatch', $bom3_uid);
+    $bom3_step4    = $bom3_is_admin || check_permission('bom3_report_pendency', $bom3_uid);
+    $bom3_step5    = $bom3_is_admin || check_permission('bom3_display_pendency_list', $bom3_uid);
+
+    // Operation Permission Matrix flags for Dispatch Items Mobile Workflow (Steps 1-5)
+    $di_step1 = $bom3_is_admin || check_permission('dispatch_item_photos_add_edit', $bom3_uid);
+    $di_step2 = $bom3_is_admin || check_permission('dispatch_item_approve_request', $bom3_uid);
+    $di_step3 = $bom3_is_admin || check_permission('dispatch_item_field_check', $bom3_uid);
+    $di_step4 = $bom3_is_admin || check_permission('dispatch_item_status', $bom3_uid);
+    $di_step5 = $bom3_is_admin || check_permission('dispatch_item_query_add', $bom3_uid);
+
     // Response
     echo json_encode([
         'status'  => true,
@@ -526,6 +543,7 @@ public function mobile_login()
             'username'         => $user->username,
             'email'            => $user->email,
             'role_id'          => $user->role_id,
+            'operation_role_id'=> $user->operation_role_id ?? null,
             'fullname'         => $details->fullname ?? '',
             'employment_id'    => $details->employment_id ?? '',
             'designation_id'   => $details->designations_id ?? '',
@@ -537,7 +555,27 @@ public function mobile_login()
             'team_leader'      => $details->team_leader ?? '',
             'app_access'       => $details->app_access ?? '',
             'client_access'    => $client_access,
-            'can_view_clients' => ($client_access === 1)
+            'can_view_clients' => ($client_access === 1),
+            'bom3_permissions' => [
+                'is_admin'                   => $bom3_is_admin,
+                'step1_upload'               => $bom3_step1,
+                'step2_factory_verify'       => $bom3_step2,
+                'step3_field_dispatch'       => $bom3_step3,
+                'step4_short_material'       => $bom3_step4,
+                'step5_short_material_list'  => $bom3_step5,
+                'can_resolve_short_material' => ($bom3_is_admin || $bom3_step1 || $bom3_step4),
+                'has_any_mobile_step'        => ($bom3_is_admin || $bom3_step2 || $bom3_step3 || $bom3_step4 || $bom3_step5),
+            ],
+            'dispatch_item_permissions' => [
+                'is_admin'            => $bom3_is_admin,
+                'step1_photos'        => $di_step1,
+                'step2_approve'       => $di_step2,
+                'step3_field_check'   => $di_step3,
+                'step4_status'        => $di_step4,
+                'step5_query'         => $di_step5,
+                'has_any_mobile_step' => ($bom3_is_admin || $di_step1 || $di_step2 || $di_step3 || $di_step4 || $di_step5),
+            ],
+            'tab_permissions' => get_mobile_tab_permissions($bom3_uid),
         ]
     ]);
 }

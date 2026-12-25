@@ -70,7 +70,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#080c14] flex flex-col justify-center px-6 py-8 text-zinc-100 relative overflow-hidden">
+    <div
+      className="min-h-screen bg-[#080c14] flex flex-col justify-center px-6 py-8 text-zinc-100 relative overflow-hidden"
+      style={{
+        paddingTop: 'max(2rem, env(safe-area-inset-top, 0px))',
+        paddingBottom: 'max(2rem, env(safe-area-inset-bottom, 0px))',
+      }}
+    >
       {/* Ambient background glow */}
       <div className="absolute top-1/6 left-1/2 -translate-x-1/2 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-10 right-10 w-60 h-60 bg-orange-600/10 rounded-full blur-3xl pointer-events-none" />

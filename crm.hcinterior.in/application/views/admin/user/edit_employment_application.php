@@ -129,35 +129,11 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
             </div>
 
             <div class="row">
-                <div class="col-md-3 col-sm-6">
-                    <div class="form-group">
-                        <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Date of Marriage</label>
-                        <div class="col-sm-12">
-                            <input type="date" name="date_of_marriage" class="form-control" value="<?= html_escape($form_info->date_of_marriage ?? '') ?>">
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-3 col-sm-6">
-                    <div class="form-group">
-                        <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Spouse Name</label>
-                        <div class="col-sm-12">
-                            <input type="text" name="spouse_name" class="form-control" value="<?= html_escape($form_info->spouse_name ?? '') ?>" placeholder="Spouse Full Name">
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-3 col-sm-6">
+                <div class="col-md-4 col-sm-6">
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Blood Group</label>
                         <div class="col-sm-12">
                             <input type="text" name="blood_group" class="form-control" value="<?= html_escape($form_info->blood_group ?? '') ?>" placeholder="e.g. O+, B+, A+">
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-3 col-sm-6">
-                    <div class="form-group">
-                        <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Height & Weight</label>
-                        <div class="col-sm-12">
-                            <input type="text" name="height_weight" class="form-control" value="<?= html_escape($form_info->height_weight ?? '') ?>" placeholder="e.g. 5'8'' / 68kg">
                         </div>
                     </div>
                 </div>
@@ -171,30 +147,118 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
             </h4>
             <div class="row">
                 <div class="col-md-6">
-                    <div class="form-group">
-                        <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Present Address</label>
-                        <div class="col-sm-12">
-                            <textarea name="present_address" class="form-control" rows="3" placeholder="Current residential address"><?= html_escape($form_info->present_address ?? ($profile_info->present_address ?? '')) ?></textarea>
+                    <div style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 15px; background: #f8fafc; margin-bottom: 15px;">
+                        <h5 style="margin: 0 0 12px 0; font-weight: 700; color: #0f172a;">
+                            Present Address (complete address with pin code)
+                        </h5>
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">Address</label>
+                            <div class="col-sm-12">
+                                <textarea name="present_address" id="present_address" class="form-control input-sm" rows="2" placeholder="House No / Flat / Street / Sector"><?= html_escape($form_info->present_address ?? ($profile_info->present_address ?? '')) ?></textarea>
+                            </div>
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Present Address Contact No</label>
-                        <div class="col-sm-12">
-                            <input type="text" name="present_contact_no" class="form-control" value="<?= html_escape($form_info->present_contact_no ?? '') ?>" placeholder="Contact number at present address">
+                        <div class="row">
+                            <div class="col-sm-6">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">Area</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="present_area" id="present_area" class="form-control input-sm" value="<?= html_escape($form_info->present_area ?? '') ?>" placeholder="Area / Locality">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-sm-6">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">City</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="present_city" id="present_city" class="form-control input-sm" value="<?= html_escape($form_info->present_city ?? '') ?>" placeholder="City">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-sm-6">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">Pincode</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="present_pincode" id="present_pincode" class="form-control input-sm" maxlength="10" value="<?= html_escape($form_info->present_pincode ?? '') ?>" placeholder="Pin Code">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-sm-6">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">State</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="present_state" id="present_state" class="form-control input-sm" value="<?= html_escape($form_info->present_state ?? '') ?>" placeholder="State">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">Present Address Contact No</label>
+                            <div class="col-sm-12">
+                                <input type="text" name="present_contact_no" id="present_contact_no" class="form-control input-sm" value="<?= html_escape($form_info->present_contact_no ?? '') ?>" placeholder="Contact number at present address">
+                            </div>
                         </div>
                     </div>
                 </div>
                 <div class="col-md-6">
-                    <div class="form-group">
-                        <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Permanent Address</label>
-                        <div class="col-sm-12">
-                            <textarea name="permanent_address" class="form-control" rows="3" placeholder="Permanent home / village address"><?= html_escape($form_info->permanent_address ?? '') ?></textarea>
+                    <div style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 15px; background: #f8fafc; margin-bottom: 15px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;">
+                            <h5 style="margin: 0; font-weight: 700; color: #0f172a;">
+                                Permanent Address (complete address with pin code)
+                            </h5>
+                            <label for="same_as_current_address" style="margin: 0; font-size: 11px; font-weight: 600; cursor: pointer; background: #fffbeb; border: 1px solid #f59e0b; color: #92400e; padding: 4px 10px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px;">
+                                <input type="checkbox" id="same_as_current_address" style="margin: 0; cursor: pointer;">
+                                Current Address is Permanent
+                            </label>
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Permanent Address Contact No</label>
-                        <div class="col-sm-12">
-                            <input type="text" name="permanent_contact_no" class="form-control" value="<?= html_escape($form_info->permanent_contact_no ?? '') ?>" placeholder="Contact number at permanent address">
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">Address</label>
+                            <div class="col-sm-12">
+                                <textarea name="permanent_address" id="permanent_address" class="form-control input-sm" rows="2" placeholder="House No / Flat / Street / Village"><?= html_escape($form_info->permanent_address ?? '') ?></textarea>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-sm-6">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">Area</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="permanent_area" id="permanent_area" class="form-control input-sm" value="<?= html_escape($form_info->permanent_area ?? '') ?>" placeholder="Area / Locality">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-sm-6">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">City</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="permanent_city" id="permanent_city" class="form-control input-sm" value="<?= html_escape($form_info->permanent_city ?? '') ?>" placeholder="City">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-sm-6">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">Pincode</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="permanent_pincode" id="permanent_pincode" class="form-control input-sm" maxlength="10" value="<?= html_escape($form_info->permanent_pincode ?? '') ?>" placeholder="Pin Code">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-sm-6">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">State</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="permanent_state" id="permanent_state" class="form-control input-sm" value="<?= html_escape($form_info->permanent_state ?? '') ?>" placeholder="State">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600; font-size: 12px;">Permanent Address Contact No</label>
+                            <div class="col-sm-12">
+                                <input type="text" name="permanent_contact_no" id="permanent_contact_no" class="form-control input-sm" value="<?= html_escape($form_info->permanent_contact_no ?? '') ?>" placeholder="Contact number at permanent address">
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -206,14 +270,15 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
             <h4 style="font-weight: 800; text-transform: uppercase; font-size: 13px; color: #0f172a; border-left: 4px solid #f59e0b; padding-left: 10px; margin-bottom: 20px;">
                 3. Experience & Salary Particulars
             </h4>
+            <?php $is_fresher_mode = !in_array(($form_info->fresher_experience ?? ''), ['Experienced', 'Experience'], true); ?>
             <div class="row">
                 <div class="col-md-3 col-sm-6">
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Fresher / Experience</label>
                         <div class="col-sm-12">
-                            <select name="fresher_experience" class="form-control">
-                                <option value="Fresher" <?= (($form_info->fresher_experience ?? '') === 'Fresher') ? 'selected' : '' ?>>Fresher</option>
-                                <option value="Experienced" <?= (($form_info->fresher_experience ?? '') === 'Experienced') ? 'selected' : '' ?>>Experienced</option>
+                            <select name="fresher_experience" id="fresher_experience" class="form-control">
+                                <option value="Fresher" <?= $is_fresher_mode ? 'selected' : '' ?>>Fresher</option>
+                                <option value="Experienced" <?= !$is_fresher_mode ? 'selected' : '' ?>>Experienced</option>
                             </select>
                         </div>
                     </div>
@@ -222,7 +287,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Total Experience (Years)</label>
                         <div class="col-sm-12">
-                            <input type="text" name="total_experience_years" class="form-control" value="<?= html_escape($form_info->total_experience_years ?? '') ?>" placeholder="e.g. 2.5">
+                            <input type="text" name="total_experience_years" id="total_experience_years" class="form-control" value="<?= $is_fresher_mode ? '' : html_escape($form_info->total_experience_years ?? '') ?>" placeholder="e.g. 2.5" <?= $is_fresher_mode ? 'disabled style="background-color: #f1f5f9;"' : '' ?>>
                         </div>
                     </div>
                 </div>
@@ -230,7 +295,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Last Salary (₹)</label>
                         <div class="col-sm-12">
-                            <input type="text" name="last_salary" class="form-control" value="<?= html_escape($form_info->last_salary ?? '') ?>" placeholder="Last drawn CTC/PM">
+                            <input type="text" name="last_salary" id="last_salary" class="form-control" value="<?= $is_fresher_mode ? '' : html_escape($form_info->last_salary ?? '') ?>" placeholder="Last drawn CTC/PM" <?= $is_fresher_mode ? 'disabled style="background-color: #f1f5f9;"' : '' ?>>
                         </div>
                     </div>
                 </div>
@@ -238,7 +303,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Present Salary (₹)</label>
                         <div class="col-sm-12">
-                            <input type="text" name="present_salary" class="form-control" value="<?= html_escape($form_info->present_salary ?? '') ?>" placeholder="Offered / Present CTC">
+                            <input type="text" name="present_salary" id="present_salary" class="form-control" value="<?= html_escape($form_info->present_salary ?? '') ?>" placeholder="Offered / Present CTC">
                         </div>
                     </div>
                 </div>
@@ -267,36 +332,41 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
 
             <!-- SECTION 4: PROFESSIONAL REFERENCES -->
             <h4 style="font-weight: 800; text-transform: uppercase; font-size: 13px; color: #0f172a; border-left: 4px solid #f59e0b; padding-left: 10px; margin-bottom: 20px;">
-                4. Professional References (Two persons other than relative)
+                4. Professional References (From Last Company)
             </h4>
             <div class="row">
-                <?php for ($ri = 0; $ri < 2; $ri++): 
-                    $ref = $ref_list[$ri] ?? null;
-                ?>
-                <div class="col-md-6">
+                <?php $ref = $ref_list[0] ?? null; ?>
+                <div class="col-md-12">
                     <div style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 15px; background: #f8fafc; margin-bottom: 15px;">
-                        <h5 style="margin: 0 0 10px 0; font-weight: 700;">Reference Person <?= $ri + 1 ?></h5>
-                        <div class="form-group" style="margin-bottom: 10px;">
-                            <label class="col-sm-12 control-label" style="text-align: left; font-size: 12px;">Full Name</label>
-                            <div class="col-sm-12">
-                                <input type="text" name="ref_name[]" class="form-control input-sm" value="<?= html_escape($ref['name'] ?? '') ?>" placeholder="Reference Name">
+                        <h5 style="margin: 0 0 12px 0; font-weight: 700;">Reference Person 1</h5>
+                        <div class="row">
+                            <div class="col-md-4 col-sm-12">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-size: 12px;">Full Name</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="ref_name[]" class="form-control input-sm" value="<?= html_escape($ref['name'] ?? '') ?>" placeholder="Reference Name">
+                                    </div>
+                                </div>
                             </div>
-                        </div>
-                        <div class="form-group" style="margin-bottom: 10px;">
-                            <label class="col-sm-12 control-label" style="text-align: left; font-size: 12px;">Designation / Relation</label>
-                            <div class="col-sm-12">
-                                <input type="text" name="ref_designation[]" class="form-control input-sm" value="<?= html_escape($ref['designation_or_relation'] ?? '') ?>" placeholder="e.g. Ex-Manager, Colleague">
+                            <div class="col-md-4 col-sm-12">
+                                <div class="form-group" style="margin-bottom: 10px;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-size: 12px;">Designation / Relation</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="ref_designation[]" class="form-control input-sm" value="<?= html_escape($ref['designation_or_relation'] ?? '') ?>" placeholder="e.g. Ex-Manager, Colleague">
+                                    </div>
+                                </div>
                             </div>
-                        </div>
-                        <div class="form-group" style="margin-bottom: 0;">
-                            <label class="col-sm-12 control-label" style="text-align: left; font-size: 12px;">Contact No</label>
-                            <div class="col-sm-12">
-                                <input type="text" name="ref_contact[]" class="form-control input-sm" value="<?= html_escape($ref['contact_no'] ?? '') ?>" placeholder="Phone number">
+                            <div class="col-md-4 col-sm-12">
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label class="col-sm-12 control-label" style="text-align: left; font-size: 12px;">Contact No</label>
+                                    <div class="col-sm-12">
+                                        <input type="text" name="ref_contact[]" class="form-control input-sm" value="<?= html_escape($ref['contact_no'] ?? '') ?>" placeholder="Phone number">
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
-                <?php endfor; ?>
             </div>
 
             <hr style="border-top: 1px dashed #cbd5e1; margin: 20px 0;">
@@ -320,7 +390,6 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                             <th style="width: 110px;">Div / Grade</th>
                             <th style="width: 90px;">% Age</th>
                             <th>Subjects</th>
-                            <th>Distinctions</th>
                             <th style="width: 40px;"></th>
                         </tr>
                     </thead>
@@ -333,7 +402,6 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                             <td><input type="text" name="edu_div[]" class="form-control input-sm" value="<?= html_escape($edu['div_grade'] ?? '') ?>" placeholder="1st / A"></td>
                             <td><input type="text" name="edu_percentage[]" class="form-control input-sm" value="<?= html_escape($edu['percentage'] ?? '') ?>" placeholder="75%"></td>
                             <td><input type="text" name="edu_subjects[]" class="form-control input-sm" value="<?= html_escape($edu['subjects'] ?? '') ?>" placeholder="PCM, Interior, etc."></td>
-                            <td><input type="text" name="edu_distinctions[]" class="form-control input-sm" value="<?= html_escape($edu['distinctions'] ?? '') ?>"></td>
                             <td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest('tr').remove();"><i class="fa fa-trash"></i></button></td>
                         </tr>
                         <?php endforeach; else: ?>
@@ -344,7 +412,6 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                             <td><input type="text" name="edu_div[]" class="form-control input-sm" placeholder="1st"></td>
                             <td><input type="text" name="edu_percentage[]" class="form-control input-sm" placeholder="78%"></td>
                             <td><input type="text" name="edu_subjects[]" class="form-control input-sm" placeholder="Interior Design"></td>
-                            <td><input type="text" name="edu_distinctions[]" class="form-control input-sm"></td>
                             <td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest('tr').remove();"><i class="fa fa-trash"></i></button></td>
                         </tr>
                         <?php endif; ?>
@@ -417,7 +484,6 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                             <th>Family Member Name</th>
                             <th style="width: 140px;">Relation</th>
                             <th>Occupation</th>
-                            <th style="width: 150px;">Date of Birth</th>
                             <th style="width: 40px;"></th>
                         </tr>
                     </thead>
@@ -437,7 +503,6 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                                 </select>
                             </td>
                             <td><input type="text" name="fam_occupation[]" class="form-control input-sm" value="<?= html_escape($fam['occupation'] ?? '') ?>" placeholder="Occupation"></td>
-                            <td><input type="date" name="fam_dob[]" class="form-control input-sm" value="<?= html_escape($fam['dob'] ?? '') ?>"></td>
                             <td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest('tr').remove();"><i class="fa fa-trash"></i></button></td>
                         </tr>
                         <?php endforeach; else: ?>
@@ -455,7 +520,6 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                                 </select>
                             </td>
                             <td><input type="text" name="fam_occupation[]" class="form-control input-sm" placeholder="Occupation"></td>
-                            <td><input type="date" name="fam_dob[]" class="form-control input-sm"></td>
                             <td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest('tr').remove();"><i class="fa fa-trash"></i></button></td>
                         </tr>
                         <?php endif; ?>
@@ -470,7 +534,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                 8. Upload Documents & Verification Status
             </h4>
             <div class="row">
-                <div class="col-md-3 col-sm-6">
+                <div class="col-md-4 col-sm-6" style="margin-bottom: 12px;">
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Recent Photograph</label>
                         <div class="col-sm-12">
@@ -481,7 +545,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                         </div>
                     </div>
                 </div>
-                <div class="col-md-3 col-sm-6">
+                <div class="col-md-4 col-sm-6" style="margin-bottom: 12px;">
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Aadhaar Card File</label>
                         <div class="col-sm-12">
@@ -492,7 +556,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                         </div>
                     </div>
                 </div>
-                <div class="col-md-3 col-sm-6">
+                <div class="col-md-4 col-sm-6" style="margin-bottom: 12px;">
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">PAN Card File</label>
                         <div class="col-sm-12">
@@ -503,7 +567,18 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                         </div>
                     </div>
                 </div>
-                <div class="col-md-3 col-sm-6">
+                <div class="col-md-4 col-sm-6" style="margin-bottom: 12px;">
+                    <div class="form-group">
+                        <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Driving License</label>
+                        <div class="col-sm-12">
+                            <input type="file" name="driving_license_doc" accept="image/*,application/pdf">
+                            <?php if (!empty($form_info->driving_license_doc)): ?>
+                                <div style="margin-top: 5px;"><a href="<?= base_url($form_info->driving_license_doc) ?>" target="_blank" class="text-primary" style="font-size: 11px;"><i class="fa fa-id-card"></i> View Current Driving License</a></div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4 col-sm-6" style="margin-bottom: 12px;">
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Applicant Signature File</label>
                         <div class="col-sm-12">
@@ -534,7 +609,42 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                     <div class="form-group">
                         <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Declaration Place</label>
                         <div class="col-sm-12">
-                            <input type="text" name="declaration_place" class="form-control" value="<?= html_escape($form_info->declaration_place ?? 'Noida') ?>">
+                            <?php
+                            $place_options = !empty($office_places) && is_array($office_places) ? $office_places : [];
+                            if (empty($place_options) && isset($this->db) && $this->db->table_exists('tbl_office_locations')) {
+                                $fallback_offices = $this->db->where('status', 1)
+                                    ->order_by('is_default DESC, id ASC')
+                                    ->get('tbl_office_locations')
+                                    ->result();
+                                foreach ($fallback_offices as $off) {
+                                    $loc_name = trim((string)($off->location_name ?? ''));
+                                    $loc_addr = trim((string)($off->address ?? ''));
+                                    if ($loc_name !== '' && $loc_addr !== '' && strcasecmp($loc_name, $loc_addr) !== 0) {
+                                        $label = $loc_name . ' - ' . $loc_addr;
+                                    } elseif ($loc_name !== '') {
+                                        $label = $loc_name;
+                                    } else {
+                                        $label = $loc_addr;
+                                    }
+                                    if ($label !== '' && !in_array($label, $place_options, true)) {
+                                        $place_options[] = $label;
+                                    }
+                                }
+                            }
+                            $selected_place = trim((string)($form_info->declaration_place ?? ''));
+                            if ($selected_place === '' && !empty($place_options)) {
+                                $selected_place = $place_options[0];
+                            }
+                            if ($selected_place !== '' && !in_array($selected_place, $place_options, true)) {
+                                $place_options[] = $selected_place;
+                            }
+                            ?>
+                            <select name="declaration_place" class="form-control">
+                                <option value="">-- Select Office Location --</option>
+                                <?php foreach ($place_options as $place_opt): ?>
+                                    <option value="<?= html_escape($place_opt) ?>" <?= (strcasecmp($selected_place, $place_opt) === 0) ? 'selected' : '' ?>><?= html_escape($place_opt) ?></option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
                     </div>
                 </div>
@@ -567,7 +677,6 @@ function addEduRow() {
         '<td><input type="text" name="edu_div[]" class="form-control input-sm" placeholder="1st"></td>' +
         '<td><input type="text" name="edu_percentage[]" class="form-control input-sm" placeholder="70%"></td>' +
         '<td><input type="text" name="edu_subjects[]" class="form-control input-sm" placeholder="Subjects"></td>' +
-        '<td><input type="text" name="edu_distinctions[]" class="form-control input-sm"></td>' +
         '<td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest(\'tr\').remove();"><i class="fa fa-trash"></i></button></td>' +
         '</tr>';
     $('#eduTable tbody').append(row);
@@ -590,9 +699,100 @@ function addFamRow() {
         '<td><input type="text" name="fam_name[]" class="form-control input-sm" placeholder="Member Name"></td>' +
         '<td><select name="fam_relation[]" class="form-control input-sm"><option value="Father">Father</option><option value="Mother">Mother</option><option value="Spouse">Spouse</option><option value="Brother">Brother</option><option value="Sister">Sister</option><option value="Child">Child</option><option value="Other">Other</option></select></td>' +
         '<td><input type="text" name="fam_occupation[]" class="form-control input-sm" placeholder="Occupation"></td>' +
-        '<td><input type="date" name="fam_dob[]" class="form-control input-sm"></td>' +
         '<td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest(\'tr\').remove();"><i class="fa fa-trash"></i></button></td>' +
         '</tr>';
     $('#famTable tbody').append(row);
 }
+function copyPresentToPermanent() {
+    var pairs = [
+        ['present_address', 'permanent_address'],
+        ['present_area', 'permanent_area'],
+        ['present_city', 'permanent_city'],
+        ['present_pincode', 'permanent_pincode'],
+        ['present_state', 'permanent_state']
+    ];
+    pairs.forEach(function(pair) {
+        var src = document.getElementById(pair[0]);
+        var dst = document.getElementById(pair[1]);
+        if (src && dst) {
+            dst.value = src.value;
+        }
+    });
+    var presPhone = document.getElementById('present_contact_no');
+    var permPhone = document.getElementById('permanent_contact_no');
+    if (presPhone && permPhone && permPhone.value.trim() === '' && presPhone.value.trim() !== '') {
+        permPhone.value = presPhone.value;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    var sameCb = document.getElementById('same_as_current_address');
+    if (!sameCb) return;
+
+    var presentIds = ['present_address', 'present_area', 'present_city', 'present_pincode', 'present_state'];
+    var permanentIds = ['permanent_address', 'permanent_area', 'permanent_city', 'permanent_pincode', 'permanent_state'];
+
+    var getVal = function(id) {
+        var el = document.getElementById(id);
+        return el ? el.value : '';
+    };
+
+    if (
+        getVal('present_address').trim() !== '' &&
+        getVal('present_address') === getVal('permanent_address') &&
+        getVal('present_area') === getVal('permanent_area') &&
+        getVal('present_city') === getVal('permanent_city') &&
+        getVal('present_pincode') === getVal('permanent_pincode') &&
+        getVal('present_state') === getVal('permanent_state')
+    ) {
+        sameCb.checked = true;
+    }
+
+    sameCb.addEventListener('change', function() {
+        if (this.checked) {
+            copyPresentToPermanent();
+        }
+    });
+
+    presentIds.forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('input', function() {
+                if (sameCb.checked) copyPresentToPermanent();
+            });
+            el.addEventListener('change', function() {
+                if (sameCb.checked) copyPresentToPermanent();
+            });
+        }
+    });
+
+    permanentIds.forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('input', function() {
+                if (sameCb.checked) sameCb.checked = false;
+            });
+        }
+    });
+
+    var expSelect = document.getElementById('fresher_experience');
+    var expFieldIds = ['total_experience_years', 'last_salary'];
+    function syncFresherFields() {
+        if (!expSelect) return;
+        var isFresher = (expSelect.value === 'Fresher');
+        expFieldIds.forEach(function(fid) {
+            var input = document.getElementById(fid);
+            if (!input) return;
+            input.disabled = isFresher;
+            input.style.backgroundColor = isFresher ? '#f1f5f9' : '';
+            if (isFresher) {
+                input.value = '';
+            }
+        });
+    }
+    if (expSelect) {
+        syncFresherFields();
+        expSelect.addEventListener('change', syncFresherFields);
+    }
+});
 </script>

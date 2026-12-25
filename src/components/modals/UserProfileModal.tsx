@@ -1104,9 +1104,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   if (isFullPage) {
     return (
-      <div className="flex-1 flex flex-col min-h-screen bg-[#080c14] text-white">
-        {/* Full Page Sticky Top Header */}
-        <div className="px-4 py-3.5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/95 sticky top-0 z-20 backdrop-blur-md shrink-0">
+      <div className="flex-1 flex flex-col min-h-full bg-[#080c14] text-white">
+        {/* Full Page Sub-Header */}
+        <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/90 shrink-0">
           <div className="flex items-center space-x-2">
             {currentView !== 'main' ? (
               <button
@@ -1162,12 +1162,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         </div>
 
         {/* Full Page Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 max-w-lg mx-auto w-full pb-24">
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 max-w-lg mx-auto w-full pb-8">
           {bodyContent}
         </div>
 
         {/* Full Page Footer */}
-        <div className="px-4 py-3 bg-zinc-950 border-t border-zinc-800/80 text-center text-[10px] text-zinc-500 flex items-center justify-between shrink-0 mb-16">
+        <div className="px-4 py-3 bg-zinc-950 border-t border-zinc-800/80 text-center text-[10px] text-zinc-500 flex items-center justify-between shrink-0">
           <span>HC Interior Mobile App</span>
           <span className="text-amber-400 font-semibold">{new Date().getFullYear()}</span>
         </div>

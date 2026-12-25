@@ -520,6 +520,7 @@ class Leads extends Admin_Controller
                     }
                 }
 
+                $this->items_model->ensure_lead_index_caught_up();
                 $this->session->set_flashdata('success', 'Leads imported successfully.');
             } else {
                 $this->session->set_flashdata('error', 'Excel file is empty.');
@@ -629,6 +630,7 @@ class Leads extends Admin_Controller
 
     if (!empty($my_data)) {
         $this->db->insert_batch('tbl_leads', $my_data);
+        $this->items_model->ensure_lead_index_caught_up();
         set_message('success', lang('save_leads'));
     } else {
         set_message('error', 'No valid rows found in the file.');
