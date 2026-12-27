@@ -10126,6 +10126,7 @@ class Client extends Admin_Controller
         }
         $columns = [
             'modular_type'          => "ALTER TABLE `tbl_client_dispatch` ADD COLUMN `modular_type` varchar(20) DEFAULT NULL AFTER `file_name`",
+            'parent_query_id'       => "ALTER TABLE `tbl_client_dispatch` ADD COLUMN `parent_query_id` int DEFAULT NULL AFTER `modular_type`",
             'approve_media'         => "ALTER TABLE `tbl_client_dispatch` ADD COLUMN `approve_media` longtext DEFAULT NULL AFTER `remark`",
             'field_dispatch_status' => "ALTER TABLE `tbl_client_dispatch` ADD COLUMN `field_dispatch_status` varchar(50) DEFAULT 'Pending' AFTER `approve_media`",
             'field_dispatch_remark' => "ALTER TABLE `tbl_client_dispatch` ADD COLUMN `field_dispatch_remark` text DEFAULT NULL AFTER `field_dispatch_status`",
@@ -10306,6 +10307,28 @@ class Client extends Admin_Controller
         ]);
 
         if ($update) {
+            if (!empty($row->parent_query_id)) {
+                $this->_ensure_dispatch_query_columns();
+                $this->_log_dispatch_query_comment(
+                    (int)$row->parent_query_id,
+                    $client_id,
+                    'Re-Dispatch passed Field Dispatcher Check: ' . $remark,
+                    'Field Dispatched',
+                    $media_clean,
+                    (int)$this->session->userdata('user_id')
+                );
+            }
+            $c_row_fc = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+            $c_label_fc = trim((string)($c_row_fc->name ?? 'Client')) . (!empty($c_row_fc->client_sr_id) ? ' (' . $c_row_fc->client_sr_id . ')' : '');
+            $this->_send_dispatch_module_notifications(
+                $client_id,
+                'Modular Field Dispatch Completed',
+                ($row->file_name ?? 'Dispatch Item') . ' passed Field Dispatcher Check for ' . $c_label_fc . ': ' . $remark,
+                'dispatch',
+                ['dispatch_item_status'],
+                !empty($row->uploaded_by) ? [(int)$row->uploaded_by] : [],
+                (int)$this->session->userdata('user_id')
+            );
             set_message('success', 'Field Dispatcher Check completed. Item moved forward to Dispatch Status.');
         } else {
             set_message('error', 'Something went wrong while saving Field Dispatcher Check.');
@@ -10458,6 +10481,103 @@ class Client extends Admin_Controller
         $update = $this->db->update('tbl_client_dispatch', $data);
 
         if ($update) {
+            if (!empty($row->parent_query_id)) {
+                $this->_ensure_dispatch_query_columns();
+                $pq_id = (int)$row->parent_query_id;
+                $pq_row = $this->db->where('id', $pq_id)->get('tbl_client_dispatch_item_query')->row();
+                $uid_act = (int)$this->session->userdata('user_id');
+                $qcode_lbl = !empty($pq_row->query_code) ? $pq_row->query_code : $this->_format_dispatch_query_code($pq_id);
+
+                if ($status === 'Reject') {
+                    $this->_log_dispatch_query_comment(
+                        $pq_id,
+                        $client_id,
+                        'Re-Dispatch rejected at Step 2: ' . trim((string)$remarks) . '. Please upload a new Re-Dispatch in Step 1.',
+                        'Comment',
+                        [],
+                        $uid_act
+                    );
+                    if (!empty($pq_row) && $pq_row->status !== 'Resolved') {
+                        $this->db->where('id', $pq_id)->update('tbl_client_dispatch_item_query', [
+                            'status'               => 'Re-Dispatch Required',
+                            'active_redispatch_id' => null,
+                            'updated_date'         => date('Y-m-d H:i:s'),
+                        ]);
+                    }
+                } elseif ($status === 'Approved') {
+                    $this->_log_dispatch_query_comment(
+                        $pq_id,
+                        $client_id,
+                        'Re-Dispatch accepted at Step 2 and ready for Field Dispatcher Check.',
+                        'Comment',
+                        !empty($approve_media_clean) ? $approve_media_clean : [],
+                        $uid_act
+                    );
+                }
+
+                if ((string)$is_recived === '1') {
+                    if (!empty($pq_row) && $pq_row->status !== 'Resolved') {
+                        $this->db->where('id', $pq_id)->update('tbl_client_dispatch_item_query', [
+                            'status'               => 'Re-Dispatch Received',
+                            'active_redispatch_id' => $design_id,
+                            'updated_date'         => date('Y-m-d H:i:s'),
+                        ]);
+                    }
+                    $this->_log_dispatch_query_comment(
+                        $pq_id,
+                        $client_id,
+                        'Re-Dispatch marked Received at site (' . ($data['recived_date'] ?? date('Y-m-d')) . '). Ready for Final Resolve with comments.',
+                        'Re-Dispatch Received',
+                        !empty($received_media_clean) ? $received_media_clean : [],
+                        $uid_act
+                    );
+                    if (!empty($pq_row)) {
+                        $client_r = $this->db->select('name')->where('client_id', $client_id)->get('tbl_client')->row();
+                        $cname = $client_r->name ?? 'Client';
+                        $this->_notify_dispatch_query_event(
+                            $client_id,
+                            $pq_row,
+                            '[' . $qcode_lbl . '] Re-Dispatch received at site for ' . $cname . '. Please review and mark Final Resolved with comments.',
+                            $uid_act
+                        );
+                    }
+                }
+            }
+            $c_row_dr = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+            $c_label_dr = trim((string)($c_row_dr->name ?? 'Client')) . (!empty($c_row_dr->client_sr_id) ? ' (' . $c_row_dr->client_sr_id . ')' : '');
+            $act_uid_dr = (int)$this->session->userdata('user_id');
+            if ($status === 'Approved') {
+                $this->_send_dispatch_module_notifications(
+                    $client_id,
+                    'Modular Dispatch Accepted',
+                    ($row->file_name ?? 'Dispatch Item') . ' was Accepted at Step 2 for ' . $c_label_dr . '.',
+                    'dispatch',
+                    ['dispatch_item_field_check'],
+                    !empty($row->uploaded_by) ? [(int)$row->uploaded_by] : [],
+                    $act_uid_dr
+                );
+            } elseif ($status === 'Reject') {
+                $this->_send_dispatch_module_notifications(
+                    $client_id,
+                    'Modular Dispatch Rejected',
+                    ($row->file_name ?? 'Dispatch Item') . ' was Rejected at Step 2 for ' . $c_label_dr . ': ' . $remarks,
+                    'dispatch',
+                    ['dispatch_item_photos_add_edit'],
+                    !empty($row->uploaded_by) ? [(int)$row->uploaded_by] : [],
+                    $act_uid_dr
+                );
+            }
+            if ((string)$is_recived === '1' && empty($row->parent_query_id)) {
+                $this->_send_dispatch_module_notifications(
+                    $client_id,
+                    'Modular Dispatch Received',
+                    ($row->file_name ?? 'Dispatch Item') . ' marked Received at site for ' . $c_label_dr . '.',
+                    'dispatch',
+                    ['dispatch_item_query_add'],
+                    !empty($row->uploaded_by) ? [(int)$row->uploaded_by] : [],
+                    $act_uid_dr
+                );
+            }
             set_message('success', 'Dispatch updated successfully');
         } else {
             set_message('error', 'Something went wrong, please try again');
@@ -11196,6 +11316,7 @@ class Client extends Admin_Controller
             return;
         }
         $columns = [
+            'query_code'            => "ALTER TABLE `tbl_client_dispatch_item_query` ADD COLUMN `query_code` VARCHAR(30) NULL AFTER `id`",
             'query_type'            => "ALTER TABLE `tbl_client_dispatch_item_query` ADD COLUMN `query_type` VARCHAR(120) NULL AFTER `dispatch_id`",
             'box_no'                => "ALTER TABLE `tbl_client_dispatch_item_query` ADD COLUMN `box_no` VARCHAR(150) NULL AFTER `query_type`",
             'received_size'         => "ALTER TABLE `tbl_client_dispatch_item_query` ADD COLUMN `received_size` VARCHAR(150) NULL AFTER `box_no`",
@@ -11206,12 +11327,279 @@ class Client extends Admin_Controller
             'resolve_media'         => "ALTER TABLE `tbl_client_dispatch_item_query` ADD COLUMN `resolve_media` TEXT NULL AFTER `resolve_remarks`",
             'resolved_by'           => "ALTER TABLE `tbl_client_dispatch_item_query` ADD COLUMN `resolved_by` INT NULL AFTER `resolve_media`",
             'resolved_at'           => "ALTER TABLE `tbl_client_dispatch_item_query` ADD COLUMN `resolved_at` DATETIME NULL AFTER `resolved_by`",
+            'active_redispatch_id'  => "ALTER TABLE `tbl_client_dispatch_item_query` ADD COLUMN `active_redispatch_id` INT NULL DEFAULT NULL AFTER `resolved_at`",
         ];
         foreach ($columns as $col => $ddl) {
             if (!$this->db->field_exists($col, 'tbl_client_dispatch_item_query')) {
                 $this->db->query($ddl);
             }
         }
+        $this->db->query("UPDATE `tbl_client_dispatch_item_query` SET `query_code` = CONCAT('MOD-QRY-', LPAD(`id`, 5, '0')) WHERE `query_code` IS NULL OR `query_code` = '' OR `query_code` LIKE 'QRY-%'");
+        if ($this->db->table_exists('tbl_client_dispatch')) {
+            $this->db->query("UPDATE `tbl_client_dispatch` SET `file_name` = REPLACE(`file_name`, 'Re-Dispatch (QRY-', 'Re-Dispatch (MOD-QRY-') WHERE `file_name` LIKE 'Re-Dispatch (QRY-%'");
+        }
+
+        if (!$this->db->table_exists('tbl_client_dispatch_query_comments')) {
+            $this->db->query("
+                CREATE TABLE IF NOT EXISTS `tbl_client_dispatch_query_comments` (
+                    `id` INT NOT NULL AUTO_INCREMENT,
+                    `query_id` INT NOT NULL,
+                    `client_id` INT NOT NULL,
+                    `comment_text` TEXT NOT NULL,
+                    `action_type` VARCHAR(40) NOT NULL DEFAULT 'Comment',
+                    `media` LONGTEXT NULL,
+                    `created_by` INT NOT NULL DEFAULT 0,
+                    `created_at` DATETIME NOT NULL,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_query_id` (`query_id`),
+                    KEY `idx_client_id` (`client_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            ");
+        }
+    }
+
+    private function _format_dispatch_query_code($query_id)
+    {
+        return 'MOD-QRY-' . str_pad((string)((int)$query_id), 5, '0', STR_PAD_LEFT);
+    }
+
+    private function _log_dispatch_query_comment($query_id, $client_id, $comment_text, $action_type = 'Comment', array $media = [], $user_id = 0)
+    {
+        $query_id  = (int)$query_id;
+        $client_id = (int)$client_id;
+        $comment   = trim((string)$comment_text);
+        if ($query_id <= 0 || $comment === '') {
+            return 0;
+        }
+        if (!$this->db->table_exists('tbl_client_dispatch_query_comments')) {
+            $this->_ensure_dispatch_query_columns();
+        }
+        $this->db->insert('tbl_client_dispatch_query_comments', [
+            'query_id'     => $query_id,
+            'client_id'    => $client_id,
+            'comment_text' => $comment,
+            'action_type'  => trim((string)$action_type) ?: 'Comment',
+            'media'        => !empty($media) ? json_encode($media) : null,
+            'created_by'   => $user_id > 0 ? $user_id : (int)$this->session->userdata('user_id'),
+            'created_at'   => date('Y-m-d H:i:s'),
+        ]);
+        return (int)$this->db->insert_id();
+    }
+
+    private function _resolve_dispatch_notification_recipients($client_id, array $perm_keys = [], array $extra_user_ids = [], $exclude_user_id = 0)
+    {
+        $client_id       = (int)$client_id;
+        $exclude_user_id = (int)$exclude_user_id;
+        $candidate_ids   = [];
+
+        foreach ($extra_user_ids as $euid) {
+            $euid = (int)$euid;
+            if ($euid > 0 && $euid !== $exclude_user_id) {
+                $candidate_ids[] = $euid;
+            }
+        }
+
+        if ($client_id > 0 && function_exists('get_client_team_members')) {
+            $team_members = get_client_team_members($client_id);
+            $team_profiles = [
+                'Project Manager', 'PM', 'SPM', 'Supervisor',
+                'Project Coordinator', 'Sub Project Coordinator',
+                'Operation Manager', 'Operation Team',
+                'Design Manager', 'Designer', 'Interior Designer',
+                'Factory Production Team', 'Factory Planning Team',
+                'Factory Store', 'Factory Purchase Team',
+                'QC', 'QC Factory', 'QC Validation Manager',
+            ];
+            if (!empty($team_members)) {
+                foreach ($team_members as $member) {
+                    $uid  = (int)($member->user_id ?? 0);
+                    $prof = trim((string)($member->member_profile ?? ''));
+                    if ($uid > 0 && $uid !== $exclude_user_id && ($prof === '' || in_array($prof, $team_profiles, true))) {
+                        $candidate_ids[] = $uid;
+                    }
+                }
+            }
+        }
+
+        $admin_rows = $this->db->select('user_id')
+            ->from('tbl_users')
+            ->where('role_id', 1)
+            ->where('activated', 1)
+            ->where('banned', 0)
+            ->get()
+            ->result();
+        foreach ($admin_rows as $ar) {
+            $auid = (int)($ar->user_id ?? 0);
+            if ($auid > 0 && $auid !== $exclude_user_id) {
+                $candidate_ids[] = $auid;
+            }
+        }
+
+        if (!empty($perm_keys) && $this->db->table_exists('hc_role_permissions') && $this->db->table_exists('hc_permissions')) {
+            $role_rows = $this->db->distinct()
+                ->select('rp.operation_role_id')
+                ->from('hc_role_permissions rp')
+                ->join('hc_permissions p', 'p.id = rp.permission_id', 'inner')
+                ->where_in('p.permission_key', $perm_keys)
+                ->get()
+                ->result();
+            $role_ids = [];
+            foreach ($role_rows as $rr) {
+                if (!empty($rr->operation_role_id)) {
+                    $role_ids[] = (int)$rr->operation_role_id;
+                }
+            }
+            if (!empty($role_ids)) {
+                $scope_rows = $this->db->select('rp.operation_role_id, p.permission_key')
+                    ->from('hc_role_permissions rp')
+                    ->join('hc_permissions p', 'p.id = rp.permission_id', 'inner')
+                    ->where_in('rp.operation_role_id', $role_ids)
+                    ->where_in('p.permission_key', ['all_client_list', 'region_wise_client', 'only_assigned_client'])
+                    ->get()
+                    ->result();
+                $role_flags = [];
+                foreach ($scope_rows as $sr) {
+                    $role_flags[(int)$sr->operation_role_id][$sr->permission_key] = true;
+                }
+                $client_region = '';
+                if ($client_id > 0) {
+                    $cr = $this->db->select("COALESCE(NULLIF(TRIM(l.region), ''), NULLIF(TRIM(c.lead_region), ''), '') AS reg", false)
+                        ->from('tbl_client c')
+                        ->join('tbl_leads l', 'l.leads_id = c.leads_id', 'left')
+                        ->where('c.client_id', $client_id)
+                        ->get()
+                        ->row();
+                    $client_region = strtolower(trim((string)($cr->reg ?? '')));
+                }
+
+                $perm_users = $this->db->select('u.user_id, u.operation_role_id, a.user_region')
+                    ->from('tbl_users u')
+                    ->join('tbl_account_details a', 'a.user_id = u.user_id', 'left')
+                    ->where('u.activated', 1)
+                    ->where('u.banned', 0)
+                    ->where_in('u.operation_role_id', $role_ids)
+                    ->get()
+                    ->result();
+
+                foreach ($perm_users as $pu) {
+                    $puid = (int)($pu->user_id ?? 0);
+                    $orid = (int)($pu->operation_role_id ?? 0);
+                    if ($puid <= 0 || $puid === $exclude_user_id) {
+                        continue;
+                    }
+                    $flags = $role_flags[$orid] ?? [];
+                    if (!empty($flags['only_assigned_client']) && empty($flags['all_client_list']) && empty($flags['region_wise_client'])) {
+                        continue;
+                    }
+                    if (!empty($flags['region_wise_client']) && empty($flags['all_client_list'])) {
+                        $u_regs = array_filter(array_map(function ($v) {
+                            return strtolower(trim($v));
+                        }, explode(',', (string)($pu->user_region ?? ''))));
+                        if ($client_region === '' || empty($u_regs) || !in_array($client_region, $u_regs, true)) {
+                            continue;
+                        }
+                    }
+                    $candidate_ids[] = $puid;
+                }
+            }
+        }
+
+        return array_values(array_unique(array_filter($candidate_ids)));
+    }
+
+    private function _send_dispatch_module_notifications($client_id, $title, $message, $module = 'bom3', array $perm_keys = [], array $extra_user_ids = [], $exclude_user_id = 0)
+    {
+        $client_id       = (int)$client_id;
+        $exclude_user_id = (int)$exclude_user_id;
+        if ($client_id <= 0 || trim((string)$message) === '') {
+            return [];
+        }
+
+        $target_uids = $this->_resolve_dispatch_notification_recipients($client_id, $perm_keys, $extra_user_ids, $exclude_user_id);
+        if (empty($target_uids)) {
+            return [];
+        }
+
+        $link = ($module === 'bom3')
+            ? ('admin/client/details/' . $client_id . '/bom3_dispatch')
+            : ('admin/client/details/' . $client_id . '/dispatch');
+        $mobile_section = ($module === 'bom3') ? 'bom3Dispatch' : 'dispatch';
+
+        $notified_ids = [];
+        if (function_exists('add_notification')) {
+            foreach ($target_uids as $tuid) {
+                $ok = add_notification([
+                    'to_user_id'   => $tuid,
+                    'from_user_id' => $exclude_user_id,
+                    'description'  => $message,
+                    'link'         => $link,
+                    'value'        => $message,
+                ]);
+                if ($ok) {
+                    $notified_ids[] = $tuid;
+                }
+            }
+        }
+        if (!empty($notified_ids) && function_exists('show_notification')) {
+            show_notification($notified_ids);
+        }
+
+        try {
+            if (!isset($this->notification_lib)) {
+                $this->load->library('notification_lib');
+            }
+            $push_users = $this->db->select('user_id, fcm_token, device_type')
+                ->from('tbl_users')
+                ->where_in('user_id', $target_uids)
+                ->where('activated', 1)
+                ->where('banned', 0)
+                ->where('fcm_token IS NOT NULL', null, false)
+                ->where("TRIM(fcm_token) <> ''", null, false)
+                ->get()
+                ->result();
+
+            if (!empty($push_users)) {
+                $sent_tokens = [];
+                foreach ($push_users as $pu) {
+                    $tok = trim((string)($pu->fcm_token ?? ''));
+                    if ($tok === '' || isset($sent_tokens[$tok])) {
+                        continue;
+                    }
+                    $sent_tokens[$tok] = true;
+                    $dtype = !empty($pu->device_type) ? strtolower(trim((string)$pu->device_type)) : null;
+                    $this->notification_lib->send_app_notification_target(
+                        $title,
+                        $message,
+                        'https://hcinterior.in/images/new_hc_logo.png',
+                        $tok,
+                        in_array($dtype, ['android', 'ios'], true) ? $dtype : null,
+                        [
+                            'client_id' => (string)$client_id,
+                            'section'   => $mobile_section,
+                            'type'      => 'client_detail',
+                        ]
+                    );
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'Dispatch mobile push notification error: ' . $e->getMessage());
+        }
+
+        return $notified_ids;
+    }
+
+    private function _notify_dispatch_query_event($client_id, $query_row, $message, $exclude_user_id = 0, $title = 'Modular Dispatch Query Update')
+    {
+        $extra = !empty($query_row->uploaded_by) ? [(int)$query_row->uploaded_by] : [];
+        $this->_send_dispatch_module_notifications(
+            $client_id,
+            $title,
+            $message,
+            'dispatch',
+            ['dispatch_item_photos_add_edit', 'dispatch_item_approve_request', 'dispatch_item_field_check', 'dispatch_item_status', 'dispatch_item_query_resolve'],
+            $extra,
+            $exclude_user_id
+        );
     }
 
     /**
@@ -11469,6 +11857,7 @@ class Client extends Admin_Controller
         $now = date('Y-m-d H:i:s');
         $uid = (int)$this->session->userdata('user_id');
 
+        $inserted_codes = [];
         $this->db->trans_start();
         foreach ($prepared_rows as $row_data) {
             $this->db->insert('tbl_client_dispatch_item_query', array_merge($row_data, [
@@ -11479,6 +11868,12 @@ class Client extends Admin_Controller
                 'created_date' => $now,
                 'updated_date' => $now,
             ]));
+            $new_qid = (int)$this->db->insert_id();
+            if ($new_qid > 0) {
+                $qcode = $this->_format_dispatch_query_code($new_qid);
+                $this->db->where('id', $new_qid)->update('tbl_client_dispatch_item_query', ['query_code' => $qcode]);
+                $inserted_codes[] = $qcode;
+            }
         }
         $this->db->trans_complete();
 
@@ -11489,33 +11884,24 @@ class Client extends Admin_Controller
         }
 
         $inserted_count = count($prepared_rows);
-        $team_members = get_client_team_members($client_id);
-        if (!empty($team_members)) {
-            $allowed_roles = ['Designer', 'Project Coordinator', 'Factory Production Team'];
-            $client = $this->db->where('client_id', $client_id)->get('tbl_client')->row();
-            $clientName = $client->name ?? 'N/A';
-            $dispatchFileName = !empty($dispatch_row->lot_type) ? $dispatch_row->lot_type : ($dispatch_row->file_name ?? 'Dispatch Item');
-            $types_summary = implode(', ', array_unique(array_column($prepared_rows, 'query_type')));
-            $message = ($inserted_count > 1)
-                ? ($inserted_count . ' Queries [' . $types_summary . '] for ' . $clientName . ' (' . $dispatchFileName . ') have been raised')
-                : ('[' . $types_summary . '] Query for ' . $clientName . ' (' . $dispatchFileName . ') has been raised');
+        $codes_summary  = !empty($inserted_codes) ? ('[' . implode(', ', $inserted_codes) . '] ') : '';
+        $client = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $clientName = trim((string)($client->name ?? 'Client')) . (!empty($client->client_sr_id) ? ' (' . $client->client_sr_id . ')' : '');
+        $dispatchFileName = !empty($dispatch_row->lot_type) ? $dispatch_row->lot_type : ($dispatch_row->file_name ?? 'Dispatch Item');
+        $types_summary = implode(', ', array_unique(array_column($prepared_rows, 'query_type')));
+        $message = ($inserted_count > 1)
+            ? ($codes_summary . $inserted_count . ' Queries [' . $types_summary . '] for ' . $clientName . ' (' . $dispatchFileName . ') have been raised')
+            : ($codes_summary . '[' . $types_summary . '] Query for ' . $clientName . ' (' . $dispatchFileName . ') has been raised');
 
-            foreach ($team_members as $member) {
-                $role = $member->member_profile ?? '';
-                $member_uid = (int)($member->user_id ?? 0);
-                if (!in_array($role, $allowed_roles, true) || $member_uid <= 0 || $member_uid === $uid) {
-                    continue;
-                }
-                add_notification([
-                    'to_user_id'   => $member_uid,
-                    'from_user_id' => $uid,
-                    'description'  => $message,
-                    'link'         => 'admin/client/details/' . $client_id . '/dispatch',
-                    'value'        => $message,
-                ]);
-                show_notification([$member_uid]);
-            }
-        }
+        $this->_send_dispatch_module_notifications(
+            $client_id,
+            'Modular Dispatch Query Raised',
+            $message,
+            'dispatch',
+            ['dispatch_item_query_resolve'],
+            !empty($dispatch_row->uploaded_by) ? [(int)$dispatch_row->uploaded_by] : [],
+            $uid
+        );
 
         set_message('success', $inserted_count > 1 ? ($inserted_count . ' Queries added successfully') : 'Query added successfully');
         redirect($referer);
@@ -11530,11 +11916,12 @@ class Client extends Admin_Controller
         $this->load->helper('permission_helper');
         $user_type = $this->session->userdata('user_type');
 
-        if ($user_type != 1 && !(function_exists('check_permission') && check_permission('dispatch_item_query_resolve'))) {
+        $has_q_perm = ($user_type == 1) || (function_exists('check_permission') && (check_permission('dispatch_item_query_resolve') || check_permission('dispatch_item_query_add')));
+        if (!$has_q_perm) {
             $this->output->set_status_header(403);
             echo json_encode([
                 'status'  => 'error',
-                'message' => 'Permission denied. You do not have permission to Resolve Item Query.',
+                'message' => 'Permission denied. You do not have permission to upload Query Comment / Resolution proof.',
             ]);
             return;
         }
@@ -11582,14 +11969,126 @@ class Client extends Admin_Controller
     }
 
     /**
-     * Mark a raised Dispatch Item Query as Resolved with remarks and optional proof media
+     * Add an intermediate comment (+ optional proof media) on a Dispatch Item Query.
+     */
+    public function add_dispatch_query_comment()
+    {
+        $query_id     = (int)$this->input->post('query_id', true);
+        $client_id    = (int)$this->input->post('client_id', true);
+        $comment_text = trim((string)$this->input->post('comment_text', true));
+        $is_ajax      = $this->input->is_ajax_request();
+
+        $fallback_url = $client_id > 0
+            ? base_url('admin/client/details/' . $client_id . '/dispatch')
+            : (!empty($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : base_url('admin/client/manage_client'));
+        $redirect_url = !empty($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : $fallback_url;
+
+        $user_type = $this->session->userdata('user_type');
+        $this->load->helper('permission_helper');
+        $can_comment = ($user_type == 1) || (function_exists('check_permission') && (check_permission('dispatch_item_query_add') || check_permission('dispatch_item_query_resolve')));
+        if (!$can_comment) {
+            if ($is_ajax) {
+                header('Content-Type: application/json');
+                $this->output->set_status_header(403);
+                echo json_encode(['status' => 'error', 'message' => 'Permission denied to comment on this query.']);
+                return;
+            }
+            set_message('error', 'Permission denied to comment on this query.');
+            redirect($redirect_url);
+            return;
+        }
+
+        if ($query_id <= 0 || $client_id <= 0 || $comment_text === '') {
+            $msg = 'Please enter a comment before submitting.';
+            if ($is_ajax) {
+                header('Content-Type: application/json');
+                $this->output->set_status_header(400);
+                echo json_encode(['status' => 'error', 'message' => $msg]);
+                return;
+            }
+            set_message('error', $msg);
+            redirect($redirect_url);
+            return;
+        }
+
+        $this->_ensure_dispatch_query_columns();
+        $query_row = $this->db->where('id', $query_id)->where('client_id', $client_id)->get('tbl_client_dispatch_item_query')->row();
+        if (empty($query_row)) {
+            $msg = 'Dispatch item query record not found.';
+            if ($is_ajax) {
+                header('Content-Type: application/json');
+                $this->output->set_status_header(404);
+                echo json_encode(['status' => 'error', 'message' => $msg]);
+                return;
+            }
+            set_message('error', $msg);
+            redirect($redirect_url);
+            return;
+        }
+        if (!empty($query_row->status) && $query_row->status === 'Resolved') {
+            $msg = 'This query is already Final Resolved and locked.';
+            if ($is_ajax) {
+                header('Content-Type: application/json');
+                $this->output->set_status_header(400);
+                echo json_encode(['status' => 'error', 'message' => $msg]);
+                return;
+            }
+            set_message('error', $msg);
+            redirect($redirect_url);
+            return;
+        }
+
+        $allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'];
+        $media_clean  = $this->_validate_dir_media_json($this->input->post('comment_media', false), 'dispatch_items');
+        if (empty($media_clean) && !empty($_FILES['comment_media_files']['name'])) {
+            $invalid_files = [];
+            $media_clean = $this->_upload_dir_media_files('comment_media_files', 'dispatch_items', 'disp_qcmt', $allowed_exts, $invalid_files);
+            if (!empty($invalid_files)) {
+                $msg = 'Invalid comment media file: ' . implode(', ', $invalid_files);
+                if ($is_ajax) {
+                    header('Content-Type: application/json');
+                    $this->output->set_status_header(400);
+                    echo json_encode(['status' => 'error', 'message' => $msg]);
+                    return;
+                }
+                set_message('error', $msg);
+                redirect($redirect_url);
+                return;
+            }
+        }
+
+        $user_id = (int)$this->session->userdata('user_id');
+        $cmt_id  = $this->_log_dispatch_query_comment($query_id, $client_id, $comment_text, 'Comment', $media_clean, $user_id);
+        $this->db->where('id', $query_id)->update('tbl_client_dispatch_item_query', ['updated_date' => date('Y-m-d H:i:s')]);
+
+        $qcode        = !empty($query_row->query_code) ? $query_row->query_code : $this->_format_dispatch_query_code($query_id);
+        $client_row   = $this->db->select('name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $client_name  = $client_row->name ?? 'Client';
+        $notify_msg   = '[' . $qcode . '] Comment added for ' . $client_name . ': ' . $comment_text;
+        $this->_notify_dispatch_query_event($client_id, $query_row, $notify_msg, $user_id);
+
+        if ($is_ajax) {
+            header('Content-Type: application/json');
+            echo json_encode(['status' => 'success', 'comment_id' => $cmt_id, 'query_code' => $qcode, 'message' => 'Comment added successfully.']);
+            return;
+        }
+        set_message('success', 'Comment added to ' . $qcode . ' successfully.');
+        redirect($redirect_url);
+    }
+
+    /**
+     * Step 6 Query Action: Either Final Resolve (with comment) OR Initiate Re-Dispatch against this Query ID
      * (Permission: dispatch_item_query_resolve).
      */
     public function resolve_dispatch_query()
     {
-        $query_id        = (int)$this->input->post('query_id', true);
-        $client_id       = (int)$this->input->post('client_id', true);
-        $resolve_remarks = trim((string)$this->input->post('resolve_remarks', true));
+        $query_id          = (int)$this->input->post('query_id', true);
+        $client_id         = (int)$this->input->post('client_id', true);
+        $resolve_remarks   = trim((string)$this->input->post('resolve_remarks', true));
+        $resolution_action = trim((string)$this->input->post('resolution_action', true));
+        if (!in_array($resolution_action, ['resolve', 'redispatch'], true)) {
+            $resolution_action = 'resolve';
+        }
 
         $fallback_url = $client_id > 0
             ? base_url('admin/client/details/' . $client_id . '/dispatch')
@@ -11611,11 +12110,12 @@ class Client extends Admin_Controller
         }
 
         if ($resolve_remarks === '') {
-            set_message('error', 'Please enter Resolution Remarks.');
+            set_message('error', 'Please enter Resolution Comment / Remarks.');
             redirect($redirect_url);
             return;
         }
 
+        $this->_ensure_dispatch_item_workflow_columns();
         $this->_ensure_dispatch_query_columns();
         $query_row = $this->db->where('id', $query_id)->where('client_id', $client_id)->get('tbl_client_dispatch_item_query')->row();
         if (empty($query_row)) {
@@ -11628,6 +12128,8 @@ class Client extends Admin_Controller
             redirect($redirect_url);
             return;
         }
+
+        $qcode = !empty($query_row->query_code) ? $query_row->query_code : $this->_format_dispatch_query_code($query_id);
 
         $allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'];
         $media_clean  = $this->_validate_dir_media_json($this->input->post('resolve_media', false), 'dispatch_items');
@@ -11644,6 +12146,53 @@ class Client extends Admin_Controller
         $now     = date('Y-m-d H:i:s');
         $user_id = (int)$this->session->userdata('user_id');
 
+        $client_row   = $this->db->select('name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $dispatch_row = $this->db->select('file_name')->where('id', $query_row->dispatch_id)->get('tbl_client_dispatch')->row();
+        $client_name  = $client_row->name ?? 'Client';
+        $item_name    = $dispatch_row->file_name ?? 'Dispatch Item';
+        $q_label      = !empty($query_row->query_type) ? '[' . $query_row->query_type . '] ' : '';
+
+        if ($resolution_action === 'redispatch') {
+            // Ensure there isn't already an active un-rejected & un-received re-dispatch for this query
+            $in_progress = $this->db
+                ->where('parent_query_id', $query_id)
+                ->where('client_id', $client_id)
+                ->group_start()
+                    ->where('status IS NULL', null, false)
+                    ->or_where('status !=', 'Reject')
+                ->group_end()
+                ->group_start()
+                    ->where('is_recived IS NULL', null, false)
+                    ->or_where('is_recived !=', 1)
+                ->group_end()
+                ->get('tbl_client_dispatch')
+                ->row();
+            if (!empty($in_progress)) {
+                set_message('error', 'A Re-Dispatch (' . $in_progress->file_name . ') for ' . $qcode . ' is already in progress. Complete Step 4 Received or Reject it before initiating another.');
+                redirect($redirect_url);
+                return;
+            }
+
+            $saved = $this->db->where('id', $query_id)->update('tbl_client_dispatch_item_query', [
+                'status'               => 'Re-Dispatch Required',
+                'active_redispatch_id' => null,
+                'updated_date'         => $now,
+            ]);
+            if (!$saved) {
+                set_message('error', 'Failed to initiate re-dispatch. Please try again.');
+                redirect($redirect_url);
+                return;
+            }
+
+            $this->_log_dispatch_query_comment($query_id, $client_id, $resolve_remarks, 'Re-Dispatch Required', $media_clean, $user_id);
+            $notify_msg = '[' . $qcode . '] ' . $q_label . 'Re-Dispatch required for ' . $client_name . ' (' . $item_name . '): ' . $resolve_remarks;
+            $this->_notify_dispatch_query_event($client_id, $query_row, $notify_msg, $user_id);
+            set_message('success', 'Re-Dispatch initiated for ' . $qcode . '. Upload replacement dispatch photos in Step 1 against ' . $qcode . '.');
+            redirect($redirect_url);
+            return;
+        }
+
+        // Final Resolve (with comment + optional proof)
         $update_data = [
             'status'          => 'Resolved',
             'resolve_remarks' => $resolve_remarks,
@@ -11660,38 +12209,11 @@ class Client extends Admin_Controller
             return;
         }
 
-        $client_row   = $this->db->select('name')->where('client_id', $client_id)->get('tbl_client')->row();
-        $dispatch_row = $this->db->select('file_name')->where('id', $query_row->dispatch_id)->get('tbl_client_dispatch')->row();
-        $client_name  = $client_row->name ?? 'Client';
-        $item_name    = $dispatch_row->file_name ?? 'Dispatch Item';
-        $q_label      = !empty($query_row->query_type) ? '[' . $query_row->query_type . '] ' : '';
-        $notify_msg   = $q_label . 'Query resolved for ' . $client_name . ' (' . $item_name . '): ' . $resolve_remarks;
+        $this->_log_dispatch_query_comment($query_id, $client_id, $resolve_remarks, 'Resolved', $media_clean, $user_id);
+        $notify_msg = '[' . $qcode . '] ' . $q_label . 'Query resolved for ' . $client_name . ' (' . $item_name . '): ' . $resolve_remarks;
+        $this->_notify_dispatch_query_event($client_id, $query_row, $notify_msg, $user_id);
 
-        $notify_user_ids = [];
-        if (!empty($query_row->uploaded_by) && (int)$query_row->uploaded_by !== $user_id) {
-            $notify_user_ids[] = (int)$query_row->uploaded_by;
-        }
-        $team_members = get_client_team_members($client_id);
-        if (!empty($team_members)) {
-            foreach ($team_members as $member) {
-                $uid = (int)($member->user_id ?? 0);
-                if ($uid > 0 && $uid !== $user_id && in_array($member->member_profile ?? '', ['Project Coordinator', 'PM', 'Supervisor'], true)) {
-                    $notify_user_ids[] = $uid;
-                }
-            }
-        }
-        foreach (array_values(array_unique($notify_user_ids)) as $target_uid) {
-            add_notification([
-                'to_user_id'   => $target_uid,
-                'from_user_id' => $user_id,
-                'description'  => $notify_msg,
-                'link'         => 'admin/client/details/' . $client_id . '/dispatch',
-                'value'        => $notify_msg,
-            ]);
-            show_notification([$target_uid]);
-        }
-
-        set_message('success', 'Item query resolved successfully.');
+        set_message('success', 'Item query ' . $qcode . ' resolved successfully.');
         redirect($redirect_url);
     }
 
@@ -13095,6 +13617,7 @@ class Client extends Admin_Controller
         }
 
         $this->_ensure_dispatch_item_workflow_columns();
+        $this->_ensure_dispatch_query_columns();
         $lot_type = trim((string) $this->input->post('file_name', true));
         $modular_type_raw = trim((string) $this->input->post('modular_type', true));
 
@@ -13103,46 +13626,67 @@ class Client extends Admin_Controller
             ? $this->db->where('id', (int)$id)->where('client_id', (int)$client_id)->get('tbl_client_dispatch')->row()
             : null;
 
-        if (!in_array($modular_type_raw, ['Partial', 'Full'], true)) {
-            set_message('error', 'Please select Modular Type (Partial or Full).');
-            redirect('admin/client/details/' . $client_id . '/dispatch');
-            return;
+        $parent_query_id = (int)$this->input->post('parent_query_id', true);
+        if ($parent_query_id <= 0 && !empty($existing_row->parent_query_id)) {
+            $parent_query_id = (int)$existing_row->parent_query_id;
         }
+        $parent_query_row = null;
+        $parent_qcode     = '';
 
-        // Check if another non-rejected Full modular dispatch already locks this client
-        $this->db->from('tbl_client_dispatch')
-            ->where('client_id', (int)$client_id)
-            ->where('modular_type', 'Full')
-            ->group_start()
-                ->where('status IS NULL', null, false)
-                ->or_where('status !=', 'Reject')
-            ->group_end();
-        if (!empty($id)) {
-            $this->db->where('id !=', (int)$id);
-        }
-        if ($this->db->count_all_results() > 0) {
-            set_message('error', 'Full modular dispatch has already been completed for this client. Additional lots are locked.');
-            redirect('admin/client/details/' . $client_id . '/dispatch');
-            return;
-        }
-
-        $is_legacy_unchanged = !empty($existing_row)
-            && !in_array(trim((string)$existing_row->file_name), $allowed_lots, true)
-            && trim((string)$existing_row->file_name) === $lot_type
-            && $lot_type !== '';
-
-        if (!$is_legacy_unchanged) {
-            if (!in_array($lot_type, $allowed_lots, true)) {
-                set_message('error', 'Please select a valid Lot Type (Lot 1 to Lot 5).');
+        if ($parent_query_id > 0) {
+            $parent_query_row = $this->db
+                ->where('id', $parent_query_id)
+                ->where('client_id', (int)$client_id)
+                ->get('tbl_client_dispatch_item_query')
+                ->row();
+            if (empty($parent_query_row)) {
+                set_message('error', 'Referenced query record was not found for this client.');
+                redirect('admin/client/details/' . $client_id . '/dispatch');
+                return;
+            }
+            if (!empty($parent_query_row->status) && $parent_query_row->status === 'Resolved') {
+                set_message('error', 'This query is already Resolved. Cannot create Re-Dispatch.');
+                redirect('admin/client/details/' . $client_id . '/dispatch');
+                return;
+            }
+            if (empty($id) && !in_array($parent_query_row->status, ['Re-Dispatch Required', 'Re-Dispatch Received'], true)) {
+                set_message('error', 'Please initiate Re-Dispatch from Step 6 (Resolve Item Query) first.');
+                redirect('admin/client/details/' . $client_id . '/dispatch');
+                return;
+            }
+            $dup_rd = $this->db
+                ->where('parent_query_id', $parent_query_id)
+                ->where('client_id', (int)$client_id)
+                ->group_start()
+                    ->where('status IS NULL', null, false)
+                    ->or_where('status !=', 'Reject')
+                ->group_end()
+                ->group_start()
+                    ->where('is_recived IS NULL', null, false)
+                    ->or_where('is_recived !=', 1)
+                ->group_end();
+            if (!empty($id)) {
+                $this->db->where('id !=', (int)$id);
+            }
+            if ($this->db->get('tbl_client_dispatch')->row()) {
+                set_message('error', 'An active Re-Dispatch for this query is already in progress.');
+                redirect('admin/client/details/' . $client_id . '/dispatch');
+                return;
+            }
+            $parent_qcode     = !empty($parent_query_row->query_code) ? $parent_query_row->query_code : $this->_format_dispatch_query_code($parent_query_id);
+            $lot_type         = 'Re-Dispatch (' . $parent_qcode . ')';
+            $modular_type_raw = 'Re-Dispatch';
+        } else {
+            if (!in_array($modular_type_raw, ['Partial', 'Full'], true)) {
+                set_message('error', 'Please select Modular Type (Partial or Full).');
                 redirect('admin/client/details/' . $client_id . '/dispatch');
                 return;
             }
 
-            // Collect non-rejected standard lots already created for this client (excluding current row when editing)
-            $this->db->select('id, file_name')
-                ->from('tbl_client_dispatch')
+            // Check if another non-rejected Full modular dispatch already locks this client
+            $this->db->from('tbl_client_dispatch')
                 ->where('client_id', (int)$client_id)
-                ->where_in('file_name', $allowed_lots)
+                ->where('modular_type', 'Full')
                 ->group_start()
                     ->where('status IS NULL', null, false)
                     ->or_where('status !=', 'Reject')
@@ -13150,63 +13694,99 @@ class Client extends Admin_Controller
             if (!empty($id)) {
                 $this->db->where('id !=', (int)$id);
             }
-            $lot_rows = $this->db->get()->result();
-
-            $used_lots = [];
-            foreach ($lot_rows as $lr) {
-                $lname = trim((string)($lr->file_name ?? ''));
-                if ($lname !== '') {
-                    $used_lots[$lname] = true;
-                }
-            }
-
-            $expected_next_lot = null;
-            foreach ($allowed_lots as $candidate_lot) {
-                if (!isset($used_lots[$candidate_lot])) {
-                    $expected_next_lot = $candidate_lot;
-                    break;
-                }
-            }
-
-            $is_editing_same_lot = !empty($existing_row) && trim((string)$existing_row->file_name) === $lot_type;
-
-            if (isset($used_lots[$lot_type])) {
-                $next_hint = $expected_next_lot ? (' Next allowed lot is ' . $expected_next_lot . '.') : '';
-                set_message('error', $lot_type . ' has already been created for this client.' . $next_hint);
+            if ($this->db->count_all_results() > 0) {
+                set_message('error', 'Full modular dispatch has already been completed for this client. Additional lots are locked.');
                 redirect('admin/client/details/' . $client_id . '/dispatch');
                 return;
             }
 
-            if (!$is_editing_same_lot) {
-                if ($expected_next_lot === null) {
-                    set_message('error', 'All 5 dispatch lots (Lot 1 to Lot 5) have already been created for this client.');
-                    redirect('admin/client/details/' . $client_id . '/dispatch');
-                    return;
-                }
-                if ($lot_type !== $expected_next_lot) {
-                    set_message('error', 'Dispatch lots must be created sequentially. Please create ' . $expected_next_lot . ' before ' . $lot_type . '.');
-                    redirect('admin/client/details/' . $client_id . '/dispatch');
-                    return;
-                }
-            }
+            $is_legacy_unchanged = !empty($existing_row)
+                && !in_array(trim((string)$existing_row->file_name), $allowed_lots, true)
+                && trim((string)$existing_row->file_name) === $lot_type
+                && $lot_type !== '';
 
-            if (in_array($lot_type, ['Lot 4', 'Lot 5'], true)) {
-                $client_lot_row = $this->db->select('allow_extended_dispatch_lots')
-                    ->where('client_id', (int)$client_id)
-                    ->get('tbl_client')
-                    ->row();
-                $is_extended_allowed = !empty($client_lot_row) && (int)$client_lot_row->allow_extended_dispatch_lots === 1;
-                if (!$is_extended_allowed && !$is_editing_same_lot) {
-                    set_message('error', 'Lot 4 and Lot 5 require Admin approval for this client.');
+            if (!$is_legacy_unchanged) {
+                if (!in_array($lot_type, $allowed_lots, true)) {
+                    set_message('error', 'Please select a valid Lot Type (Lot 1 to Lot 5).');
                     redirect('admin/client/details/' . $client_id . '/dispatch');
                     return;
+                }
+
+                // Collect non-rejected standard lots already created for this client (excluding current row when editing)
+                $this->db->select('id, file_name')
+                    ->from('tbl_client_dispatch')
+                    ->where('client_id', (int)$client_id)
+                    ->where_in('file_name', $allowed_lots)
+                    ->group_start()
+                        ->where('parent_query_id IS NULL', null, false)
+                        ->or_where('parent_query_id', 0)
+                    ->group_end()
+                    ->group_start()
+                        ->where('status IS NULL', null, false)
+                        ->or_where('status !=', 'Reject')
+                    ->group_end();
+                if (!empty($id)) {
+                    $this->db->where('id !=', (int)$id);
+                }
+                $lot_rows = $this->db->get()->result();
+
+                $used_lots = [];
+                foreach ($lot_rows as $lr) {
+                    $lname = trim((string)($lr->file_name ?? ''));
+                    if ($lname !== '') {
+                        $used_lots[$lname] = true;
+                    }
+                }
+
+                $expected_next_lot = null;
+                foreach ($allowed_lots as $candidate_lot) {
+                    if (!isset($used_lots[$candidate_lot])) {
+                        $expected_next_lot = $candidate_lot;
+                        break;
+                    }
+                }
+
+                $is_editing_same_lot = !empty($existing_row) && trim((string)$existing_row->file_name) === $lot_type;
+
+                if (isset($used_lots[$lot_type])) {
+                    $next_hint = $expected_next_lot ? (' Next allowed lot is ' . $expected_next_lot . '.') : '';
+                    set_message('error', $lot_type . ' has already been created for this client.' . $next_hint);
+                    redirect('admin/client/details/' . $client_id . '/dispatch');
+                    return;
+                }
+
+                if (!$is_editing_same_lot) {
+                    if ($expected_next_lot === null) {
+                        set_message('error', 'All 5 dispatch lots (Lot 1 to Lot 5) have already been created for this client.');
+                        redirect('admin/client/details/' . $client_id . '/dispatch');
+                        return;
+                    }
+                    if ($lot_type !== $expected_next_lot) {
+                        set_message('error', 'Dispatch lots must be created sequentially. Please create ' . $expected_next_lot . ' before ' . $lot_type . '.');
+                        redirect('admin/client/details/' . $client_id . '/dispatch');
+                        return;
+                    }
+                }
+
+                if (in_array($lot_type, ['Lot 4', 'Lot 5'], true)) {
+                    $client_lot_row = $this->db->select('allow_extended_dispatch_lots')
+                        ->where('client_id', (int)$client_id)
+                        ->get('tbl_client')
+                        ->row();
+                    $is_extended_allowed = !empty($client_lot_row) && (int)$client_lot_row->allow_extended_dispatch_lots === 1;
+                    if (!$is_extended_allowed && !$is_editing_same_lot) {
+                        set_message('error', 'Lot 4 and Lot 5 require Admin approval for this client.');
+                        redirect('admin/client/details/' . $client_id . '/dispatch');
+                        return;
+                    }
                 }
             }
         }
 
-        $n_data['client_id']    = $client_id;
-        $n_data['file_name']    = $lot_type;
-        $n_data['modular_type'] = $modular_type_raw;
+        $n_data['client_id']       = $client_id;
+        $n_data['file_name']       = $lot_type;
+        $n_data['modular_type']    = $modular_type_raw;
+        $n_data['parent_query_id'] = $parent_query_id > 0 ? $parent_query_id : null;
         if (empty($id)) {
             $n_data['created_date'] = date('Y-m-d H:i:s');
         }
@@ -13307,9 +13887,51 @@ class Client extends Admin_Controller
         $this->client_model->_table_name  = 'tbl_client_dispatch';
         $this->client_model->_primary_key = 'id';
 
-        $this->client_model->save($n_data, $id);
+        $saved_id = (int)$this->client_model->save($n_data, $id);
 
-        set_message('success', 'Purchase uploaded successfully');
+        if ($parent_query_id > 0 && $saved_id > 0) {
+            $this->db->where('id', $parent_query_id)->update('tbl_client_dispatch_item_query', [
+                'status'               => 'Re-Dispatch Required',
+                'active_redispatch_id' => $saved_id,
+                'updated_date'         => date('Y-m-d H:i:s'),
+            ]);
+            if (empty($id)) {
+                $this->_log_dispatch_query_comment(
+                    $parent_query_id,
+                    (int)$client_id,
+                    'Re-Dispatch (' . $parent_qcode . ') photos uploaded in Step 1 and queued for Step 2 Acceptance.',
+                    'Re-Dispatch Created',
+                    $upload_file,
+                    (int)$this->session->userdata('user_id')
+                );
+                if (!empty($parent_query_row)) {
+                    $c_row = $this->db->select('name')->where('client_id', (int)$client_id)->get('tbl_client')->row();
+                    $cname = $c_row->name ?? 'Client';
+                    $this->_notify_dispatch_query_event(
+                        (int)$client_id,
+                        $parent_query_row,
+                        '[' . $parent_qcode . '] Re-Dispatch created for ' . $cname . ' (Step 1 completed).',
+                        (int)$this->session->userdata('user_id')
+                    );
+                }
+            }
+            set_message('success', 'Re-Dispatch for ' . $parent_qcode . ' saved successfully.');
+        } else {
+            if ($saved_id > 0) {
+                $c_row_nd = $this->db->select('client_sr_id, name')->where('client_id', (int)$client_id)->get('tbl_client')->row();
+                $c_label_nd = trim((string)($c_row_nd->name ?? 'Client')) . (!empty($c_row_nd->client_sr_id) ? ' (' . $c_row_nd->client_sr_id . ')' : '');
+                $this->_send_dispatch_module_notifications(
+                    (int)$client_id,
+                    'Modular Dispatch Uploaded',
+                    $lot_type . ' (' . $modular_type_raw . ') uploaded for ' . $c_label_nd . '.',
+                    'dispatch',
+                    ['dispatch_item_approve_request'],
+                    [],
+                    (int)$this->session->userdata('user_id')
+                );
+            }
+            set_message('success', 'Purchase uploaded successfully');
+        }
 
         redirect('admin/client/details/' . $client_id . '/dispatch');
     }
@@ -16640,6 +17262,9 @@ class Client extends Admin_Controller
             if (!$this->db->field_exists('bom_id', 'tbl_bom3_dispatch')) {
                 $this->db->query("ALTER TABLE `tbl_bom3_dispatch` ADD COLUMN `bom_id` int DEFAULT NULL AFTER `client_id`, ADD KEY `idx_bom_id` (`bom_id`)");
             }
+            if (!$this->db->field_exists('parent_query_id', 'tbl_bom3_dispatch')) {
+                $this->db->query("ALTER TABLE `tbl_bom3_dispatch` ADD COLUMN `parent_query_id` int DEFAULT NULL AFTER `bom_id`, ADD KEY `idx_bom3_parent_query_id` (`parent_query_id`)");
+            }
             if (!$this->db->field_exists('factory_reject_media', 'tbl_bom3_dispatch')) {
                 $this->db->query("ALTER TABLE `tbl_bom3_dispatch` ADD COLUMN `factory_reject_media` longtext DEFAULT NULL AFTER `factory_remark`");
             }
@@ -16693,6 +17318,61 @@ class Client extends Admin_Controller
                 KEY `idx_bom3_query_client` (`client_id`, `status`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
         }
+        if ($this->db->table_exists('tbl_bom3_dispatch_item_query')) {
+            if (!$this->db->field_exists('query_code', 'tbl_bom3_dispatch_item_query')) {
+                $this->db->query("ALTER TABLE `tbl_bom3_dispatch_item_query` ADD COLUMN `query_code` varchar(30) DEFAULT NULL AFTER `id`");
+            }
+            if (!$this->db->field_exists('active_redispatch_id', 'tbl_bom3_dispatch_item_query')) {
+                $this->db->query("ALTER TABLE `tbl_bom3_dispatch_item_query` ADD COLUMN `active_redispatch_id` int DEFAULT NULL AFTER `resolved_at`");
+            }
+            $this->db->query("UPDATE `tbl_bom3_dispatch_item_query` SET `query_code` = CONCAT('BOM3-QRY-', LPAD(`id`, 5, '0')) WHERE `query_code` IS NULL OR `query_code` = '' OR `query_code` LIKE 'BQRY-%'");
+            if ($this->db->table_exists('tbl_bom3_dispatch')) {
+                $this->db->query("UPDATE `tbl_bom3_dispatch` SET `file_name` = REPLACE(`file_name`, 'Re-Dispatch (BQRY-', 'Re-Dispatch (BOM3-QRY-') WHERE `file_name` LIKE 'Re-Dispatch (BQRY-%'");
+            }
+        }
+        if (!$this->db->table_exists('tbl_bom3_dispatch_query_comments')) {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `tbl_bom3_dispatch_query_comments` (
+                `id` int NOT NULL AUTO_INCREMENT,
+                `query_id` int NOT NULL,
+                `client_id` int NOT NULL,
+                `comment_text` text NOT NULL,
+                `action_type` varchar(40) NOT NULL DEFAULT 'Comment',
+                `media` longtext DEFAULT NULL,
+                `created_by` int NOT NULL DEFAULT 0,
+                `created_at` datetime NOT NULL,
+                PRIMARY KEY (`id`),
+                KEY `idx_bom3_query_id` (`query_id`),
+                KEY `idx_bom3_comment_client` (`client_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+        }
+    }
+
+    private function _format_bom3_query_code($query_id)
+    {
+        return 'BOM3-QRY-' . str_pad((string)((int)$query_id), 5, '0', STR_PAD_LEFT);
+    }
+
+    private function _log_bom3_query_comment($query_id, $client_id, $comment_text, $action_type = 'Comment', array $media = [], $user_id = 0)
+    {
+        $query_id  = (int)$query_id;
+        $client_id = (int)$client_id;
+        $comment   = trim((string)$comment_text);
+        if ($query_id <= 0 || $comment === '') {
+            return 0;
+        }
+        if (!$this->db->table_exists('tbl_bom3_dispatch_query_comments')) {
+            $this->_ensure_bom3_tables();
+        }
+        $this->db->insert('tbl_bom3_dispatch_query_comments', [
+            'query_id'     => $query_id,
+            'client_id'    => $client_id,
+            'comment_text' => $comment,
+            'action_type'  => trim((string)$action_type) ?: 'Comment',
+            'media'        => !empty($media) ? json_encode($media) : null,
+            'created_by'   => $user_id > 0 ? $user_id : (int)$this->session->userdata('user_id'),
+            'created_at'   => date('Y-m-d H:i:s'),
+        ]);
+        return (int)$this->db->insert_id();
     }
 
     /**
@@ -16806,34 +17486,84 @@ class Client extends Admin_Controller
         if (!$this->_require_bom3_permission('dispatch_bom3', $client_id, 'Permission denied for Dispatch BOM 3 upload.')) {
             return;
         }
-        $payment_summary = get_client_dispatch_payment_summary($client_id);
-        if (empty($payment_summary['is_full_payment_received'])) {
-            set_message('error', 'Upload Locked: Payment is pending. Full payment is required before uploading BOM 3 Dispatch file.');
-            redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
-            return;
-        }
         $this->_ensure_bom3_tables();
 
-        $bom_id    = (int)$this->input->post('bom_id', true);
-        $file_name = trim((string)$this->input->post('file_name', true));
-        $no_of_box = trim((string)$this->input->post('no_of_box', true));
+        $parent_query_id  = (int)$this->input->post('parent_query_id', true);
+        $parent_query_row = null;
+        $parent_qcode     = '';
+        $bom_id           = (int)$this->input->post('bom_id', true);
+        $file_name        = trim((string)$this->input->post('file_name', true));
+        $no_of_box        = trim((string)$this->input->post('no_of_box', true));
 
-        if ($bom_id <= 0) {
-            set_message('error', 'Please select a BOM 3 File from Bill Of Material (BOM).');
-            redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
-            return;
+        if ($parent_query_id > 0) {
+            $parent_query_row = $this->db
+                ->where('id', $parent_query_id)
+                ->where('client_id', $client_id)
+                ->get('tbl_bom3_dispatch_item_query')
+                ->row();
+            if (empty($parent_query_row)) {
+                set_message('error', 'Referenced BOM 3 query record was not found for this client.');
+                redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
+                return;
+            }
+            if (!empty($parent_query_row->status) && $parent_query_row->status === 'Resolved') {
+                set_message('error', 'This BOM 3 query is already Resolved. Cannot create Re-Dispatch.');
+                redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
+                return;
+            }
+            if (!in_array($parent_query_row->status, ['Re-Dispatch Required', 'Re-Dispatch Received'], true)) {
+                set_message('error', 'Please initiate Re-Dispatch from Step 7 (Resolve BOM 3 Item Query) first.');
+                redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
+                return;
+            }
+            $dup_rd = $this->db
+                ->where('parent_query_id', $parent_query_id)
+                ->where('client_id', $client_id)
+                ->where_not_in('status', ['Rejected', 'Reject', 'Received'])
+                ->get('tbl_bom3_dispatch')
+                ->row();
+            if (!empty($dup_rd)) {
+                set_message('error', 'An active Re-Dispatch for this BOM 3 query is already in progress.');
+                redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
+                return;
+            }
+            if ($bom_id <= 0 && !empty($parent_query_row->bom3_dispatch_id)) {
+                $orig_bom3 = $this->db->select('bom_id')->where('id', (int)$parent_query_row->bom3_dispatch_id)->get('tbl_bom3_dispatch')->row();
+                if (!empty($orig_bom3->bom_id)) {
+                    $bom_id = (int)$orig_bom3->bom_id;
+                }
+            }
+            $parent_qcode = !empty($parent_query_row->query_code) ? $parent_query_row->query_code : $this->_format_bom3_query_code($parent_query_id);
+        } else {
+            $payment_summary = get_client_dispatch_payment_summary($client_id);
+            if (empty($payment_summary['is_full_payment_received'])) {
+                set_message('error', 'Upload Locked: Payment is pending. Full payment is required before uploading BOM 3 Dispatch file.');
+                redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
+                return;
+            }
         }
-        $bom_row = $this->db
-            ->where('id', $bom_id)
-            ->where('client_id', $client_id)
-            ->where('type', 'BOM 3')
-            ->where('(status IS NULL OR status NOT IN (\'Reject\', \'Rejected\'))', null, false)
-            ->get('tbl_client_bom')
-            ->row();
-        if (!$bom_row) {
-            set_message('error', 'Selected BOM 3 File is invalid or does not belong to this client.');
-            redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
-            return;
+
+        $bom_row = null;
+        if ($bom_id > 0) {
+            $bom_row = $this->db
+                ->where('id', $bom_id)
+                ->where('client_id', $client_id)
+                ->where('type', 'BOM 3')
+                ->where('(status IS NULL OR status NOT IN (\'Reject\', \'Rejected\'))', null, false)
+                ->get('tbl_client_bom')
+                ->row();
+        }
+        if ($parent_query_id <= 0) {
+            if ($bom_id <= 0) {
+                set_message('error', 'Please select a BOM 3 File from Bill Of Material (BOM).');
+                redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
+                return;
+            }
+            if (!$bom_row) {
+                set_message('error', 'Selected BOM 3 File is invalid or does not belong to this client.');
+                redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
+                return;
+            }
         }
 
         if ($no_of_box === '') {
@@ -16864,7 +17594,9 @@ class Client extends Admin_Controller
             return;
         }
 
-        if ($file_name === '') {
+        if ($parent_query_id > 0) {
+            $file_name = 'Re-Dispatch (' . $parent_qcode . ')';
+        } elseif ($file_name === '') {
             if (!empty($pdfs[0]['fileName'])) {
                 $file_name = pathinfo($pdfs[0]['fileName'], PATHINFO_FILENAME);
             } elseif (!empty($bom_row->file_name)) {
@@ -16875,21 +17607,63 @@ class Client extends Admin_Controller
         }
 
         $now = date('Y-m-d H:i:s');
+        $uid = (int)$this->session->userdata('user_id');
         $this->db->insert('tbl_bom3_dispatch', [
-            'client_id'   => $client_id,
-            'bom_id'      => $bom_id,
-            'file_name'   => $file_name,
-            'pdf_file'    => !empty($pdfs[0]['path']) ? $pdfs[0]['path'] : null,
-            'file_url'    => null,
-            'no_of_box'   => $no_of_box,
-            'box_photos'  => !empty($box_photos) ? json_encode($box_photos) : null,
-            'status'      => 'Pending',
-            'uploaded_by' => (int)$this->session->userdata('user_id'),
-            'created_at'  => $now,
-            'updated_at'  => $now,
+            'client_id'       => $client_id,
+            'bom_id'          => $bom_id > 0 ? $bom_id : null,
+            'parent_query_id' => $parent_query_id > 0 ? $parent_query_id : null,
+            'file_name'       => $file_name,
+            'pdf_file'        => !empty($pdfs[0]['path']) ? $pdfs[0]['path'] : null,
+            'file_url'        => null,
+            'no_of_box'       => $no_of_box,
+            'box_photos'      => !empty($box_photos) ? json_encode($box_photos) : null,
+            'status'          => 'Pending',
+            'uploaded_by'     => $uid,
+            'created_at'      => $now,
+            'updated_at'      => $now,
         ]);
+        $new_bom3_id = (int)$this->db->insert_id();
 
-        set_message('success', 'BOM 3 Dispatch file uploaded successfully.');
+        $c_row = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $c_label = trim((string)($c_row->name ?? 'Client')) . (!empty($c_row->client_sr_id) ? ' (' . $c_row->client_sr_id . ')' : '');
+
+        if ($parent_query_id > 0 && $new_bom3_id > 0) {
+            $this->db->where('id', $parent_query_id)->update('tbl_bom3_dispatch_item_query', [
+                'status'               => 'Re-Dispatch Required',
+                'active_redispatch_id' => $new_bom3_id,
+                'updated_date'         => $now,
+            ]);
+            $cmt_media = !empty($box_photos) ? $box_photos : [];
+            $this->_log_bom3_query_comment(
+                $parent_query_id,
+                $client_id,
+                'Re-Dispatch (' . $parent_qcode . ') uploaded in Step 1 (' . $no_of_box . ' packets) and queued for Factory Verification.',
+                'Re-Dispatch Created',
+                $cmt_media,
+                $uid
+            );
+            $this->_send_dispatch_module_notifications(
+                $client_id,
+                'BOM 3 Re-Dispatch Uploaded',
+                '[' . $parent_qcode . '] BOM 3 Re-Dispatch uploaded for ' . $c_label . ' (' . $file_name . ').',
+                'bom3',
+                ['dispatch_bom3_accept_verify'],
+                !empty($parent_query_row->uploaded_by) ? [(int)$parent_query_row->uploaded_by] : [],
+                $uid
+            );
+            set_message('success', 'BOM 3 Re-Dispatch for ' . $parent_qcode . ' uploaded successfully.');
+        } else {
+            $this->_send_dispatch_module_notifications(
+                $client_id,
+                'BOM 3 Dispatch Uploaded',
+                'BOM 3 Dispatch file "' . $file_name . '" (' . $no_of_box . ' packets) uploaded for ' . $c_label . '.',
+                'bom3',
+                ['dispatch_bom3_accept_verify'],
+                [],
+                $uid
+            );
+            set_message('success', 'BOM 3 Dispatch file uploaded successfully.');
+        }
         redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
     }
 
@@ -17042,14 +17816,74 @@ class Client extends Admin_Controller
         }
 
         $now = date('Y-m-d H:i:s');
+        $uid = (int)$this->session->userdata('user_id');
         $this->db->where('id', $dispatch_id)->update('tbl_bom3_dispatch', [
             'status'               => $new_status,
-            'factory_verified_by'  => (int)$this->session->userdata('user_id'),
+            'factory_verified_by'  => $uid,
             'factory_verified_at'  => $now,
             'factory_remark'       => $remark !== '' ? $remark : null,
             'factory_reject_media' => ($action_type === 'reject') ? json_encode($reject_media_clean) : null,
             'updated_at'           => $now,
         ]);
+
+        $extra_notify = !empty($row->uploaded_by) ? [(int)$row->uploaded_by] : [];
+        if (!empty($row->parent_query_id)) {
+            $pq_id  = (int)$row->parent_query_id;
+            $pq_row = $this->db->where('id', $pq_id)->get('tbl_bom3_dispatch_item_query')->row();
+            if (!empty($pq_row->uploaded_by)) {
+                $extra_notify[] = (int)$pq_row->uploaded_by;
+            }
+            if ($action_type === 'reject') {
+                $this->_log_bom3_query_comment(
+                    $pq_id,
+                    $client_id,
+                    'Re-Dispatch rejected at Step 2 (Factory Verify): ' . $remark . '. Please upload a new Re-Dispatch in Step 1.',
+                    'Rejected',
+                    $reject_media_clean,
+                    $uid
+                );
+                if (!empty($pq_row) && $pq_row->status !== 'Resolved') {
+                    $this->db->where('id', $pq_id)->update('tbl_bom3_dispatch_item_query', [
+                        'status'               => 'Re-Dispatch Required',
+                        'active_redispatch_id' => null,
+                        'updated_date'         => $now,
+                    ]);
+                }
+            } else {
+                $this->_log_bom3_query_comment(
+                    $pq_id,
+                    $client_id,
+                    'Re-Dispatch accepted at Step 2 (Factory Dispatched)' . ($remark !== '' ? ': ' . $remark : '.') . ' Ready for Field Dispatch check.',
+                    'Factory Dispatched',
+                    [],
+                    $uid
+                );
+            }
+        }
+
+        $c_row = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $c_label = trim((string)($c_row->name ?? 'Client')) . (!empty($c_row->client_sr_id) ? ' (' . $c_row->client_sr_id . ')' : '');
+        if ($action_type === 'accept') {
+            $this->_send_dispatch_module_notifications(
+                $client_id,
+                'BOM 3 Factory Dispatched',
+                'BOM 3 Dispatch "' . ($row->file_name ?? 'File') . '" marked Factory Dispatched for ' . $c_label . '.',
+                'bom3',
+                ['dispatch_bom3_field_dispatch'],
+                $extra_notify,
+                $uid
+            );
+        } else {
+            $this->_send_dispatch_module_notifications(
+                $client_id,
+                'BOM 3 Dispatch Rejected',
+                'BOM 3 Dispatch "' . ($row->file_name ?? 'File') . '" rejected by Factory for ' . $c_label . ': ' . $remark,
+                'bom3',
+                ['dispatch_bom3'],
+                $extra_notify,
+                $uid
+            );
+        }
 
         set_message('success', 'BOM 3 Dispatch status updated to ' . $new_status . '.');
         redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
@@ -17099,14 +17933,44 @@ class Client extends Admin_Controller
         }
 
         $now = date('Y-m-d H:i:s');
+        $uid = (int)$this->session->userdata('user_id');
         $this->db->where('id', $dispatch_id)->update('tbl_bom3_dispatch', [
             'field_photos'        => json_encode($field_photos),
             'field_remark'        => $field_remark,
-            'field_dispatched_by' => (int)$this->session->userdata('user_id'),
+            'field_dispatched_by' => $uid,
             'field_dispatched_at' => $now,
             'status'              => 'Field Dispatched',
             'updated_at'          => $now,
         ]);
+
+        $extra_notify = !empty($row->uploaded_by) ? [(int)$row->uploaded_by] : [];
+        if (!empty($row->parent_query_id)) {
+            $pq_id  = (int)$row->parent_query_id;
+            $pq_row = $this->db->where('id', $pq_id)->get('tbl_bom3_dispatch_item_query')->row();
+            if (!empty($pq_row->uploaded_by)) {
+                $extra_notify[] = (int)$pq_row->uploaded_by;
+            }
+            $this->_log_bom3_query_comment(
+                $pq_id,
+                $client_id,
+                'Re-Dispatch passed Step 3 (Field Dispatch Check): ' . $field_remark,
+                'Field Dispatched',
+                $field_photos,
+                $uid
+            );
+        }
+
+        $c_row = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $c_label = trim((string)($c_row->name ?? 'Client')) . (!empty($c_row->client_sr_id) ? ' (' . $c_row->client_sr_id . ')' : '');
+        $this->_send_dispatch_module_notifications(
+            $client_id,
+            'BOM 3 Field Dispatched',
+            'BOM 3 Dispatch "' . ($row->file_name ?? 'File') . '" marked Field Dispatched for ' . $c_label . ': ' . $field_remark,
+            'bom3',
+            ['bom3_report_pendency'],
+            $extra_notify,
+            $uid
+        );
 
         set_message('success', 'BOM 3 Field Dispatch check completed (Status: Field Dispatched).');
         redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
@@ -17137,13 +18001,58 @@ class Client extends Admin_Controller
 
         $remark = trim((string)$this->input->post('received_remark', true));
         $now = date('Y-m-d H:i:s');
+        $uid = (int)$this->session->userdata('user_id');
         $this->db->where('id', $dispatch_id)->update('tbl_bom3_dispatch', [
             'status'          => 'Received',
-            'received_by'     => (int)$this->session->userdata('user_id'),
+            'received_by'     => $uid,
             'received_at'     => $now,
             'received_remark' => $remark !== '' ? $remark : null,
             'updated_at'      => $now,
         ]);
+
+        $c_row = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $c_label = trim((string)($c_row->name ?? 'Client')) . (!empty($c_row->client_sr_id) ? ' (' . $c_row->client_sr_id . ')' : '');
+        $extra_notify = !empty($row->uploaded_by) ? [(int)$row->uploaded_by] : [];
+        $next_perms = ['bom3_dispatch_query_add'];
+        $push_title = 'BOM 3 Material Received';
+        $push_msg   = 'BOM 3 Dispatch "' . ($row->file_name ?? 'File') . '" marked Received at site for ' . $c_label . '.';
+
+        if (!empty($row->parent_query_id)) {
+            $pq_id  = (int)$row->parent_query_id;
+            $pq_row = $this->db->where('id', $pq_id)->get('tbl_bom3_dispatch_item_query')->row();
+            $qcode  = !empty($pq_row->query_code) ? $pq_row->query_code : $this->_format_bom3_query_code($pq_id);
+            if (!empty($pq_row) && $pq_row->status !== 'Resolved') {
+                $this->db->where('id', $pq_id)->update('tbl_bom3_dispatch_item_query', [
+                    'status'               => 'Re-Dispatch Received',
+                    'active_redispatch_id' => $dispatch_id,
+                    'updated_date'         => $now,
+                ]);
+            }
+            if (!empty($pq_row->uploaded_by)) {
+                $extra_notify[] = (int)$pq_row->uploaded_by;
+            }
+            $this->_log_bom3_query_comment(
+                $pq_id,
+                $client_id,
+                'Re-Dispatch marked Received at site' . ($remark !== '' ? ' (' . $remark . ')' : '') . '. Ready for Final Resolve with comments.',
+                'Re-Dispatch Received',
+                [],
+                $uid
+            );
+            $next_perms = ['bom3_dispatch_query_resolve'];
+            $push_title = 'BOM 3 Re-Dispatch Received';
+            $push_msg   = '[' . $qcode . '] BOM 3 Re-Dispatch received at site for ' . $c_label . '. Please review and mark Final Resolved with comments.';
+        }
+
+        $this->_send_dispatch_module_notifications(
+            $client_id,
+            $push_title,
+            $push_msg,
+            'bom3',
+            $next_perms,
+            $extra_notify,
+            $uid
+        );
 
         set_message('success', 'BOM 3 Dispatch marked as Received.');
         redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
@@ -17283,6 +18192,36 @@ class Client extends Admin_Controller
             'updated_at'      => $now,
         ]);
 
+        $extra_notify = !empty($row->uploaded_by) ? [(int)$row->uploaded_by] : [];
+        if (!empty($row->parent_query_id)) {
+            $pq_id  = (int)$row->parent_query_id;
+            $pq_row = $this->db->where('id', $pq_id)->get('tbl_bom3_dispatch_item_query')->row();
+            if (!empty($pq_row->uploaded_by)) {
+                $extra_notify[] = (int)$pq_row->uploaded_by;
+            }
+            $this->_log_bom3_query_comment(
+                $pq_id,
+                $client_id,
+                'Short Material Request submitted on Re-Dispatch (' . count($rows_to_insert) . ' item(s)).' . ($pendency_remark !== '' ? ' Note: ' . $pendency_remark : ''),
+                'Comment',
+                $pendency_media_clean,
+                $uid
+            );
+        }
+
+        $c_row = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $c_label = trim((string)($c_row->name ?? 'Client')) . (!empty($c_row->client_sr_id) ? ' (' . $c_row->client_sr_id . ')' : '');
+        $items_preview = implode(', ', array_slice(array_column($rows_to_insert, 'item_name'), 0, 3));
+        $this->_send_dispatch_module_notifications(
+            $client_id,
+            'BOM 3 Short Material Request',
+            count($rows_to_insert) . ' Short Material item(s) [' . $items_preview . '] requested for ' . $c_label . ' (' . ($row->file_name ?? 'BOM 3 File') . ').',
+            'bom3',
+            ['dispatch_bom3', 'bom3_display_pendency_list'],
+            $extra_notify,
+            $uid
+        );
+
         set_message('success', count($rows_to_insert) . ' short material item(s) requested successfully.');
         redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
     }
@@ -17311,16 +18250,18 @@ class Client extends Admin_Controller
         }
 
         $now = date('Y-m-d H:i:s');
+        $uid = (int)$this->session->userdata('user_id');
         $this->db->where('id', $pendency_id)->update('tbl_bom3_pendency_items', [
             'status'      => 'Resolved',
-            'resolved_by' => (int)$this->session->userdata('user_id'),
+            'resolved_by' => $uid,
             'resolved_at' => $now,
         ]);
 
-        $open_count = $this->db
+        $open_count = (int)$this->db
             ->where('bom3_dispatch_id', $item->bom3_dispatch_id)
             ->where('status', 'Pending')
             ->count_all_results('tbl_bom3_pendency_items');
+        $parent_dispatch = $this->db->where('id', (int)$item->bom3_dispatch_id)->get('tbl_bom3_dispatch')->row();
         if ($open_count === 0) {
             $this->db->where('id', $item->bom3_dispatch_id)
                 ->where_in('status', ['Short Material Request', 'Pendency Reported'])
@@ -17328,7 +18269,42 @@ class Client extends Admin_Controller
                     'status'     => 'Received',
                     'updated_at' => $now,
                 ]);
+            if (!empty($parent_dispatch->parent_query_id)) {
+                $pq_id  = (int)$parent_dispatch->parent_query_id;
+                $pq_row = $this->db->where('id', $pq_id)->get('tbl_bom3_dispatch_item_query')->row();
+                if (!empty($pq_row) && $pq_row->status !== 'Resolved') {
+                    $this->db->where('id', $pq_id)->update('tbl_bom3_dispatch_item_query', [
+                        'status'               => 'Re-Dispatch Received',
+                        'active_redispatch_id' => (int)$parent_dispatch->id,
+                        'updated_date'         => $now,
+                    ]);
+                }
+                $this->_log_bom3_query_comment(
+                    $pq_id,
+                    $client_id,
+                    'All Short Material items resolved on Re-Dispatch (marked Received). Ready for Final Resolve with comments.',
+                    'Re-Dispatch Received',
+                    [],
+                    $uid
+                );
+            }
         }
+
+        $extra_notify = !empty($item->reported_by) ? [(int)$item->reported_by] : [];
+        if (!empty($parent_dispatch->uploaded_by)) {
+            $extra_notify[] = (int)$parent_dispatch->uploaded_by;
+        }
+        $c_row = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $c_label = trim((string)($c_row->name ?? 'Client')) . (!empty($c_row->client_sr_id) ? ' (' . $c_row->client_sr_id . ')' : '');
+        $this->_send_dispatch_module_notifications(
+            $client_id,
+            'BOM 3 Short Material Resolved',
+            'Short Material item "' . ($item->item_name ?? 'Item') . '" marked Resolved for ' . $c_label . ' (' . ($parent_dispatch->file_name ?? 'BOM 3 File') . ').',
+            'bom3',
+            ['bom3_report_pendency'],
+            $extra_notify,
+            $uid
+        );
 
         set_message('success', 'Short material item marked as Resolved.');
         redirect('admin/client/details/' . $client_id . '/bom3_dispatch');
@@ -17531,6 +18507,7 @@ class Client extends Admin_Controller
         $now = date('Y-m-d H:i:s');
         $uid = (int)$this->session->userdata('user_id');
 
+        $created_codes = [];
         $this->db->trans_start();
         foreach ($prepared_rows as $row_data) {
             $this->db->insert('tbl_bom3_dispatch_item_query', array_merge($row_data, [
@@ -17541,6 +18518,12 @@ class Client extends Admin_Controller
                 'created_date'     => $now,
                 'updated_date'     => $now,
             ]));
+            $qid = (int)$this->db->insert_id();
+            if ($qid > 0) {
+                $qcode = $this->_format_bom3_query_code($qid);
+                $this->db->where('id', $qid)->update('tbl_bom3_dispatch_item_query', ['query_code' => $qcode]);
+                $created_codes[] = $qcode;
+            }
         }
         $this->db->trans_complete();
 
@@ -17551,27 +18534,23 @@ class Client extends Admin_Controller
         }
 
         $inserted_count = count($prepared_rows);
-        $team_members = get_client_team_members($client_id);
-        if (!empty($team_members)) {
-            $client_row = $this->db->select('name')->where('client_id', $client_id)->get('tbl_client')->row();
-            $clientName = $client_row->name ?? 'Client';
-            $types_summary = implode(', ', array_unique(array_column($prepared_rows, 'query_type')));
-            $message = ($inserted_count > 1)
-                ? ($inserted_count . ' BOM 3 Queries [' . $types_summary . '] for ' . $clientName . ' (' . ($dispatch_row->file_name ?? 'BOM 3 File') . ') have been raised')
-                : ('[' . $types_summary . '] BOM 3 Query for ' . $clientName . ' (' . ($dispatch_row->file_name ?? 'BOM 3 File') . ') has been raised');
-            foreach ($team_members as $member) {
-                if (in_array($member->member_profile, ['Project Coordinator', 'PM', 'Operation Manager'], true) && (int)$member->user_id !== $uid) {
-                    add_notification([
-                        'to_user_id'   => (int)$member->user_id,
-                        'from_user_id' => $uid,
-                        'description'  => $message,
-                        'link'         => 'admin/client/details/' . $client_id . '/bom3_dispatch',
-                        'value'        => $message,
-                    ]);
-                    show_notification([(int)$member->user_id]);
-                }
-            }
-        }
+        $client_row = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $clientName = trim((string)($client_row->name ?? 'Client')) . (!empty($client_row->client_sr_id) ? ' (' . $client_row->client_sr_id . ')' : '');
+        $types_summary = implode(', ', array_unique(array_column($prepared_rows, 'query_type')));
+        $codes_summary = implode(', ', $created_codes);
+        $message = ($inserted_count > 1)
+            ? ($inserted_count . ' BOM 3 Queries [' . $codes_summary . '] (' . $types_summary . ') for ' . $clientName . ' (' . ($dispatch_row->file_name ?? 'BOM 3 File') . ') have been raised')
+            : ('[' . $codes_summary . '] ' . $types_summary . ' BOM 3 Query for ' . $clientName . ' (' . ($dispatch_row->file_name ?? 'BOM 3 File') . ') has been raised');
+
+        $this->_send_dispatch_module_notifications(
+            $client_id,
+            'BOM 3 Item Query Raised',
+            $message,
+            'bom3',
+            ['bom3_dispatch_query_resolve'],
+            !empty($dispatch_row->uploaded_by) ? [(int)$dispatch_row->uploaded_by] : [],
+            $uid
+        );
 
         set_message('success', $inserted_count > 1 ? ($inserted_count . ' BOM 3 Queries added successfully.') : 'BOM 3 Query added successfully.');
         redirect($referer);
@@ -17583,11 +18562,11 @@ class Client extends Admin_Controller
     public function upload_bom3_query_resolve_media()
     {
         header('Content-Type: application/json');
-        if (!$this->_has_bom3_permission('bom3_dispatch_query_resolve')) {
+        if (!$this->_has_bom3_permission(['bom3_dispatch_query_add', 'bom3_dispatch_query_resolve'])) {
             $this->output->set_status_header(403);
             echo json_encode([
                 'status'  => 'error',
-                'message' => 'Permission denied. You do not have permission to Resolve BOM 3 Item Query.',
+                'message' => 'Permission denied to upload BOM 3 Query / Resolution media.',
             ]);
             return;
         }
@@ -17637,11 +18616,98 @@ class Client extends Admin_Controller
     /**
      * Resolve a raised BOM 3 Item Query with remarks and optional proof media.
      */
+    public function add_bom3_query_comment()
+    {
+        $is_ajax      = $this->input->is_ajax_request();
+        $query_id     = (int)$this->input->post('query_id', true);
+        $client_id    = (int)$this->input->post('client_id', true);
+        $comment_text = trim((string)$this->input->post('comment_text', true));
+        $redirect_url = !empty($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : ($client_id > 0 ? base_url('admin/client/details/' . $client_id . '/bom3_dispatch') : base_url('admin/client/manage_client'));
+
+        $fail = function ($msg, $code = 400) use ($is_ajax, $redirect_url) {
+            if ($is_ajax) {
+                header('Content-Type: application/json');
+                $this->output->set_status_header($code);
+                echo json_encode(['status' => 'error', 'message' => $msg]);
+                return;
+            }
+            set_message('error', $msg);
+            redirect($redirect_url);
+        };
+
+        if (!$this->_has_bom3_permission(['bom3_dispatch_query_add', 'bom3_dispatch_query_resolve'])) {
+            $fail('Permission denied to comment on BOM 3 item queries.', 403);
+            return;
+        }
+        if ($query_id <= 0 || $client_id <= 0) {
+            $fail('Invalid BOM 3 query or client ID.');
+            return;
+        }
+        if ($comment_text === '') {
+            $fail('Please enter a comment.');
+            return;
+        }
+
+        $this->_ensure_bom3_tables();
+        $query_row = $this->db->where('id', $query_id)->where('client_id', $client_id)->get('tbl_bom3_dispatch_item_query')->row();
+        if (empty($query_row)) {
+            $fail('BOM 3 item query record not found.', 404);
+            return;
+        }
+        if (!empty($query_row->status) && $query_row->status === 'Resolved') {
+            $fail('This BOM 3 query is already Final Resolved and locked.');
+            return;
+        }
+
+        $allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'];
+        $media_clean  = $this->_validate_bom3_uploaded_media_json($this->input->post('comment_media', false));
+        if (empty($media_clean) && !empty($_FILES['comment_media_files']['name'])) {
+            $invalid_files = [];
+            $media_clean = $this->_upload_dir_media_files('comment_media_files', 'bom3_dispatch', 'bom3_qcmt', $allowed_exts, $invalid_files);
+            if (!empty($invalid_files)) {
+                $fail('Invalid comment attachment: ' . implode(', ', $invalid_files));
+                return;
+            }
+        }
+
+        $user_id    = (int)$this->session->userdata('user_id');
+        $comment_id = $this->_log_bom3_query_comment($query_id, $client_id, $comment_text, 'Comment', $media_clean, $user_id);
+        $this->db->where('id', $query_id)->update('tbl_bom3_dispatch_item_query', ['updated_date' => date('Y-m-d H:i:s')]);
+
+        $qcode = !empty($query_row->query_code) ? $query_row->query_code : $this->_format_bom3_query_code($query_id);
+        $c_row = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $c_label = trim((string)($c_row->name ?? 'Client')) . (!empty($c_row->client_sr_id) ? ' (' . $c_row->client_sr_id . ')' : '');
+        $this->_send_dispatch_module_notifications(
+            $client_id,
+            'Comment on BOM 3 Query [' . $qcode . ']',
+            'New comment on ' . $qcode . ' for ' . $c_label . ': ' . $comment_text,
+            'bom3',
+            ['bom3_dispatch_query_resolve', 'bom3_dispatch_query_add'],
+            !empty($query_row->uploaded_by) ? [(int)$query_row->uploaded_by] : [],
+            $user_id
+        );
+
+        if ($is_ajax) {
+            header('Content-Type: application/json');
+            echo json_encode(['status' => 'success', 'comment_id' => $comment_id, 'message' => 'Comment added successfully.']);
+            return;
+        }
+        set_message('success', 'Comment added to ' . $qcode . ' successfully.');
+        redirect($redirect_url);
+    }
+
+    /**
+     * Resolve a raised BOM 3 Item Query: Final Resolve (with mandatory comment) OR Initiate Re-Dispatch.
+     */
     public function resolve_bom3_query()
     {
-        $query_id        = (int)$this->input->post('query_id', true);
-        $client_id       = (int)$this->input->post('client_id', true);
-        $resolve_remarks = trim((string)$this->input->post('resolve_remarks', true));
+        $query_id          = (int)$this->input->post('query_id', true);
+        $client_id         = (int)$this->input->post('client_id', true);
+        $resolve_remarks   = trim((string)$this->input->post('resolve_remarks', true));
+        $resolution_action = trim((string)($this->input->post('resolution_action', true) ?? 'resolve'));
+        if (!in_array($resolution_action, ['resolve', 'redispatch'], true)) {
+            $resolution_action = 'resolve';
+        }
 
         $fallback_url = $client_id > 0
             ? base_url('admin/client/details/' . $client_id . '/bom3_dispatch')
@@ -17661,7 +18727,7 @@ class Client extends Admin_Controller
         }
 
         if ($resolve_remarks === '') {
-            set_message('error', 'Please enter Resolution Remarks.');
+            set_message('error', 'Please enter Resolution Comment / Remarks.');
             redirect($redirect_url);
             return;
         }
@@ -17679,6 +18745,8 @@ class Client extends Admin_Controller
             return;
         }
 
+        $qcode = !empty($query_row->query_code) ? $query_row->query_code : $this->_format_bom3_query_code($query_id);
+
         $allowed_exts = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', '3gp'];
         $media_clean  = $this->_validate_bom3_uploaded_media_json($this->input->post('resolve_media', false));
         if (empty($media_clean) && !empty($_FILES['resolve_media_files']['name'])) {
@@ -17693,6 +18761,50 @@ class Client extends Admin_Controller
 
         $now     = date('Y-m-d H:i:s');
         $user_id = (int)$this->session->userdata('user_id');
+        $client_row   = $this->db->select('client_sr_id, name')->where('client_id', $client_id)->get('tbl_client')->row();
+        $dispatch_row = $this->db->select('file_name')->where('id', $query_row->bom3_dispatch_id)->get('tbl_bom3_dispatch')->row();
+        $client_name  = trim((string)($client_row->name ?? 'Client')) . (!empty($client_row->client_sr_id) ? ' (' . $client_row->client_sr_id . ')' : '');
+        $item_name    = $dispatch_row->file_name ?? 'BOM 3 File';
+        $q_label      = !empty($query_row->query_type) ? '[' . $query_row->query_type . '] ' : '';
+
+        if ($resolution_action === 'redispatch') {
+            $in_progress = $this->db
+                ->where('parent_query_id', $query_id)
+                ->where('client_id', $client_id)
+                ->where_not_in('status', ['Rejected', 'Reject', 'Received'])
+                ->get('tbl_bom3_dispatch')
+                ->row();
+            if (!empty($in_progress)) {
+                set_message('error', 'A Re-Dispatch for ' . $qcode . ' is already in progress.');
+                redirect($redirect_url);
+                return;
+            }
+
+            $saved = $this->db->where('id', $query_id)->update('tbl_bom3_dispatch_item_query', [
+                'status'               => 'Re-Dispatch Required',
+                'active_redispatch_id' => null,
+                'updated_date'         => $now,
+            ]);
+            if (!$saved) {
+                set_message('error', 'Failed to initiate Re-Dispatch for ' . $qcode . '.');
+                redirect($redirect_url);
+                return;
+            }
+
+            $this->_log_bom3_query_comment($query_id, $client_id, $resolve_remarks, 'Re-Dispatch Required', $media_clean, $user_id);
+            $this->_send_dispatch_module_notifications(
+                $client_id,
+                'BOM 3 Re-Dispatch Required [' . $qcode . ']',
+                '[' . $qcode . '] ' . $q_label . 'Re-Dispatch Required for ' . $client_name . ' (' . $item_name . '): ' . $resolve_remarks,
+                'bom3',
+                ['dispatch_bom3'],
+                !empty($query_row->uploaded_by) ? [(int)$query_row->uploaded_by] : [],
+                $user_id
+            );
+            set_message('success', 'Re-Dispatch initiated for ' . $qcode . '. Upload replacement dispatch file in Step 1 against ' . $qcode . '.');
+            redirect($redirect_url);
+            return;
+        }
 
         $saved = $this->db->where('id', $query_id)->update('tbl_bom3_dispatch_item_query', [
             'status'          => 'Resolved',
@@ -17709,38 +18821,18 @@ class Client extends Admin_Controller
             return;
         }
 
-        $client_row   = $this->db->select('name')->where('client_id', $client_id)->get('tbl_client')->row();
-        $dispatch_row = $this->db->select('file_name')->where('id', $query_row->bom3_dispatch_id)->get('tbl_bom3_dispatch')->row();
-        $client_name  = $client_row->name ?? 'Client';
-        $item_name    = $dispatch_row->file_name ?? 'BOM 3 File';
-        $q_label      = !empty($query_row->query_type) ? '[' . $query_row->query_type . '] ' : '';
-        $notify_msg   = $q_label . 'BOM 3 Query resolved for ' . $client_name . ' (' . $item_name . '): ' . $resolve_remarks;
+        $this->_log_bom3_query_comment($query_id, $client_id, $resolve_remarks, 'Resolved', $media_clean, $user_id);
+        $this->_send_dispatch_module_notifications(
+            $client_id,
+            'BOM 3 Query Resolved [' . $qcode . ']',
+            '[' . $qcode . '] ' . $q_label . 'BOM 3 Query resolved for ' . $client_name . ' (' . $item_name . '): ' . $resolve_remarks,
+            'bom3',
+            ['bom3_dispatch_query_add'],
+            !empty($query_row->uploaded_by) ? [(int)$query_row->uploaded_by] : [],
+            $user_id
+        );
 
-        $notify_user_ids = [];
-        if (!empty($query_row->uploaded_by) && (int)$query_row->uploaded_by !== $user_id) {
-            $notify_user_ids[] = (int)$query_row->uploaded_by;
-        }
-        $team_members = get_client_team_members($client_id);
-        if (!empty($team_members)) {
-            foreach ($team_members as $member) {
-                $uid = (int)($member->user_id ?? 0);
-                if ($uid > 0 && $uid !== $user_id && in_array($member->member_profile ?? '', ['Project Coordinator', 'PM', 'Supervisor'], true)) {
-                    $notify_user_ids[] = $uid;
-                }
-            }
-        }
-        foreach (array_values(array_unique($notify_user_ids)) as $target_uid) {
-            add_notification([
-                'to_user_id'   => $target_uid,
-                'from_user_id' => $user_id,
-                'description'  => $notify_msg,
-                'link'         => 'admin/client/details/' . $client_id . '/bom3_dispatch',
-                'value'        => $notify_msg,
-            ]);
-            show_notification([$target_uid]);
-        }
-
-        set_message('success', 'BOM 3 item query marked as Resolved.');
+        set_message('success', 'BOM 3 item query ' . $qcode . ' marked as Resolved.');
         redirect($redirect_url);
     }
 
@@ -17786,6 +18878,14 @@ class Client extends Admin_Controller
             }
         }
 
+        if (!empty($row->parent_query_id)) {
+            $this->db->where('id', (int)$row->parent_query_id)
+                ->where('active_redispatch_id', $dispatch_id)
+                ->update('tbl_bom3_dispatch_item_query', [
+                    'active_redispatch_id' => null,
+                    'updated_date'         => date('Y-m-d H:i:s'),
+                ]);
+        }
         $this->db->where('bom3_dispatch_id', $dispatch_id)->delete('tbl_bom3_pendency_items');
         $this->db->where('bom3_dispatch_id', $dispatch_id)->delete('tbl_bom3_dispatch_item_query');
         $this->db->where('id', $dispatch_id)->delete('tbl_bom3_dispatch');
@@ -18275,9 +19375,14 @@ class Client extends Admin_Controller
             $this->db->where('q.query_type', $filters['query_type']);
         }
         if (!empty($filters['status'])) {
-            if (strtolower($filters['status']) === 'resolved') {
+            $st_low = strtolower($filters['status']);
+            if ($st_low === 'resolved') {
                 $this->db->where("LOWER(COALESCE(q.status, '')) =", 'resolved');
-            } elseif (strtolower($filters['status']) === 'pending') {
+            } elseif ($st_low === 're-dispatch required') {
+                $this->db->where("LOWER(COALESCE(q.status, '')) =", 're-dispatch required');
+            } elseif ($st_low === 're-dispatch received') {
+                $this->db->where("LOWER(COALESCE(q.status, '')) =", 're-dispatch received');
+            } elseif ($st_low === 'pending') {
                 $this->db->where("LOWER(COALESCE(q.status, 'pending')) !=", 'resolved');
             }
         }
@@ -18298,6 +19403,9 @@ class Client extends Admin_Controller
             $this->db->or_like('d.file_name', $kw);
             if ($has_bom) {
                 $this->db->or_like('bm.file_name', $kw);
+            }
+            if ($this->db->field_exists('query_code', $query_table)) {
+                $this->db->or_like('q.query_code', $kw);
             }
             $this->db->or_like('q.query_type', $kw);
             $this->db->or_like('q.box_no', $kw);

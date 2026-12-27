@@ -339,15 +339,24 @@ if (!function_exists('scr_render_module_accordions')) {
 
                             <div class="scr-queries-wrap">
                                 <?php foreach ($dItem['queries'] as $q): ?>
-                                    <?php $q_is_resolved = (!empty($q->status) && strtolower($q->status) === 'resolved'); ?>
+                                    <?php
+                                    $qcode = !empty($q->query_code) ? $q->query_code : (($isBom3 ? 'BOM3-QRY-' : 'MOD-QRY-') . str_pad((string)(int)$q->id, 5, '0', STR_PAD_LEFT));
+                                    $q_status = !empty($q->status) ? $q->status : 'Pending';
+                                    $q_is_resolved = (strtolower($q_status) === 'resolved');
+                                    ?>
                                     <div class="scr-query-item <?= $q_is_resolved ? 'is-resolved' : '' ?>">
                                         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
                                             <div>
+                                                <span class="label" style="background:#0f172a; color:#fff; font-size:11px; margin-right:5px;"><?= html_escape($qcode) ?></span>
                                                 <span class="label label-danger" style="font-size:11px;">
                                                     <?= html_escape(!empty($q->query_type) ? $q->query_type : 'General Query') ?>
                                                 </span>
                                                 <?php if ($q_is_resolved): ?>
-                                                    <span class="label label-success" style="font-size:10.5px; margin-left:4px;"><i class="fa fa-check-circle"></i> Resolved</span>
+                                                    <span class="label label-success" style="font-size:10.5px; margin-left:4px;"><i class="fa fa-check-circle"></i> Final Resolved</span>
+                                                <?php elseif ($q_status === 'Re-Dispatch Received'): ?>
+                                                    <span class="label label-primary" style="font-size:10.5px; margin-left:4px;">Re-Dispatch Received</span>
+                                                <?php elseif ($q_status === 'Re-Dispatch Required'): ?>
+                                                    <span class="label" style="background:#7c3aed; color:#fff; font-size:10.5px; margin-left:4px;">Re-Dispatch Required</span>
                                                 <?php else: ?>
                                                     <span class="label label-warning" style="font-size:10.5px; margin-left:4px;">Pending</span>
                                                 <?php endif; ?>
@@ -735,6 +744,8 @@ if (!function_exists('scr_render_module_accordions')) {
                         <select name="status" class="form-control">
                             <option value="">All Status</option>
                             <option value="Pending" <?= (($filters['status'] ?? '') === 'Pending') ? 'selected' : '' ?>>Pending</option>
+                            <option value="Re-Dispatch Required" <?= (($filters['status'] ?? '') === 'Re-Dispatch Required') ? 'selected' : '' ?>>Re-Dispatch Required</option>
+                            <option value="Re-Dispatch Received" <?= (($filters['status'] ?? '') === 'Re-Dispatch Received') ? 'selected' : '' ?>>Re-Dispatch Received</option>
                             <option value="Resolved" <?= (($filters['status'] ?? '') === 'Resolved') ? 'selected' : '' ?>>Resolved</option>
                         </select>
                     </div>

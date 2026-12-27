@@ -18,6 +18,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   ShieldCheck,
@@ -40,6 +41,8 @@ import {
   BOM3Permissions,
 } from '../../types';
 import {
+  addBOM3QueryComment,
+  createBOM3QueryRedispatch,
   fetchBOM3DispatchData,
   resolveBOM3PendencyItem,
   submitBOM3FactoryVerify,
@@ -52,6 +55,7 @@ import {
   uploadBOM3QueryMediaWithProgress,
   uploadBOM3QueryResolveMediaWithProgress,
   uploadBOM3RejectMediaWithProgress,
+  uploadBOM3StepMediaWithProgress,
 } from '../../services/clientApi';
 
 interface BOM3DispatchSectionProps {
@@ -173,6 +177,10 @@ function getStatusBadgeStyle(status: string): string {
       return 'bg-rose-50 text-rose-700 border-rose-200';
     case 'Rejected':
       return 'bg-red-100 text-red-800 border-red-300';
+    case 'Re-Dispatch Required':
+      return 'bg-purple-100 text-purple-800 border-purple-300';
+    case 'Re-Dispatch Received':
+      return 'bg-sky-100 text-sky-800 border-sky-300';
     case 'Resolved':
       return 'bg-emerald-50 text-emerald-700 border-emerald-200';
     default:
@@ -251,7 +259,7 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
 
   const [activeStep, setActiveStep] = useState<StepTabId>('step2');
   const [step5Filter, setStep5Filter] = useState<'all' | 'Pending' | 'Resolved'>('all');
-  const [step7Filter, setStep7Filter] = useState<'all' | 'Pending' | 'Resolved'>('all');
+  const [step7Filter, setStep7Filter] = useState<'all' | 'Pending' | 'Re-Dispatch Required' | 'Re-Dispatch Received' | 'Resolved'>('all');
 
   // Collapsible card state (all collapsed by default for fast mobile scanning)
   const [expandedDispatchIds, setExpandedDispatchIds] = useState<Set<number>>(new Set());
@@ -373,10 +381,11 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
   const [qEditorOpen, setQEditorOpen] = useState<boolean>(true);
   const [qShowCloseConfirm, setQShowCloseConfirm] = useState<boolean>(false);
 
-  // Step 7: Resolve BOM 3 Query Modal
+  // Step 7: Resolve BOM 3 Query Modal (Final Resolve vs Initiate Re-Dispatch)
   const resolveQTitleId = useId();
   const resolveUploadAbortRef = useRef<AbortController | null>(null);
   const [resolveQTarget, setResolveQTarget] = useState<BOM3DispatchQuery | null>(null);
+  const [resolveQAction, setResolveQAction] = useState<'resolve' | 'redispatch'>('resolve');
   const [resolveQRemarks, setResolveQRemarks] = useState<string>('');
   const [resolveQError, setResolveQError] = useState<string>('');
   const [resolveQUploading, setResolveQUploading] = useState<boolean>(false);
@@ -384,6 +393,30 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
   const [resolveQMeta, setResolveQMeta] = useState<string>('');
   const [resolveQUploadErr, setResolveQUploadErr] = useState<string>('');
   const [resolveQMedia, setResolveQMedia] = useState<BOM3MediaFile[]>([]);
+
+  // BOM 3 Query Comment Modal
+  const cmtQTitleId = useId();
+  const cmtUploadAbortRef = useRef<AbortController | null>(null);
+  const [cmtQTarget, setCmtQTarget] = useState<BOM3DispatchQuery | null>(null);
+  const [cmtText, setCmtText] = useState<string>('');
+  const [cmtError, setCmtError] = useState<string>('');
+  const [cmtUploading, setCmtUploading] = useState<boolean>(false);
+  const [cmtProgress, setCmtProgress] = useState<number>(0);
+  const [cmtMeta, setCmtMeta] = useState<string>('');
+  const [cmtUploadErr, setCmtUploadErr] = useState<string>('');
+  const [cmtMedia, setCmtMedia] = useState<BOM3MediaFile[]>([]);
+
+  // BOM 3 Re-Dispatch Upload Modal (Step 1 Mobile for BOM3-QRY-xxxxx)
+  const rdTitleId = useId();
+  const rdUploadAbortRef = useRef<AbortController | null>(null);
+  const [rdTarget, setRdTarget] = useState<BOM3DispatchQuery | null>(null);
+  const [rdNoOfBox, setRdNoOfBox] = useState<string>('1');
+  const [rdError, setRdError] = useState<string>('');
+  const [rdUploading, setRdUploading] = useState<boolean>(false);
+  const [rdProgress, setRdProgress] = useState<number>(0);
+  const [rdMeta, setRdMeta] = useState<string>('');
+  const [rdUploadErr, setRdUploadErr] = useState<string>('');
+  const [rdMedia, setRdMedia] = useState<BOM3MediaFile[]>([]);
 
   // Keep activeStep synced to permitted steps
   useEffect(() => {
@@ -941,6 +974,7 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
       resolveUploadAbortRef.current = null;
     }
     setResolveQTarget(q);
+    setResolveQAction('resolve');
     setResolveQRemarks('');
     setResolveQError('');
     setResolveQUploading(false);
@@ -1008,6 +1042,7 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
       clientId: resolveQTarget.client_id,
       resolveRemarks: resolveQRemarks.trim(),
       resolveMedia: resolveQMedia,
+      resolutionAction: resolveQAction,
     });
     setSubmitting(false);
 
@@ -1016,7 +1051,168 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
       closeResolveQueryModal();
       loadData();
     } else {
-      setResolveQError(res.message || 'Failed to resolve query.');
+      setResolveQError(res.message || 'Failed to update query.');
+    }
+  };
+
+  // --- Handlers: BOM 3 Query Standalone Comment ---
+  const openCommentQueryModal = (q: BOM3DispatchQuery) => {
+    if (cmtUploadAbortRef.current) {
+      cmtUploadAbortRef.current.abort();
+      cmtUploadAbortRef.current = null;
+    }
+    setCmtQTarget(q);
+    setCmtText('');
+    setCmtError('');
+    setCmtUploading(false);
+    setCmtProgress(0);
+    setCmtMeta('');
+    setCmtUploadErr('');
+    setCmtMedia([]);
+  };
+
+  const closeCommentQueryModal = () => {
+    if (cmtUploadAbortRef.current) {
+      cmtUploadAbortRef.current.abort();
+      cmtUploadAbortRef.current = null;
+    }
+    setCmtQTarget(null);
+  };
+
+  const handleBom3CmtFiles = async (files: FileList | null) => {
+    if (!cmtQTarget || !files || files.length === 0) return;
+    if (cmtUploadAbortRef.current) cmtUploadAbortRef.current.abort();
+    const controller = new AbortController();
+    cmtUploadAbortRef.current = controller;
+
+    setCmtUploading(true);
+    setCmtProgress(0);
+    setCmtMeta(`Uploading ${files.length} file(s)...`);
+    setCmtUploadErr('');
+
+    const res = await uploadBOM3QueryResolveMediaWithProgress(
+      authToken,
+      files,
+      cmtQTarget.id,
+      cmtQTarget.client_id,
+      (pct, loaded, total) => {
+        setCmtProgress(pct);
+        setCmtMeta(`${pct}% (${formatBytesToMb(loaded)} MB / ${formatBytesToMb(total)} MB)`);
+      },
+      controller.signal
+    );
+
+    if (controller.signal.aborted) return;
+    setCmtUploading(false);
+    if (res.status && res.files) {
+      setCmtProgress(100);
+      setCmtMeta(`${res.files.length} file(s) attached.`);
+      setCmtMedia(res.files);
+    } else {
+      setCmtProgress(0);
+      setCmtMeta('');
+      setCmtUploadErr(res.message || 'Upload failed.');
+    }
+  };
+
+  const handleSubmitCommentQuery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cmtQTarget || !cmtText.trim() || cmtUploading) return;
+    setSubmitting(true);
+    setCmtError('');
+    const res = await addBOM3QueryComment(authToken, {
+      queryId: cmtQTarget.id,
+      clientId: cmtQTarget.client_id,
+      commentText: cmtText.trim(),
+      commentMedia: cmtMedia,
+    });
+    setSubmitting(false);
+    if (res.status) {
+      notify(res.message);
+      closeCommentQueryModal();
+      loadData();
+    } else {
+      setCmtError(res.message || 'Failed to add comment.');
+    }
+  };
+
+  // --- Handlers: BOM 3 Upload Re-Dispatch (Step 1 Mobile) ---
+  const openRedispatchModal = (q: BOM3DispatchQuery) => {
+    if (rdUploadAbortRef.current) {
+      rdUploadAbortRef.current.abort();
+      rdUploadAbortRef.current = null;
+    }
+    setRdTarget(q);
+    setRdNoOfBox(q.dispatch_no_of_box || '1');
+    setRdError('');
+    setRdUploading(false);
+    setRdProgress(0);
+    setRdMeta('');
+    setRdUploadErr('');
+    setRdMedia([]);
+  };
+
+  const closeRedispatchModal = () => {
+    if (rdUploadAbortRef.current) {
+      rdUploadAbortRef.current.abort();
+      rdUploadAbortRef.current = null;
+    }
+    setRdTarget(null);
+  };
+
+  const handleBom3RdFiles = async (files: FileList | null) => {
+    if (!rdTarget || !files || files.length === 0) return;
+    if (rdUploadAbortRef.current) rdUploadAbortRef.current.abort();
+    const controller = new AbortController();
+    rdUploadAbortRef.current = controller;
+
+    setRdUploading(true);
+    setRdProgress(0);
+    setRdMeta(`Uploading ${files.length} file(s)...`);
+    setRdUploadErr('');
+
+    const res = await uploadBOM3StepMediaWithProgress(
+      authToken,
+      files,
+      rdTarget.client_id,
+      (pct, loaded, total) => {
+        setRdProgress(pct);
+        setRdMeta(`${pct}% (${formatBytesToMb(loaded)} MB / ${formatBytesToMb(total)} MB)`);
+      },
+      controller.signal
+    );
+
+    if (controller.signal.aborted) return;
+    setRdUploading(false);
+    if (res.status && res.files) {
+      setRdProgress(100);
+      setRdMeta(`${res.files.length} file(s) uploaded.`);
+      setRdMedia(res.files);
+    } else {
+      setRdProgress(0);
+      setRdMeta('');
+      setRdUploadErr(res.message || 'Upload failed.');
+    }
+  };
+
+  const handleSubmitRedispatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rdTarget || rdMedia.length === 0 || !rdNoOfBox.trim() || rdUploading) return;
+    setSubmitting(true);
+    setRdError('');
+    const res = await createBOM3QueryRedispatch(authToken, {
+      queryId: rdTarget.id,
+      clientId: rdTarget.client_id,
+      noOfBox: rdNoOfBox.trim(),
+      uploadMedia: rdMedia,
+    });
+    setSubmitting(false);
+    if (res.status) {
+      notify(res.message);
+      closeRedispatchModal();
+      loadData();
+    } else {
+      setRdError(res.message || 'Failed to create BOM 3 Re-Dispatch.');
     }
   };
 
@@ -1024,6 +1220,16 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
     if (step5Filter === 'all') return pendencyList;
     return pendencyList.filter((p) => p.status === step5Filter);
   }, [pendencyList, step5Filter]);
+
+  const pendingRedispatchQueries = useMemo(() => {
+    return queriesList.filter((q) => {
+      const st = q.status || 'Pending';
+      if (st !== 'Re-Dispatch Required' && st !== 'Re-Dispatch Received') return false;
+      const rd = q.linked_redispatch;
+      const active = Boolean(rd && rd.status !== 'Rejected' && rd.status !== 'Reject' && rd.status !== 'Received');
+      return !active && st === 'Re-Dispatch Required';
+    });
+  }, [queriesList]);
 
   const filteredQueriesList = useMemo(() => {
     if (step7Filter === 'all') return queriesList;
@@ -1273,6 +1479,12 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-bold text-slate-900 break-words">{row.file_name}</span>
+                              {Boolean(row.parent_query_id) && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-800 border border-purple-200">
+                                  <RotateCcw size={10} />
+                                  Re-Dispatch{row.parent_query_code ? ` (${row.parent_query_code})` : ''}
+                                </span>
+                              )}
                               {row.bom_file_name && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-200">
                                   <Layers size={10} />
@@ -1518,25 +1730,38 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                                 <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5 text-xs">
                                   {row.queries.map((q) => {
                                     const qKind = getBom3FileKind(q.file_name || q.file_url);
-                                    const isQResolved = (q.status || 'Pending') === 'Resolved';
+                                    const qStatus = q.status || 'Pending';
+                                    const isQResolved = qStatus === 'Resolved';
+                                    const isRdReq = qStatus === 'Re-Dispatch Required';
+                                    const isRdRec = qStatus === 'Re-Dispatch Received';
+                                    const qCode = q.query_code || `BOM3-QRY-${String(q.id).padStart(5, '0')}`;
+                                    const rd = q.linked_redispatch;
+                                    const hasActiveRd = Boolean(rd && rd.status !== 'Rejected' && rd.status !== 'Reject' && rd.status !== 'Received');
                                     return (
                                       <div
                                         key={q.id}
-                                        className={`rounded-lg border bg-white p-2.5 space-y-1 ${
-                                          isQResolved ? 'border-emerald-300' : 'border-rose-200'
+                                        className={`rounded-lg border bg-white p-2.5 space-y-1.5 ${
+                                          isQResolved
+                                            ? 'border-emerald-300'
+                                            : isRdReq
+                                            ? 'border-purple-300'
+                                            : isRdRec
+                                            ? 'border-sky-300'
+                                            : 'border-rose-200'
                                         }`}
                                       >
                                         <div className="flex items-center justify-between gap-2 text-[10px]">
-                                          <span className="font-bold text-slate-800">{q.uploaded_by_name || 'Staff'}</span>
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                                              {qCode}
+                                            </span>
+                                            <span className="font-bold text-slate-800">{q.uploaded_by_name || 'Staff'}</span>
+                                          </div>
                                           <div className="flex items-center gap-1.5">
                                             <span
-                                              className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                                                isQResolved
-                                                  ? 'bg-emerald-100 text-emerald-800'
-                                                  : 'bg-amber-100 text-amber-800'
-                                              }`}
+                                              className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${getStatusBadgeStyle(qStatus)}`}
                                             >
-                                              {isQResolved ? 'Resolved' : 'Pending'}
+                                              {isQResolved ? 'Final Resolved' : qStatus}
                                             </span>
                                             <span className="text-slate-400">{q.created_date || ''}</span>
                                           </div>
@@ -1579,25 +1804,71 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                                         <p className="text-slate-700 text-[11px]">
                                           <span className="font-semibold">Remarks:</span> {q.remarks}
                                         </p>
+                                        {rd && (
+                                          <div className="rounded-md border border-purple-200 bg-purple-50/70 px-2 py-1 text-[10px] text-purple-900">
+                                            <span className="font-bold">{rd.file_name}:</span> {rd.status}
+                                          </div>
+                                        )}
+                                        {Array.isArray(q.comments) && q.comments.length > 0 && (
+                                          <div className="rounded-md border border-slate-200 bg-slate-50 p-1.5 space-y-1 text-[10px]">
+                                            <div className="font-bold text-slate-700 uppercase">Comments &amp; Activity ({q.comments.length})</div>
+                                            {q.comments.map((cm) => (
+                                              <div key={cm.id} className="border-t border-dashed border-slate-200 pt-1">
+                                                <div className="flex items-center justify-between gap-1">
+                                                  <span className="font-bold text-slate-800">
+                                                    {cm.comment_by_name || 'Staff'}{' '}
+                                                    {cm.action_type && (
+                                                      <span className="rounded bg-slate-200 px-1 py-0.5 text-[9px] text-slate-700">{cm.action_type}</span>
+                                                    )}
+                                                  </span>
+                                                  <span className="text-slate-400">{cm.created_at}</span>
+                                                </div>
+                                                <p className="text-slate-700">{cm.comment_text}</p>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
                                         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                                          {q.file_url ? (
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                openFilePreview({
-                                                  url: q.file_url!,
-                                                  title: q.file_name || 'Query Attachment',
-                                                  isVideo: qKind === 'video',
-                                                  isImage: qKind === 'image',
-                                                  ext: q.file_name?.split('.').pop(),
-                                                })
-                                              }
-                                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-blue-700 cursor-pointer"
-                                            >
-                                              {qKind === 'video' ? <Video size={11} className="text-purple-600" /> : qKind === 'pdf' ? <FileText size={11} /> : <ImageIcon size={11} />}
-                                              <span>{qKind === 'video' ? 'View Video' : qKind === 'pdf' ? 'View PDF' : 'View Photo'}</span>
-                                            </button>
-                                          ) : <span />}
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            {q.file_url && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  openFilePreview({
+                                                    url: q.file_url!,
+                                                    title: q.file_name || 'Query Attachment',
+                                                    isVideo: qKind === 'video',
+                                                    isImage: qKind === 'image',
+                                                    ext: q.file_name?.split('.').pop(),
+                                                  })
+                                                }
+                                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-blue-700 cursor-pointer"
+                                              >
+                                                {qKind === 'video' ? <Video size={11} className="text-purple-600" /> : qKind === 'pdf' ? <FileText size={11} /> : <ImageIcon size={11} />}
+                                                <span>{qKind === 'video' ? 'View Video' : qKind === 'pdf' ? 'View PDF' : 'View Photo'}</span>
+                                              </button>
+                                            )}
+                                            {!isQResolved && (canStep6 || canStep7) && (
+                                              <button
+                                                type="button"
+                                                onClick={() => openCommentQueryModal(q)}
+                                                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                              >
+                                                <MessageSquare size={10} />
+                                                <span>+ Add Comment</span>
+                                              </button>
+                                            )}
+                                            {!isQResolved && isRdReq && !hasActiveRd && (perms?.is_admin || perms?.step1_upload) && (
+                                              <button
+                                                type="button"
+                                                onClick={() => openRedispatchModal(q)}
+                                                className="inline-flex items-center gap-1 rounded-md bg-purple-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-purple-700 cursor-pointer"
+                                              >
+                                                <Upload size={10} />
+                                                <span>Upload Re-Dispatch</span>
+                                              </button>
+                                            )}
+                                          </div>
 
                                           {!isQResolved && canStep7 && (
                                             <button
@@ -1606,13 +1877,13 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                                               className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
                                             >
                                               <CheckCircle2 size={11} />
-                                              <span>Resolve Query</span>
+                                              <span>Resolve / Re-Dispatch</span>
                                             </button>
                                           )}
                                         </div>
                                         {isQResolved && (
                                           <div className="border-t border-dashed border-emerald-300 pt-1 text-[11px] text-emerald-900">
-                                            {q.resolve_remarks && <p><strong>Resolution:</strong> {q.resolve_remarks}</p>}
+                                            {q.resolve_remarks && <p><strong>Final Comment:</strong> {q.resolve_remarks}</p>}
                                             <p className="text-[10px] text-emerald-700">
                                               Resolved by {q.resolved_by_name || 'Staff'} {q.resolved_at ? `(${q.resolved_at})` : ''}
                                             </p>
@@ -1904,18 +2175,43 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
           {/* STEP 7: Resolve BOM 3 Item Queries */}
           {!loading && !errorMsg && activeStep === 'step7' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
+              {pendingRedispatchQueries.length > 0 && (perms?.is_admin || perms?.step1_upload) && (
+                <div className="rounded-2xl border border-purple-200 bg-purple-50 p-3 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-purple-900">
+                    <RotateCcw size={14} className="text-purple-700" />
+                    <span>Pending Re-Dispatch Uploads ({pendingRedispatchQueries.length})</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {pendingRedispatchQueries.map((pq) => {
+                      const qc = pq.query_code || `BOM3-QRY-${String(pq.id).padStart(5, '0')}`;
+                      return (
+                        <button
+                          key={`rd-banner-${pq.id}`}
+                          type="button"
+                          onClick={() => openRedispatchModal(pq)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-purple-700 cursor-pointer"
+                        >
+                          <Upload size={12} />
+                          <span>Upload Re-Dispatch: {qc} ({pq.client_name})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
                   <MessageSquare size={15} className="text-emerald-600" />
                   <span>Resolve BOM 3 Queries</span>
                 </div>
-                <div className="flex gap-1">
-                  {(['all', 'Pending', 'Resolved'] as const).map((f) => (
+                <div className="flex flex-wrap gap-1">
+                  {(['all', 'Pending', 'Re-Dispatch Required', 'Re-Dispatch Received', 'Resolved'] as const).map((f) => (
                     <button
                       key={f}
                       type="button"
                       onClick={() => setStep7Filter(f)}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                      className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
                         step7Filter === f
                           ? 'bg-slate-900 text-white'
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -1937,14 +2233,26 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                 </div>
               ) : (
                 filteredQueriesList.map((q) => {
-                  const isQResolved = (q.status || 'Pending') === 'Resolved';
+                  const qStatus = q.status || 'Pending';
+                  const isQResolved = qStatus === 'Resolved';
+                  const isRdReq = qStatus === 'Re-Dispatch Required';
+                  const isRdRec = qStatus === 'Re-Dispatch Received';
+                  const qCode = q.query_code || `BOM3-QRY-${String(q.id).padStart(5, '0')}`;
+                  const rd = q.linked_redispatch;
+                  const hasActiveRd = Boolean(rd && rd.status !== 'Rejected' && rd.status !== 'Reject' && rd.status !== 'Received');
                   const qKind = getBom3FileKind(q.file_name || q.file_url);
                   const isExpanded = expandedResolveQueryIds.has(q.id);
                   return (
                     <div
                       key={q.id}
                       className={`rounded-2xl border shadow-xs overflow-hidden ${
-                        isQResolved ? 'border-emerald-200 bg-white' : 'border-rose-200 bg-rose-50/30'
+                        isQResolved
+                          ? 'border-emerald-200 bg-white'
+                          : isRdReq
+                          ? 'border-purple-200 bg-purple-50/30'
+                          : isRdRec
+                          ? 'border-sky-200 bg-sky-50/30'
+                          : 'border-rose-200 bg-rose-50/30'
                       }`}
                     >
                       <button
@@ -1955,6 +2263,9 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                       >
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                              {qCode}
+                            </span>
                             <span className="text-sm font-bold text-slate-900 break-words">
                               {q.dispatch_file_name || `BOM 3 #${q.bom3_dispatch_id}`}
                             </span>
@@ -1969,13 +2280,18 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                             <span className="inline-flex items-center rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-700">
                               {q.client_sr_id && q.client_sr_id !== '-' ? q.client_sr_id : `HC${q.client_id}`}
                             </span>
+                            {Array.isArray(q.comments) && q.comments.length > 0 && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                {q.comments.length} comment{q.comments.length > 1 ? 's' : ''}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span
-                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${getStatusBadgeStyle(q.status || 'Pending')}`}
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${getStatusBadgeStyle(qStatus)}`}
                           >
-                            {isQResolved ? 'Resolved' : 'Pending'}
+                            {isQResolved ? 'Final Resolved' : qStatus}
                           </span>
                           <ChevronDown
                             size={16}
@@ -2054,10 +2370,73 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                             )}
                           </div>
 
+                          {rd && (
+                            <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-2.5 text-xs space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-purple-900">{rd.file_name}</span>
+                                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${getStatusBadgeStyle(rd.status)}`}>
+                                  {rd.status}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-purple-800">
+                                Packets: {rd.no_of_box || '-'} {rd.created_at ? `• Created ${rd.created_at}` : ''}
+                              </p>
+                            </div>
+                          )}
+
+                          {Array.isArray(q.comments) && q.comments.length > 0 && (
+                            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5 text-xs">
+                              <div className="text-[11px] font-bold uppercase text-slate-700">
+                                Comments &amp; Activity ({q.comments.length})
+                              </div>
+                              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                                {q.comments.map((cm) => (
+                                  <div key={cm.id} className="border-t border-dashed border-slate-200 pt-1.5 text-[11px]">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-bold text-slate-800">
+                                        {cm.comment_by_name || 'Staff'}{' '}
+                                        {cm.action_type && (
+                                          <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9px] text-slate-700">
+                                            {cm.action_type}
+                                          </span>
+                                        )}
+                                      </span>
+                                      <span className="text-[10px] text-slate-400">{cm.created_at}</span>
+                                    </div>
+                                    <p className="text-slate-700 mt-0.5">{cm.comment_text}</p>
+                                    {Array.isArray(cm.media) && cm.media.length > 0 && (
+                                      <div className="flex flex-wrap gap-1 mt-1">
+                                        {cm.media.map((m, mIdx) => (
+                                          <button
+                                            key={`${cm.id}-m-${mIdx}`}
+                                            type="button"
+                                            onClick={() =>
+                                              openFilePreview({
+                                                url: m.url,
+                                                title: m.fileName || `Attachment ${mIdx + 1}`,
+                                                isVideo: m.is_video,
+                                                isImage: m.is_image,
+                                                ext: m.ext,
+                                              })
+                                            }
+                                            className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700"
+                                          >
+                                            {m.is_video ? <Video size={10} className="text-purple-600" /> : <ImageIcon size={10} />}
+                                            <span>{m.fileName || `Proof ${mIdx + 1}`}</span>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
                           {isQResolved && (
                             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs space-y-1.5">
                               <p className="font-bold text-emerald-900">
-                                Resolution: <span className="font-normal">{q.resolve_remarks}</span>
+                                Final Resolution Comment: <span className="font-normal">{q.resolve_remarks}</span>
                               </p>
                               <p className="text-[11px] text-emerald-700">
                                 Resolved by {q.resolved_by_name || 'Staff'} {q.resolved_at ? `on ${q.resolved_at}` : ''}
@@ -2088,15 +2467,39 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
                             </div>
                           )}
 
-                          {!isQResolved && (perms?.is_admin || perms?.step7_resolve_query) && (
-                            <button
-                              type="button"
-                              onClick={() => openResolveQueryModal(q)}
-                              className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                            >
-                              <CheckCircle2 size={14} />
-                              <span>Resolve Query</span>
-                            </button>
+                          {!isQResolved && (
+                            <div className="space-y-2 pt-1">
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openCommentQueryModal(q)}
+                                  className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                                >
+                                  <MessageSquare size={13} />
+                                  <span>+ Add Comment</span>
+                                </button>
+                                {isRdReq && !hasActiveRd && (perms?.is_admin || perms?.step1_upload) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openRedispatchModal(q)}
+                                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-purple-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-700 cursor-pointer"
+                                  >
+                                    <Upload size={13} />
+                                    <span>Upload Re-Dispatch</span>
+                                  </button>
+                                )}
+                              </div>
+                              {(perms?.is_admin || perms?.step7_resolve_query) && (
+                                <button
+                                  type="button"
+                                  onClick={() => openResolveQueryModal(q)}
+                                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                >
+                                  <CheckCircle2 size={14} />
+                                  <span>Resolve / Re-Dispatch</span>
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       )}
@@ -2996,23 +3399,187 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
         )}
       </NativeModalDialog>
 
-      {/* MODAL: Step 7 Resolve BOM 3 Item Query */}
+      {/* MODAL: Step 7 Resolve / Initiate Re-Dispatch BOM 3 Item Query */}
       <NativeModalDialog
         open={Boolean(resolveQTarget)}
         onClose={() => !resolveQUploading && !submitting && closeResolveQueryModal()}
         titleId={resolveQTitleId}
       >
-        {resolveQTarget && (
-          <form onSubmit={handleSubmitResolveQuery} className="flex flex-col max-h-[88vh]">
-            <div className="flex items-center justify-between bg-emerald-600 px-4 py-3 text-white shrink-0">
-              <h1 id={resolveQTitleId} className="text-sm font-bold flex items-center gap-1.5">
-                <CheckCircle2 size={15} />
-                Resolve BOM 3 Item Query
+        {resolveQTarget && (() => {
+          const rqCode = resolveQTarget.query_code || `BOM3-QRY-${String(resolveQTarget.id).padStart(5, '0')}`;
+          const rd = resolveQTarget.linked_redispatch;
+          const hasActiveRd = Boolean(rd && rd.status !== 'Rejected' && rd.status !== 'Reject' && rd.status !== 'Received');
+          return (
+            <form onSubmit={handleSubmitResolveQuery} className="flex flex-col max-h-[88vh]">
+              <div className={`flex items-center justify-between px-4 py-3 text-white shrink-0 ${resolveQAction === 'redispatch' ? 'bg-purple-700' : 'bg-emerald-600'}`}>
+                <h1 id={resolveQTitleId} className="text-sm font-bold flex items-center gap-1.5">
+                  <CheckCircle2 size={15} />
+                  Resolve / Re-Dispatch ({rqCode})
+                </h1>
+                <button
+                  type="button"
+                  disabled={resolveQUploading || submitting}
+                  onClick={closeResolveQueryModal}
+                  aria-label="Close dialog"
+                  className="rounded-lg p-1 text-white/90 hover:bg-white/10"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="space-y-3 p-4 overflow-y-auto text-xs">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">{rqCode}</span>
+                    <span className="font-bold text-slate-900">
+                      {resolveQTarget.dispatch_file_name || `BOM 3 #${resolveQTarget.bom3_dispatch_id}`}
+                    </span>
+                  </div>
+                  {resolveQTarget.query_type && (
+                    <span className="inline-block rounded-full bg-rose-100 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-800">
+                      {resolveQTarget.query_type}
+                    </span>
+                  )}
+                  <div className="text-[11px] text-slate-700">
+                    <strong>Raised Query:</strong> {resolveQTarget.remarks}
+                  </div>
+                </div>
+
+                {resolveQError && (
+                  <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700">
+                    {resolveQError}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <span className="block font-bold text-slate-700">Resolution Decision <span className="text-rose-600">*</span></span>
+                  <label className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50/70 p-2.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="bom3_res_action"
+                      checked={resolveQAction === 'resolve'}
+                      onChange={() => setResolveQAction('resolve')}
+                      className="mt-0.5"
+                    />
+                    <div>
+                      <div className="font-bold text-emerald-900">Final Resolve (Close Query)</div>
+                      <div className="text-[11px] text-emerald-800">Permanently close {rqCode} with closing comment.</div>
+                    </div>
+                  </label>
+                  <label className={`flex items-start gap-2 rounded-xl border border-purple-300 bg-purple-50/70 p-2.5 ${hasActiveRd ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                    <input
+                      type="radio"
+                      name="bom3_res_action"
+                      checked={resolveQAction === 'redispatch'}
+                      disabled={hasActiveRd}
+                      onChange={() => setResolveQAction('redispatch')}
+                      className="mt-0.5"
+                    />
+                    <div>
+                      <div className="font-bold text-purple-900">Not Resolved — Initiate Re-Dispatch</div>
+                      <div className="text-[11px] text-purple-800">Replacement dispatch goes Step 1 → Step 2 → Step 3 → Step 4.</div>
+                    </div>
+                  </label>
+                  {hasActiveRd && (
+                    <div className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] text-sky-900">
+                      Active Re-Dispatch ({rd?.status || 'Pending'}) is already in progress. Complete it first.
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="bom3-res-remarks" className="block font-bold text-slate-700 mb-1">
+                    Comment / Remarks <span className="text-rose-600">*</span>
+                  </label>
+                  <textarea
+                    id="bom3-res-remarks"
+                    rows={3}
+                    required
+                    value={resolveQRemarks}
+                    onChange={(e) => { setResolveQRemarks(e.target.value); setResolveQError(''); }}
+                    placeholder="Enter comment or resolution remarks..."
+                    className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="bom3-res-media" className="block font-bold text-slate-700 mb-1">
+                    Upload Proof Media (Optional — Photo / Video / PDF)
+                  </label>
+                  <input
+                    id="bom3-res-media"
+                    type="file"
+                    multiple
+                    accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp"
+                    disabled={resolveQUploading || submitting}
+                    onChange={(e) => handleBom3ResolveFiles(e.target.files)}
+                    className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                  />
+                  {(resolveQUploading || resolveQProgress > 0 || resolveQUploadErr) && (
+                    <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span className={resolveQUploadErr ? 'text-rose-600' : 'text-emerald-700'}>
+                          {resolveQUploadErr || resolveQMeta}
+                        </span>
+                        {resolveQUploading && <span>{resolveQProgress}%</span>}
+                      </div>
+                      {resolveQUploading && (
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                          <div className="h-full bg-emerald-600 transition-all duration-150" style={{ width: `${resolveQProgress}%` }} />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    disabled={resolveQUploading || submitting}
+                    onClick={closeResolveQueryModal}
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resolveQUploading || submitting || !resolveQRemarks.trim()}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-45 ${
+                      resolveQAction === 'redispatch' ? 'bg-purple-600 hover:bg-purple-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
+                  >
+                    <CheckCircle2 size={14} />
+                    <span>
+                      {submitting
+                        ? 'Saving...'
+                        : resolveQAction === 'redispatch'
+                        ? 'Initiate Re-Dispatch'
+                        : 'Mark Final Resolved'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          );
+        })()}
+      </NativeModalDialog>
+
+      {/* MODAL: Add BOM 3 Query Comment */}
+      <NativeModalDialog
+        open={Boolean(cmtQTarget)}
+        onClose={() => !cmtUploading && !submitting && closeCommentQueryModal()}
+        titleId={cmtQTitleId}
+      >
+        {cmtQTarget && (
+          <form onSubmit={handleSubmitCommentQuery} className="flex flex-col max-h-[88vh]">
+            <div className="flex items-center justify-between bg-slate-900 px-4 py-3 text-white shrink-0">
+              <h1 id={cmtQTitleId} className="text-sm font-bold flex items-center gap-1.5">
+                <MessageSquare size={15} />
+                Add Comment ({cmtQTarget.query_code || `BOM3-QRY-${String(cmtQTarget.id).padStart(5, '0')}`})
               </h1>
               <button
                 type="button"
-                disabled={resolveQUploading || submitting}
-                onClick={closeResolveQueryModal}
+                disabled={cmtUploading || submitting}
+                onClick={closeCommentQueryModal}
                 aria-label="Close dialog"
                 className="rounded-lg p-1 text-white/90 hover:bg-white/10"
               >
@@ -3020,87 +3587,154 @@ export const BOM3DispatchSection: React.FC<BOM3DispatchSectionProps> = ({
               </button>
             </div>
             <div className="space-y-3 p-4 overflow-y-auto text-xs">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1">
-                <div className="font-bold text-slate-900">
-                  {resolveQTarget.dispatch_file_name || `BOM 3 #${resolveQTarget.bom3_dispatch_id}`}
-                </div>
-                {resolveQTarget.query_type && (
-                  <span className="inline-block rounded-full bg-rose-100 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-800">
-                    {resolveQTarget.query_type}
-                  </span>
-                )}
-                <div className="text-[11px] text-slate-700">
-                  <strong>Raised Query:</strong> {resolveQTarget.remarks}
-                </div>
-              </div>
-
-              {resolveQError && (
+              {cmtError && (
                 <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700">
-                  {resolveQError}
+                  {cmtError}
                 </div>
               )}
-
               <div>
-                <label htmlFor="bom3-res-remarks" className="block font-bold text-slate-700 mb-1">
-                  Resolution Remarks <span className="text-rose-600">*</span>
+                <label htmlFor="bom3-cmt-text" className="block font-bold text-slate-700 mb-1">
+                  Comment / Update <span className="text-rose-600">*</span>
                 </label>
                 <textarea
-                  id="bom3-res-remarks"
+                  id="bom3-cmt-text"
                   rows={3}
                   required
-                  value={resolveQRemarks}
-                  onChange={(e) => { setResolveQRemarks(e.target.value); setResolveQError(''); }}
-                  placeholder="Enter action taken / resolution remarks..."
-                  className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs focus:border-emerald-500 focus:outline-none"
+                  value={cmtText}
+                  onChange={(e) => { setCmtText(e.target.value); setCmtError(''); }}
+                  placeholder="Enter comment on this BOM 3 query..."
+                  className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs focus:border-slate-500 focus:outline-none"
                 />
               </div>
-
               <div>
-                <label htmlFor="bom3-res-media" className="block font-bold text-slate-700 mb-1">
-                  Upload Resolution Proof (Optional — Photo / Video / PDF)
+                <label htmlFor="bom3-cmt-media" className="block font-bold text-slate-700 mb-1">
+                  Attach Proof (Optional — Photo / Video / PDF)
                 </label>
                 <input
-                  id="bom3-res-media"
+                  id="bom3-cmt-media"
                   type="file"
                   multiple
                   accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp"
-                  disabled={resolveQUploading || submitting}
-                  onChange={(e) => handleBom3ResolveFiles(e.target.files)}
-                  className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                  disabled={cmtUploading || submitting}
+                  onChange={(e) => handleBom3CmtFiles(e.target.files)}
+                  className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
                 />
-                {(resolveQUploading || resolveQProgress > 0 || resolveQUploadErr) && (
-                  <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
+                {(cmtUploading || cmtProgress > 0 || cmtUploadErr) && (
+                  <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1">
                     <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className={resolveQUploadErr ? 'text-rose-600' : 'text-emerald-700'}>
-                        {resolveQUploadErr || resolveQMeta}
-                      </span>
-                      {resolveQUploading && <span>{resolveQProgress}%</span>}
+                      <span className={cmtUploadErr ? 'text-rose-600' : 'text-emerald-700'}>{cmtUploadErr || cmtMeta}</span>
+                      {cmtUploading && <span>{cmtProgress}%</span>}
                     </div>
-                    {resolveQUploading && (
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                        <div className="h-full bg-emerald-600 transition-all duration-150" style={{ width: `${resolveQProgress}%` }} />
-                      </div>
-                    )}
                   </div>
                 )}
               </div>
-
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  disabled={resolveQUploading || submitting}
-                  onClick={closeResolveQueryModal}
+                  disabled={cmtUploading || submitting}
+                  onClick={closeCommentQueryModal}
                   className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={resolveQUploading || submitting || !resolveQRemarks.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={cmtUploading || submitting || !cmtText.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-45"
                 >
-                  <CheckCircle2 size={14} />
-                  <span>{submitting ? 'Resolving...' : 'Mark Query Resolved'}</span>
+                  <Save size={13} />
+                  <span>{submitting ? 'Saving...' : 'Save Comment'}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </NativeModalDialog>
+
+      {/* MODAL: Upload BOM 3 Re-Dispatch (Step 1 Mobile) */}
+      <NativeModalDialog
+        open={Boolean(rdTarget)}
+        onClose={() => !rdUploading && !submitting && closeRedispatchModal()}
+        titleId={rdTitleId}
+      >
+        {rdTarget && (
+          <form onSubmit={handleSubmitRedispatch} className="flex flex-col max-h-[88vh]">
+            <div className="flex items-center justify-between bg-purple-700 px-4 py-3 text-white shrink-0">
+              <h1 id={rdTitleId} className="text-sm font-bold flex items-center gap-1.5">
+                <RotateCcw size={15} />
+                Upload BOM 3 Re-Dispatch ({rdTarget.query_code || `BOM3-QRY-${String(rdTarget.id).padStart(5, '0')}`})
+              </h1>
+              <button
+                type="button"
+                disabled={rdUploading || submitting}
+                onClick={closeRedispatchModal}
+                aria-label="Close dialog"
+                className="rounded-lg p-1 text-white/90 hover:bg-white/10"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="space-y-3 p-4 overflow-y-auto text-xs">
+              {rdError && (
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700">
+                  {rdError}
+                </div>
+              )}
+              <div className="rounded-xl border border-purple-200 bg-purple-50/60 p-2.5 text-[11px] text-purple-900">
+                Uploading replacement BOM 3 dispatch against <strong>{rdTarget.query_code || `BOM3-QRY-${String(rdTarget.id).padStart(5, '0')}`}</strong> ({rdTarget.dispatch_file_name || 'BOM 3 File'}).
+              </div>
+              <div>
+                <label htmlFor="bom3-rd-packets" className="block font-bold text-slate-700 mb-1">
+                  No of Packets / Bundle <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="bom3-rd-packets"
+                  type="text"
+                  required
+                  value={rdNoOfBox}
+                  onChange={(e) => setRdNoOfBox(e.target.value)}
+                  placeholder="Enter No of Packets (e.g. 2)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-purple-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="bom3-rd-media" className="block font-bold text-slate-700 mb-1">
+                  Upload Dispatch File / Material Photos or Videos <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="bom3-rd-media"
+                  type="file"
+                  multiple
+                  accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp"
+                  disabled={rdUploading || submitting}
+                  onChange={(e) => handleBom3RdFiles(e.target.files)}
+                  className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-purple-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                />
+                {(rdUploading || rdProgress > 0 || rdUploadErr) && (
+                  <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-bold">
+                      <span className={rdUploadErr ? 'text-rose-600' : 'text-purple-800'}>{rdUploadErr || rdMeta}</span>
+                      {rdUploading && <span>{rdProgress}%</span>}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={rdUploading || submitting}
+                  onClick={closeRedispatchModal}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={rdUploading || submitting || rdMedia.length === 0 || !rdNoOfBox.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-4 py-2 text-xs font-bold text-white hover:bg-purple-700 disabled:opacity-45"
+                >
+                  <Upload size={13} />
+                  <span>{submitting ? 'Submitting...' : 'Submit Re-Dispatch'}</span>
                 </button>
               </div>
             </div>

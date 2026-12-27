@@ -95,12 +95,21 @@ if ($this->db->table_exists('tbl_bom3_pendency_items')) {
     }
 }
 
-$bom3_queries_map     = [];
-$bom3_all_queries     = [];
-$bom3_records_by_id   = [];
+$bom3_queries_map         = [];
+$bom3_all_queries         = [];
+$bom3_records_by_id       = [];
+$bom3_comments_map        = [];
+$bom3_redispatches_by_qid = [];
+$pending_bom3_redispatches = [];
 if (!empty($bom3_records)) {
     foreach ($bom3_records as $b_rec) {
         $bom3_records_by_id[(int)$b_rec->id] = $b_rec;
+        if (!empty($b_rec->parent_query_id)) {
+            $pq_key = (int)$b_rec->parent_query_id;
+            if (!isset($bom3_redispatches_by_qid[$pq_key])) {
+                $bom3_redispatches_by_qid[$pq_key] = $b_rec;
+            }
+        }
     }
 }
 if ($this->db->table_exists('tbl_bom3_dispatch_item_query')) {
@@ -114,7 +123,39 @@ if ($this->db->table_exists('tbl_bom3_dispatch_item_query')) {
         ->get()
         ->result();
     foreach ($bom3_all_queries as $bq) {
+        if (empty($bq->query_code)) {
+            $bq->query_code = 'BOM3-QRY-' . str_pad((string)(int)$bq->id, 5, '0', STR_PAD_LEFT);
+        }
         $bom3_queries_map[(int)$bq->bom3_dispatch_id][] = $bq;
+
+        $bq_status = !empty($bq->status) ? $bq->status : 'Pending';
+        if (in_array($bq_status, ['Re-Dispatch Required', 'Re-Dispatch Received'], true)) {
+            $active_rd = isset($bom3_redispatches_by_qid[(int)$bq->id]) ? $bom3_redispatches_by_qid[(int)$bq->id] : null;
+            $has_open_rd = (!empty($active_rd) && !in_array($active_rd->status ?? '', ['Rejected', 'Reject', 'Received'], true));
+            if (!$has_open_rd) {
+                $orig_rec = isset($bom3_records_by_id[(int)$bq->bom3_dispatch_id]) ? $bom3_records_by_id[(int)$bq->bom3_dispatch_id] : null;
+                $pending_bom3_redispatches[] = (object)[
+                    'query'            => $bq,
+                    'query_code'       => $bq->query_code,
+                    'orig_dispatch_id' => (int)$bq->bom3_dispatch_id,
+                    'orig_bom_id'      => !empty($orig_rec->bom_id) ? (int)$orig_rec->bom_id : 0,
+                    'orig_file_name'   => !empty($orig_rec->file_name) ? $orig_rec->file_name : ('BOM 3 #' . (int)$bq->bom3_dispatch_id),
+                ];
+            }
+        }
+    }
+}
+if ($this->db->table_exists('tbl_bom3_dispatch_query_comments')) {
+    $cmt_rows = $this->db
+        ->select('cm.*, ac.fullname AS created_by_name')
+        ->from('tbl_bom3_dispatch_query_comments cm')
+        ->join('tbl_account_details ac', 'ac.user_id = cm.created_by', 'left')
+        ->where('cm.client_id', $client_id)
+        ->order_by('cm.id', 'ASC')
+        ->get()
+        ->result();
+    foreach ($cmt_rows as $cr) {
+        $bom3_comments_map[(int)$cr->query_id][] = $cr;
     }
 }
 
@@ -208,8 +249,52 @@ if (!function_exists('bom3_render_query_media_list')) {
     }
 }
 
+if (!function_exists('bom3_render_query_comments_html')) {
+    function bom3_render_query_comments_html($comments)
+    {
+        if (empty($comments) || !is_array($comments)) {
+            return '';
+        }
+        $html = '<div style="margin-top:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:7px 9px;">';
+        $html .= '<div style="font-size:11px; font-weight:700; color:#334155; text-transform:uppercase; margin-bottom:5px;"><i class="fa fa-comments-o text-primary"></i> Comments &amp; Activity (' . count($comments) . ')</div>';
+        foreach ($comments as $cm) {
+            $act = !empty($cm->action_type) ? $cm->action_type : 'Comment';
+            $badge_style = 'background:#475569; color:#fff;';
+            if ($act === 'Resolved') {
+                $badge_style = 'background:#16a34a; color:#fff;';
+            } elseif ($act === 'Re-Dispatch Required') {
+                $badge_style = 'background:#7c3aed; color:#fff;';
+            } elseif ($act === 'Re-Dispatch Created') {
+                $badge_style = 'background:#0284c7; color:#fff;';
+            } elseif ($act === 'Factory Dispatched') {
+                $badge_style = 'background:#2563eb; color:#fff;';
+            } elseif ($act === 'Field Dispatched') {
+                $badge_style = 'background:#0d9488; color:#fff;';
+            } elseif ($act === 'Re-Dispatch Received') {
+                $badge_style = 'background:#059669; color:#fff;';
+            } elseif ($act === 'Rejected') {
+                $badge_style = 'background:#dc2626; color:#fff;';
+            }
+            $by_name = !empty($cm->created_by_name) ? $cm->created_by_name : 'System';
+            $at_str  = !empty($cm->created_at) ? date('d-m-Y h:i A', strtotime($cm->created_at)) : '';
+            $html .= '<div style="border-top:1px dashed #cbd5e1; padding:5px 0; font-size:11.5px; color:#1e293b;">';
+            $html .= '<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px; margin-bottom:2px;">';
+            $html .= '<span><strong>' . html_escape($by_name) . '</strong> <span class="label" style="' . $badge_style . ' font-size:9.5px; margin-left:4px;">' . html_escape($act) . '</span></span>';
+            $html .= '<small class="text-muted">' . html_escape($at_str) . '</small>';
+            $html .= '</div>';
+            $html .= '<div>' . nl2br(html_escape($cm->comment_text)) . '</div>';
+            if (!empty($cm->media)) {
+                $html .= bom3_render_query_media_list($cm->media);
+            }
+            $html .= '</div>';
+        }
+        $html .= '</div>';
+        return $html;
+    }
+}
+
 if (!function_exists('bom3_render_queries_html')) {
-    function bom3_render_queries_html($queries)
+    function bom3_render_queries_html($queries, $comments_map = [], $can_comment = false)
     {
         if (empty($queries)) {
             return '<span class="text-muted">-</span>';
@@ -218,17 +303,25 @@ if (!function_exists('bom3_render_queries_html')) {
         foreach ($queries as $q) {
             $q_status    = !empty($q->status) ? $q->status : 'Pending';
             $is_resolved = ($q_status === 'Resolved');
-            $box_bg      = $is_resolved ? '#f0fdf4' : '#f8fafc';
-            $border_left = $is_resolved ? '#16a34a' : '#dc2626';
+            $is_rd_req   = ($q_status === 'Re-Dispatch Required');
+            $is_rd_rec   = ($q_status === 'Re-Dispatch Received');
+            $qcode       = !empty($q->query_code) ? $q->query_code : ('BOM3-QRY-' . str_pad((string)(int)$q->id, 5, '0', STR_PAD_LEFT));
+            $box_bg      = $is_resolved ? '#f0fdf4' : ($is_rd_req ? '#faf5ff' : ($is_rd_rec ? '#eff6ff' : '#f8fafc'));
+            $border_left = $is_resolved ? '#16a34a' : ($is_rd_req ? '#7c3aed' : ($is_rd_rec ? '#2563eb' : '#dc2626'));
             $html .= '<div style="border-left:3px solid ' . $border_left . '; padding:8px 10px; margin-bottom:8px; background:' . $box_bg . '; border-radius:4px;">';
             $html .= '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">';
+            $html .= '<div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px;">';
+            $html .= '<span class="label" style="background:#0f172a; color:#fff; font-size:11px;">' . html_escape($qcode) . '</span>';
             if (!empty($q->query_type)) {
                 $html .= '<span class="label label-danger" style="font-size:11px;">' . html_escape($q->query_type) . '</span>';
-            } else {
-                $html .= '<span></span>';
             }
+            $html .= '</div>';
             if ($is_resolved) {
-                $html .= '<span class="label label-success" style="font-size:10.5px;"><i class="fa fa-check-circle"></i> Resolved</span>';
+                $html .= '<span class="label label-success" style="font-size:10.5px;"><i class="fa fa-check-circle"></i> Final Resolved</span>';
+            } elseif ($is_rd_rec) {
+                $html .= '<span class="label label-primary" style="font-size:10.5px;">Re-Dispatch Received</span>';
+            } elseif ($is_rd_req) {
+                $html .= '<span class="label" style="background:#7c3aed; color:#fff; font-size:10.5px;">Re-Dispatch Required</span>';
             } else {
                 $html .= '<span class="label label-warning" style="font-size:10.5px;">Pending</span>';
             }
@@ -267,10 +360,24 @@ if (!function_exists('bom3_render_queries_html')) {
                 }
                 $html .= '</div>';
             }
+            $q_comments = isset($comments_map[(int)$q->id]) ? $comments_map[(int)$q->id] : [];
+            if (!empty($q_comments)) {
+                $html .= bom3_render_query_comments_html($q_comments);
+            }
+            if ($can_comment && !$is_resolved) {
+                $html .= '<div style="margin-top:6px;">'
+                    . '<button type="button" class="btn btn-xs btn-default btn-bom3-add-comment" '
+                    . 'data-query-id="' . (int)$q->id . '" '
+                    . 'data-client-id="' . (int)$q->client_id . '" '
+                    . 'data-qcode="' . html_escape($qcode) . '" '
+                    . 'data-filename="' . html_escape(!empty($q->query_type) ? $q->query_type : 'BOM 3 Query') . '">'
+                    . '<i class="fa fa-comment-o"></i> Add Comment'
+                    . '</button></div>';
+            }
             if ($is_resolved) {
                 $html .= '<div style="margin-top:6px; padding-top:6px; border-top:1px dashed #86efac; font-size:12px; color:#14532d;">';
                 if (!empty($q->resolve_remarks)) {
-                    $html .= '<div><strong>Resolution Remarks:</strong> ' . nl2br(html_escape($q->resolve_remarks)) . '</div>';
+                    $html .= '<div><strong>Final Resolution Comment:</strong> ' . nl2br(html_escape($q->resolve_remarks)) . '</div>';
                 }
                 $r_by = !empty($q->resolved_by_name) ? $q->resolved_by_name : 'N/A';
                 $r_at = !empty($q->resolved_at) ? date('d-m-Y h:i A', strtotime($q->resolved_at)) : '-';
@@ -568,8 +675,28 @@ foreach ($bom3_records as $rec) {
                 </div>
             </div>
 
-            <?php if ($is_bom3_full_paid) { ?>
-                <?php if (empty($client_bom3_files)) { ?>
+            <?php if ($is_bom3_full_paid || !empty($pending_bom3_redispatches)) { ?>
+                <?php if (!empty($pending_bom3_redispatches)) { ?>
+                    <div class="alert" style="background:#f5f3ff; border:1px solid #c4b5fd; border-left:4px solid #7c3aed; color:#4c1d95; border-radius:6px; padding:12px 15px; margin-bottom:15px;">
+                        <div style="font-weight:700; font-size:13px; margin-bottom:6px;">
+                            <i class="fa fa-repeat"></i> Pending BOM 3 Re-Dispatch Requests (<?= count($pending_bom3_redispatches) ?>)
+                        </div>
+                        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                            <?php foreach ($pending_bom3_redispatches as $prd) { ?>
+                                <button type="button"
+                                    class="btn btn-xs btn-bom3-select-redispatch"
+                                    style="background:#7c3aed; color:#fff; border-color:#6d28d9; font-weight:600; padding:5px 10px;"
+                                    data-query-id="<?= (int)$prd->query->id ?>"
+                                    data-qcode="<?= html_escape($prd->query_code) ?>"
+                                    data-bom-id="<?= (int)$prd->orig_bom_id ?>"
+                                    data-orig-file="<?= html_escape($prd->orig_file_name) ?>">
+                                    <i class="fa fa-upload"></i> Upload Re-Dispatch: <?= html_escape($prd->query_code) ?> (<?= html_escape($prd->orig_file_name) ?>)
+                                </button>
+                            <?php } ?>
+                        </div>
+                    </div>
+                <?php } ?>
+                <?php if ($is_bom3_full_paid && empty($client_bom3_files) && empty($pending_bom3_redispatches)) { ?>
                     <div class="alert alert-warning" style="background:#fffbeb; border:1px solid #f59e0b; color:#92400e; border-radius:6px; margin-bottom:15px;">
                         <i class="fa fa-exclamation-triangle"></i>
                         No <strong>BOM 3</strong> file found in Bill Of Material (BOM) for this client. Please upload a BOM 3 type file first in the
@@ -578,13 +705,27 @@ foreach ($bom3_records as $rec) {
                 <?php } ?>
                 <form id="bom3UploadForm" action="<?= base_url('admin/client/save_bom3_dispatch') ?>" method="post" enctype="multipart/form-data" class="form-horizontal">
                     <input type="hidden" name="client_id" value="<?= $client_id ?>">
+                    <input type="hidden" name="parent_query_id" id="bom3_parent_query_id" value="">
+
+                    <div id="bom3_redispatch_active_banner" class="alert" style="display:none; background:#ede9fe; border:1px solid #7c3aed; color:#4c1d95; padding:10px 14px; border-radius:5px; margin-bottom:14px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                            <div>
+                                <i class="fa fa-repeat"></i>
+                                <strong>Re-Dispatch Mode Active:</strong> Uploading replacement BOM 3 dispatch for <strong id="bom3_rd_banner_qcode"></strong>
+                                <span id="bom3_rd_banner_orig" style="margin-left:6px;"></span>
+                            </div>
+                            <button type="button" id="bom3_cancel_redispatch_mode" class="btn btn-xs btn-default">
+                                <i class="fa fa-times"></i> Cancel Re-Dispatch
+                            </button>
+                        </div>
+                    </div>
 
                     <div class="row">
                         <div class="col-md-6">
                             <div class="form-group">
-                                <label class="col-sm-4 control-label">Select BOM 3 File <span class="text-danger">*</span></label>
+                                <label class="col-sm-4 control-label">Select BOM 3 File <span class="text-danger" id="bom3_bom_req_star">*</span></label>
                                 <div class="col-sm-8">
-                                    <select name="bom_id" id="bom3_bom_id" class="form-control" required <?= empty($client_bom3_files) ? 'disabled' : '' ?>>
+                                    <select name="bom_id" id="bom3_bom_id" class="form-control">
                                         <option value="">-- Select BOM 3 File --</option>
                                         <?php foreach ($client_bom3_files as $b3f) {
                                             $b3_label = $b3f->file_name;
@@ -605,7 +746,7 @@ foreach ($bom3_records as $rec) {
                             <div class="form-group">
                                 <label class="col-sm-4 control-label">1. Upload Dispatch File <span class="text-danger">*</span></label>
                                 <div class="col-sm-8">
-                                    <input type="file" name="bom3_pdf_file" id="bom3_pdf_file" class="form-control" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required <?= empty($client_bom3_files) ? 'disabled' : '' ?>>
+                                    <input type="file" name="bom3_pdf_file" id="bom3_pdf_file" class="form-control" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
                                     <small class="text-muted">Allowed formats: PDF, JPG, JPEG, PNG</small>
                                 </div>
                             </div>
@@ -615,14 +756,14 @@ foreach ($bom3_records as $rec) {
                             <div class="form-group">
                                 <label class="col-sm-4 control-label">2. No of Packets/Bundle <span class="text-danger">*</span></label>
                                 <div class="col-sm-8">
-                                    <input type="text" name="no_of_box" id="bom3_no_of_box" class="form-control" placeholder="Enter No of Packets (e.g. 12)" required <?= empty($client_bom3_files) ? 'disabled' : '' ?>>
+                                    <input type="text" name="no_of_box" id="bom3_no_of_box" class="form-control" placeholder="Enter No of Packets (e.g. 12)" required>
                                 </div>
                             </div>
 
                             <div class="form-group">
                                 <label class="col-sm-4 control-label">3. Upload Material Photos / Videos <small class="text-muted">(Multiple)</small></label>
                                 <div class="col-sm-8">
-                                    <input type="file" name="box_photos[]" id="bom3_box_photos" class="form-control" multiple accept="image/*,video/*,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp" <?= empty($client_bom3_files) ? 'disabled' : '' ?>>
+                                    <input type="file" name="box_photos[]" id="bom3_box_photos" class="form-control" multiple accept="image/*,video/*,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
                                     <small class="text-muted">Upload Material Photos (JPG, PNG, WEBP) or Videos (MP4, MOV, WEBM, AVI, MKV).</small>
                                     <div id="bom3_box_preview" class="bom3-preview-strip"></div>
                                 </div>
@@ -630,8 +771,8 @@ foreach ($bom3_records as $rec) {
 
                             <div class="form-group">
                                 <div class="col-sm-offset-4 col-sm-8">
-                                    <button type="submit" class="btn btn-primary" <?= empty($client_bom3_files) ? 'disabled' : '' ?>>
-                                        <i class="fa fa-paper-plane"></i> Submit BOM 3 Dispatch
+                                    <button type="submit" id="bom3_upload_submit_btn" class="btn btn-primary" <?= (!$is_bom3_full_paid || empty($client_bom3_files)) ? 'disabled' : '' ?>>
+                                        <i class="fa fa-paper-plane"></i> <span id="bom3_upload_submit_label">Submit BOM 3 Dispatch</span>
                                     </button>
                                 </div>
                             </div>
@@ -1169,7 +1310,7 @@ if ($can_bom3_query_add) { ?>
                                     </td>
                                     <td><?= bom3_render_file_links($row) ?></td>
                                     <td><?= bom3_status_badge($row->status) ?></td>
-                                    <td><?= bom3_render_queries_html($row_queries) ?></td>
+                                    <td><?= bom3_render_queries_html($row_queries, $bom3_comments_map, ($can_bom3_query_add || $can_bom3_query_resolve)) ?></td>
                                     <td class="text-center">
                                         <?php if ($can_raise_q) { ?>
                                             <button type="button"
@@ -1202,10 +1343,17 @@ if ($can_bom3_query_add) { ?>
      ========================================================= -->
 <?php if ($can_bom3_query_resolve) {
     $bom3_q_pending  = 0;
+    $bom3_q_rd_req   = 0;
+    $bom3_q_rd_rec   = 0;
     $bom3_q_resolved = 0;
     foreach ($bom3_all_queries as $bqc) {
-        if (!empty($bqc->status) && $bqc->status === 'Resolved') {
+        $bst = !empty($bqc->status) ? $bqc->status : 'Pending';
+        if ($bst === 'Resolved') {
             $bom3_q_resolved++;
+        } elseif ($bst === 'Re-Dispatch Required') {
+            $bom3_q_rd_req++;
+        } elseif ($bst === 'Re-Dispatch Received') {
+            $bom3_q_rd_rec++;
         } else {
             $bom3_q_pending++;
         }
@@ -1218,6 +1366,12 @@ if ($can_bom3_query_add) { ?>
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                     <?php if (!empty($bom3_all_queries)) { ?>
                         <span class="label label-warning" style="font-size:11px;"><?= $bom3_q_pending ?> Pending</span>
+                        <?php if ($bom3_q_rd_req > 0) { ?>
+                            <span class="label" style="background:#7c3aed; color:#fff; font-size:11px;"><?= $bom3_q_rd_req ?> Re-Dispatch Required</span>
+                        <?php } ?>
+                        <?php if ($bom3_q_rd_rec > 0) { ?>
+                            <span class="label label-primary" style="font-size:11px;"><?= $bom3_q_rd_rec ?> Re-Dispatch Received</span>
+                        <?php } ?>
                         <span class="label label-success" style="font-size:11px;"><?= $bom3_q_resolved ?> Resolved</span>
                     <?php } ?>
                     <span class="bom3-step-pill">Step 7: Resolve Item Query</span>
@@ -1230,10 +1384,10 @@ if ($can_bom3_query_add) { ?>
                     <thead>
                         <tr>
                             <th style="width:45px;">#</th>
-                            <th>BOM 3 Dispatch File</th>
-                            <th style="width:34%;">Raised Query Details</th>
-                            <th style="width:30%;">Resolution Status &amp; Proof</th>
-                            <th style="width:150px;" class="text-center">Action (Resolve)</th>
+                            <th>Query ID &amp; BOM 3 File</th>
+                            <th style="width:36%;">Raised Query Details &amp; Comments</th>
+                            <th style="width:28%;">Resolution &amp; Re-Dispatch Status</th>
+                            <th style="width:170px;" class="text-center">Action (Resolve / Comment)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1242,8 +1396,14 @@ if ($can_bom3_query_add) { ?>
                             foreach ($bom3_all_queries as $q) {
                                 $qb_item     = isset($bom3_records_by_id[(int)$q->bom3_dispatch_id]) ? $bom3_records_by_id[(int)$q->bom3_dispatch_id] : null;
                                 $qb_name     = !empty($qb_item->file_name) ? $qb_item->file_name : ('BOM 3 #' . (int)$q->bom3_dispatch_id);
+                                $qcode       = !empty($q->query_code) ? $q->query_code : ('BOM3-QRY-' . str_pad((string)(int)$q->id, 5, '0', STR_PAD_LEFT));
                                 $q_status    = !empty($q->status) ? $q->status : 'Pending';
                                 $is_resolved = ($q_status === 'Resolved');
+                                $is_rd_req   = ($q_status === 'Re-Dispatch Required');
+                                $is_rd_rec   = ($q_status === 'Re-Dispatch Received');
+                                $q_comments  = isset($bom3_comments_map[(int)$q->id]) ? $bom3_comments_map[(int)$q->id] : [];
+                                $rd_item     = isset($bom3_redispatches_by_qid[(int)$q->id]) ? $bom3_redispatches_by_qid[(int)$q->id] : null;
+                                $has_active_rd = (!empty($rd_item) && !in_array($rd_item->status ?? '', ['Rejected', 'Reject', 'Received'], true));
                                 $q_file_url  = !empty($q->file_name) ? base_url('uploads/' . $q->file_name) : '';
                                 $q_ext       = !empty($q->file_name) ? strtolower(pathinfo($q->file_name, PATHINFO_EXTENSION)) : '';
                                 $q_is_img    = in_array($q_ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
@@ -1252,6 +1412,9 @@ if ($can_bom3_query_add) { ?>
                                 <tr>
                                     <td><?= $srqr++ ?></td>
                                     <td>
+                                        <div style="margin-bottom:5px;">
+                                            <span class="label" style="background:#0f172a; color:#fff; font-size:11.5px;"><?= html_escape($qcode) ?></span>
+                                        </div>
                                         <strong><?= html_escape($qb_name) ?></strong>
                                         <?php if (!empty($qb_item)) { ?>
                                             <?= bom3_render_linked_bom(!empty($qb_item->bom_file_name) ? $qb_item->bom_file_name : '') ?>
@@ -1300,13 +1463,16 @@ if ($can_bom3_query_add) { ?>
                                                 <?php } ?>
                                             </div>
                                         <?php } ?>
+                                        <?php if (!empty($q_comments)) { ?>
+                                            <?= bom3_render_query_comments_html($q_comments) ?>
+                                        <?php } ?>
                                     </td>
                                     <td>
                                         <?php if ($is_resolved) { ?>
-                                            <div><span class="label label-success"><i class="fa fa-check-circle"></i> Resolved</span></div>
+                                            <div><span class="label label-success"><i class="fa fa-check-circle"></i> Final Resolved</span></div>
                                             <?php if (!empty($q->resolve_remarks)) { ?>
                                                 <div style="font-size:12px; color:#14532d; margin-top:5px;">
-                                                    <strong>Resolution:</strong> <?= nl2br(html_escape($q->resolve_remarks)) ?>
+                                                    <strong>Final Comment:</strong> <?= nl2br(html_escape($q->resolve_remarks)) ?>
                                                 </div>
                                             <?php } ?>
                                             <div style="font-size:11px; color:#475569; margin-top:4px;">
@@ -1318,25 +1484,65 @@ if ($can_bom3_query_add) { ?>
                                                     <?= bom3_render_query_media_list($q->resolve_media) ?>
                                                 </div>
                                             <?php } ?>
+                                        <?php } elseif ($is_rd_req || $is_rd_rec) { ?>
+                                            <div>
+                                                <?php if ($is_rd_rec) { ?>
+                                                    <span class="label label-primary"><i class="fa fa-check-circle"></i> Re-Dispatch Received</span>
+                                                <?php } else { ?>
+                                                    <span class="label" style="background:#7c3aed; color:#fff;"><i class="fa fa-repeat"></i> Re-Dispatch Required</span>
+                                                <?php } ?>
+                                            </div>
+                                            <?php if (!empty($rd_item)) { ?>
+                                                <div style="margin-top:6px; padding:7px 9px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; font-size:11.5px;">
+                                                    <div><strong><?= html_escape($rd_item->file_name) ?></strong></div>
+                                                    <div style="margin-top:3px;">Current Stage: <?= bom3_status_badge($rd_item->status) ?></div>
+                                                </div>
+                                            <?php } else { ?>
+                                                <div class="text-muted" style="font-size:11px; margin-top:4px;">Waiting for Step 1 Re-Dispatch upload.</div>
+                                            <?php } ?>
                                         <?php } else { ?>
                                             <span class="label label-warning">Pending Resolution</span>
-                                            <div class="text-muted" style="font-size:11px; margin-top:4px;">Waiting to be resolved.</div>
+                                            <div class="text-muted" style="font-size:11px; margin-top:4px;">Add comments or resolve below.</div>
                                         <?php } ?>
                                     </td>
                                     <td class="text-center">
                                         <?php if (!$is_resolved) { ?>
-                                            <button type="button"
-                                                class="btn btn-xs btn-success btn-bom3-resolve-query"
-                                                data-query-id="<?= (int)$q->id ?>"
-                                                data-client-id="<?= (int)$q->client_id ?>"
-                                                data-filename="<?= html_escape($qb_name) ?>"
-                                                data-query-type="<?= html_escape(!empty($q->query_type) ? $q->query_type : 'General Query') ?>"
-                                                data-query-remarks="<?= html_escape($q->remarks) ?>">
-                                                <i class="fa fa-check"></i> Resolve Query
-                                            </button>
+                                            <div style="display:flex; flex-direction:column; gap:5px; align-items:stretch;">
+                                                <button type="button"
+                                                    class="btn btn-xs btn-default btn-bom3-add-comment"
+                                                    data-query-id="<?= (int)$q->id ?>"
+                                                    data-client-id="<?= (int)$q->client_id ?>"
+                                                    data-qcode="<?= html_escape($qcode) ?>"
+                                                    data-filename="<?= html_escape(!empty($q->query_type) ? $q->query_type : $qb_name) ?>">
+                                                    <i class="fa fa-comment-o"></i> Add Comment
+                                                </button>
+                                                <?php if ($can_upload_bom3 && $is_rd_req && !$has_active_rd) { ?>
+                                                    <button type="button"
+                                                        class="btn btn-xs btn-bom3-select-redispatch"
+                                                        style="background:#7c3aed; color:#fff; border-color:#6d28d9; font-weight:600;"
+                                                        data-query-id="<?= (int)$q->id ?>"
+                                                        data-qcode="<?= html_escape($qcode) ?>"
+                                                        data-bom-id="<?= !empty($qb_item->bom_id) ? (int)$qb_item->bom_id : 0 ?>"
+                                                        data-orig-file="<?= html_escape($qb_name) ?>">
+                                                        <i class="fa fa-upload"></i> Upload Re-Dispatch
+                                                    </button>
+                                                <?php } ?>
+                                                <button type="button"
+                                                    class="btn btn-xs btn-success btn-bom3-resolve-query"
+                                                    data-query-id="<?= (int)$q->id ?>"
+                                                    data-client-id="<?= (int)$q->client_id ?>"
+                                                    data-qcode="<?= html_escape($qcode) ?>"
+                                                    data-has-active-rd="<?= $has_active_rd ? '1' : '0' ?>"
+                                                    data-rd-status="<?= html_escape(!empty($rd_item->status) ? $rd_item->status : '') ?>"
+                                                    data-filename="<?= html_escape($qb_name) ?>"
+                                                    data-query-type="<?= html_escape(!empty($q->query_type) ? $q->query_type : 'General Query') ?>"
+                                                    data-query-remarks="<?= html_escape($q->remarks) ?>">
+                                                    <i class="fa fa-check"></i> Resolve / Re-Dispatch
+                                                </button>
+                                            </div>
                                         <?php } else { ?>
                                             <span class="text-success" style="font-size:12px; font-weight:600;">
-                                                <i class="fa fa-check-circle"></i> Resolved
+                                                <i class="fa fa-lock"></i> Final Resolved
                                             </span>
                                         <?php } ?>
                                     </td>
@@ -1731,6 +1937,65 @@ if ($can_bom3_query_add) { ?>
     </div>
 <?php } ?>
 
+<?php if ($can_bom3_query_add || $can_bom3_query_resolve) { ?>
+    <div class="modal fade" id="bom3QueryCommentModal" tabindex="-1" role="dialog">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header" style="background:#0f172a; color:#fff;">
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="color:#fff;">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                    <h4 class="modal-title"><i class="fa fa-comment-o"></i> Add Comment to BOM 3 Query <span id="bom3_cmt_qcode_title"></span></h4>
+                </div>
+                <form id="bom3QueryCommentForm" action="<?= base_url('admin/client/add_bom3_query_comment') ?>" method="post" enctype="multipart/form-data">
+                    <div class="modal-body">
+                        <input type="hidden" name="query_id" id="bom3_cmt_query_id">
+                        <input type="hidden" name="client_id" id="bom3_cmt_client_id" value="<?= (int)$client_id ?>">
+                        <input type="hidden" name="comment_media" id="bom3_cmt_media_json" value="">
+
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:9px 12px; margin-bottom:12px; font-size:12.5px;">
+                            <strong>Query ID:</strong> <span class="label" style="background:#0f172a; color:#fff;" id="bom3_cmt_qcode_badge">-</span>
+                            <span style="margin-left:8px;"><strong>Context:</strong> <span id="bom3_cmt_item_name">-</span></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="bom3_cmt_text">Comment / Note <span class="text-danger">*</span></label>
+                            <textarea name="comment_text" id="bom3_cmt_text" class="form-control" rows="3" required placeholder="Enter update or comment..."></textarea>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom:8px;">
+                            <label for="bom3_cmt_media_input">Attach Proof (Optional — Photo / Video / PDF)</label>
+                            <input type="file" id="bom3_cmt_media_input" name="comment_media_files[]" class="form-control" multiple accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
+                        </div>
+
+                        <div id="bom3_cmt_progress_wrap" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px;">
+                            <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:600; margin-bottom:5px; color:#334155;">
+                                <span id="bom3_cmt_progress_label">Uploading...</span>
+                                <span id="bom3_cmt_progress_stats">0%</span>
+                            </div>
+                            <div class="progress" style="height:20px; margin-bottom:6px; border-radius:4px; background:#e2e8f0;">
+                                <div id="bom3_cmt_progress_bar" class="progress-bar progress-bar-primary progress-bar-striped active" role="progressbar"
+                                    aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"
+                                    style="width:0%; min-width:2.5em; line-height:20px; font-weight:700;">
+                                    0%
+                                </div>
+                            </div>
+                            <div id="bom3_cmt_upload_msg" style="font-size:12px;"></div>
+                            <div id="bom3_cmt_media_preview" class="bom3-preview-strip" style="margin-top:8px;"></div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                        <button type="submit" id="bom3_cmt_submit_btn" class="btn btn-primary">
+                            <i class="fa fa-paper-plane"></i> Save Comment
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+<?php } ?>
+
 <?php if ($can_bom3_query_resolve) { ?>
     <div class="modal fade" id="bom3QueryResolveModal" tabindex="-1" role="dialog">
         <div class="modal-dialog" role="document">
@@ -1739,7 +2004,7 @@ if ($can_bom3_query_add) { ?>
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                         <span aria-hidden="true">&times;</span>
                     </button>
-                    <h4 class="modal-title"><i class="fa fa-check-square-o"></i> Resolve BOM 3 Item Query</h4>
+                    <h4 class="modal-title"><i class="fa fa-check-square-o"></i> Resolve / Re-Dispatch BOM 3 Query <span id="bom3_resolve_qcode_title"></span></h4>
                 </div>
 
                 <form id="bom3QueryResolveForm" action="<?= base_url('admin/client/resolve_bom3_query') ?>" method="post" enctype="multipart/form-data">
@@ -1749,20 +2014,44 @@ if ($can_bom3_query_add) { ?>
                         <input type="hidden" name="resolve_media" id="bom3_resolve_query_media_json" value="">
 
                         <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px; font-size:12.5px;">
-                            <div><strong>BOM 3 File:</strong> <span id="bom3_resolve_query_item_name">-</span></div>
-                            <div style="margin-top:3px;"><strong>Query Type:</strong> <span class="label label-danger" id="bom3_resolve_query_type_badge">-</span></div>
+                            <div>
+                                <strong>Query ID:</strong> <span class="label" style="background:#0f172a; color:#fff;" id="bom3_resolve_qcode_badge">-</span>
+                                <span style="margin-left:8px;"><strong>BOM 3 File:</strong> <span id="bom3_resolve_query_item_name">-</span></span>
+                            </div>
+                            <div style="margin-top:4px;"><strong>Query Type:</strong> <span class="label label-danger" id="bom3_resolve_query_type_badge">-</span></div>
                             <div style="margin-top:4px; color:#334155;"><strong>Raised Query:</strong> <span id="bom3_resolve_query_raised_text">-</span></div>
                         </div>
 
                         <div class="form-group">
-                            <label for="bom3_resolve_query_remarks">Resolution Remarks <span class="text-danger">*</span></label>
-                            <textarea name="resolve_remarks" id="bom3_resolve_query_remarks" class="form-control" rows="3" required placeholder="Enter action taken / resolution remarks..."></textarea>
+                            <label>Resolution Decision <span class="text-danger">*</span></label>
+                            <div style="display:flex; flex-direction:column; gap:8px;">
+                                <label style="display:flex; align-items:flex-start; gap:8px; background:#f0fdf4; border:1px solid #86efac; border-radius:6px; padding:9px 11px; cursor:pointer; font-weight:normal;">
+                                    <input type="radio" name="resolution_action" id="bom3_res_act_resolve" value="resolve" checked style="margin-top:2px;">
+                                    <div>
+                                        <strong style="color:#166534;">Final Resolve (Close Query)</strong>
+                                        <div class="text-muted" style="font-size:11.5px;">Mark this BOM 3 query permanently Resolved with your final comment and optional proof.</div>
+                                    </div>
+                                </label>
+                                <label id="bom3_res_act_rd_label" style="display:flex; align-items:flex-start; gap:8px; background:#faf5ff; border:1px solid #d8b4fe; border-radius:6px; padding:9px 11px; cursor:pointer; font-weight:normal;">
+                                    <input type="radio" name="resolution_action" id="bom3_res_act_redispatch" value="redispatch" style="margin-top:2px;">
+                                    <div>
+                                        <strong style="color:#6b21a8;"><i class="fa fa-repeat"></i> Not Resolved — Initiate Re-Dispatch</strong>
+                                        <div class="text-muted" style="font-size:11.5px;">Mark Re-Dispatch Required so a replacement dispatch file runs through Step 1 → Step 2 → Step 3 → Step 4.</div>
+                                    </div>
+                                </label>
+                            </div>
+                            <div id="bom3_resolve_active_rd_warn" class="alert alert-info" style="display:none; margin-top:8px; margin-bottom:0; padding:7px 10px; font-size:11.5px;"></div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="bom3_resolve_query_remarks">Comment / Remarks <span class="text-danger">*</span></label>
+                            <textarea name="resolve_remarks" id="bom3_resolve_query_remarks" class="form-control" rows="3" required placeholder="Enter comment or resolution remarks..."></textarea>
                         </div>
 
                         <div class="form-group" style="margin-bottom:8px;">
-                            <label for="bom3_resolve_query_media_input">Upload Resolution Proof (Optional — Photo / Video / PDF)</label>
+                            <label for="bom3_resolve_query_media_input">Upload Proof Media (Optional — Photo / Video / PDF)</label>
                             <input type="file" id="bom3_resolve_query_media_input" name="resolve_media_files[]" class="form-control" multiple accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
-                            <small class="text-muted">You can attach Photo, Video, or PDF proof if available. If attaching a file, submit enables once upload completes.</small>
+                            <small class="text-muted">You can attach Photo, Video, or PDF proof if available. Submit enables once upload completes.</small>
                         </div>
 
                         <div id="bom3_resolve_query_progress_wrap" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px;">
@@ -1785,7 +2074,7 @@ if ($can_bom3_query_add) { ?>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
                         <button type="submit" id="bom3_resolve_query_submit_btn" class="btn btn-success">
-                            <i class="fa fa-check-circle"></i> Mark Query Resolved
+                            <i class="fa fa-check-circle"></i> Mark Final Resolved
                         </button>
                     </div>
                 </form>
@@ -1851,11 +2140,43 @@ if ($can_bom3_query_add) { ?>
         bindMediaPreview('#bom3_box_photos', '#bom3_box_preview');
         bindMediaPreview('#bom3_field_photos', '#bom3_field_preview');
 
+        $(document).on('click', '.btn-bom3-select-redispatch', function() {
+            var qid = $(this).data('query-id');
+            var qcode = $(this).data('qcode') || '';
+            var bomId = $(this).data('bom-id') || '';
+            var origFile = $(this).data('orig-file') || '';
+
+            $('#bom3_parent_query_id').val(qid);
+            $('#bom3_rd_banner_qcode').text(qcode);
+            $('#bom3_rd_banner_orig').text(origFile ? ('(Original: ' + origFile + ')') : '');
+            $('#bom3_redispatch_active_banner').show();
+            $('#bom3_bom_req_star').hide();
+            if (bomId && $('#bom3_bom_id option[value="' + bomId + '"]').length) {
+                $('#bom3_bom_id').val(bomId);
+            }
+            $('#bom3_upload_submit_btn').prop('disabled', false);
+            $('#bom3_upload_submit_label').text('Submit Re-Dispatch (' + qcode + ')');
+
+            $('html, body').animate({ scrollTop: Math.max(0, $('#bom3UploadForm').offset().top - 90) }, 300);
+            $('#bom3_no_of_box').focus();
+        });
+
+        $('#bom3_cancel_redispatch_mode').on('click', function() {
+            $('#bom3_parent_query_id').val('');
+            $('#bom3_redispatch_active_banner').hide();
+            $('#bom3_bom_req_star').show();
+            $('#bom3_upload_submit_label').text('Submit BOM 3 Dispatch');
+            <?php if (!$is_bom3_full_paid || empty($client_bom3_files)) { ?>
+            $('#bom3_upload_submit_btn').prop('disabled', true);
+            <?php } ?>
+        });
+
         $('#bom3UploadForm').on('submit', function(e) {
+            var parentQueryVal = $.trim($('#bom3_parent_query_id').val() || '');
             var bomIdVal = $.trim($('#bom3_bom_id').val());
             var fileVal = $.trim($('#bom3_pdf_file').val());
             var boxVal = $.trim($('#bom3_no_of_box').val());
-            if (!bomIdVal) {
+            if (!parentQueryVal && !bomIdVal) {
                 e.preventDefault();
                 alert('Please select a BOM 3 File.');
                 $('#bom3_bom_id').focus();
@@ -2861,9 +3182,164 @@ if ($can_bom3_query_add) { ?>
             resetBom3QueryModal();
         });
 
+        // BOM 3 Query Comment Modal & Upload
+        var bom3CmtUploadXhr = null;
+        var bom3CmtIsUploading = false;
+
+        function resetBom3CmtModal() {
+            if (bom3CmtUploadXhr && bom3CmtUploadXhr.readyState !== 4) {
+                bom3CmtUploadXhr.abort();
+            }
+            bom3CmtUploadXhr = null;
+            bom3CmtIsUploading = false;
+            $('#bom3_cmt_text').val('');
+            $('#bom3_cmt_media_input').val('');
+            $('#bom3_cmt_media_json').val('');
+            $('#bom3_cmt_progress_wrap').hide();
+            $('#bom3_cmt_progress_bar')
+                .removeClass('progress-bar-success progress-bar-danger')
+                .addClass('progress-bar-primary progress-bar-striped active')
+                .css('width', '0%').attr('aria-valuenow', 0).text('0%');
+            $('#bom3_cmt_progress_label').text('Uploading...');
+            $('#bom3_cmt_progress_stats').text('0%');
+            $('#bom3_cmt_upload_msg').empty();
+            $('#bom3_cmt_media_preview').empty();
+            $('#bom3_cmt_submit_btn').prop('disabled', false);
+        }
+
+        $(document).on('click', '.btn-bom3-add-comment', function() {
+            resetBom3CmtModal();
+            var qcode = $(this).data('qcode') || '';
+            $('#bom3_cmt_query_id').val($(this).data('query-id'));
+            $('#bom3_cmt_client_id').val($(this).data('client-id'));
+            $('#bom3_cmt_qcode_title').text(qcode ? ('(' + qcode + ')') : '');
+            $('#bom3_cmt_qcode_badge').text(qcode || '-');
+            $('#bom3_cmt_item_name').text($(this).data('filename') || '-');
+            $('#bom3QueryCommentModal').modal('show');
+        });
+
+        $('#bom3_cmt_media_input').on('change', function() {
+            var files = this.files;
+            if (bom3CmtUploadXhr && bom3CmtUploadXhr.readyState !== 4) {
+                bom3CmtUploadXhr.abort();
+            }
+            $('#bom3_cmt_media_json').val('');
+            $('#bom3_cmt_media_preview').empty();
+            $('#bom3_cmt_upload_msg').empty();
+
+            if (!files || !files.length) {
+                bom3CmtIsUploading = false;
+                $('#bom3_cmt_progress_wrap').hide();
+                $('#bom3_cmt_submit_btn').prop('disabled', false);
+                return;
+            }
+
+            var allowedRegex = /\.(jpg|jpeg|png|gif|webp|pdf|mp4|mov|webm|avi|mkv|m4v|3gp)$/i;
+            for (var i = 0; i < files.length; i++) {
+                if (!allowedRegex.test(files[i].name)) {
+                    alert('Invalid file type ("' + files[i].name + '"). Only Photo, Video, or PDF files are allowed.');
+                    $(this).val('');
+                    bom3CmtIsUploading = false;
+                    $('#bom3_cmt_progress_wrap').hide();
+                    $('#bom3_cmt_submit_btn').prop('disabled', false);
+                    return;
+                }
+            }
+
+            var formData = new FormData();
+            formData.append('client_id', $('#bom3_cmt_client_id').val());
+            formData.append('query_id', $('#bom3_cmt_query_id').val());
+            for (var j = 0; j < files.length; j++) {
+                formData.append('step_media[]', files[j]);
+            }
+
+            bom3CmtIsUploading = true;
+            $('#bom3_cmt_submit_btn').prop('disabled', true);
+            $('#bom3_cmt_progress_wrap').show();
+            $('#bom3_cmt_progress_label').html('<i class="fa fa-spinner fa-spin"></i> Uploading attachment...');
+            $('#bom3_cmt_progress_stats').text('0%');
+
+            bom3CmtUploadXhr = $.ajax({
+                url: '<?= base_url('admin/client/upload_bom3_query_resolve_media') ?>',
+                type: 'POST',
+                data: formData,
+                dataType: 'json',
+                processData: false,
+                contentType: false,
+                xhr: function() {
+                    var xhr = $.ajaxSettings.xhr();
+                    if (xhr.upload) {
+                        xhr.upload.addEventListener('progress', function(evt) {
+                            if (evt.lengthComputable) {
+                                var pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
+                                $('#bom3_cmt_progress_bar').css('width', pct + '%').attr('aria-valuenow', pct).text(pct + '%');
+                                $('#bom3_cmt_progress_stats').text(pct + '% (' + formatBytes(evt.loaded) + ' / ' + formatBytes(evt.total) + ')');
+                            }
+                        }, false);
+                    }
+                    return xhr;
+                },
+                success: function(resp) {
+                    bom3CmtIsUploading = false;
+                    $('#bom3_cmt_submit_btn').prop('disabled', false);
+                    if (resp && resp.status === 'success' && $.isArray(resp.files)) {
+                        $('#bom3_cmt_media_json').val(JSON.stringify(resp.files));
+                        $('#bom3_cmt_progress_bar').removeClass('progress-bar-primary active').addClass('progress-bar-success').css('width', '100%').text('100%');
+                        $('#bom3_cmt_progress_label').html('<i class="fa fa-check-circle text-success"></i> Upload Complete');
+                        $('#bom3_cmt_progress_stats').text('100% Confirmed');
+                        $('#bom3_cmt_upload_msg').html('<span class="text-success" style="font-weight:600;"><i class="fa fa-check-circle"></i> Proof attached.</span>');
+                    } else {
+                        $('#bom3_cmt_progress_bar').removeClass('progress-bar-primary active').addClass('progress-bar-danger').text('Failed');
+                        $('#bom3_cmt_upload_msg').html('<span class="text-danger">' + $('<div>').text(resp && resp.message ? resp.message : 'Upload failed.').html() + '</span>');
+                    }
+                },
+                error: function(jqXHR, textStatus) {
+                    bom3CmtIsUploading = false;
+                    $('#bom3_cmt_submit_btn').prop('disabled', false);
+                    if (textStatus === 'abort') return;
+                    $('#bom3_cmt_progress_bar').removeClass('progress-bar-primary active').addClass('progress-bar-danger').text('Error');
+                    $('#bom3_cmt_upload_msg').html('<span class="text-danger">Upload failed.</span>');
+                }
+            });
+        });
+
+        $('#bom3QueryCommentForm').on('submit', function(e) {
+            if (bom3CmtIsUploading) {
+                e.preventDefault();
+                alert('Please wait until attachment upload finishes.');
+                return false;
+            }
+            if (!$.trim($('#bom3_cmt_text').val() || '')) {
+                e.preventDefault();
+                alert('Please enter a comment.');
+                $('#bom3_cmt_text').focus();
+                return false;
+            }
+            return true;
+        });
+
+        $('#bom3QueryCommentModal').on('hidden.bs.modal', function() {
+            resetBom3CmtModal();
+        });
+
         // BOM 3 Resolve Item Query Modal & Upload
         var bom3ResolveUploadXhr = null;
         var bom3ResolveIsUploading = false;
+
+        function updateBom3ResolveBtnState() {
+            var act = $('input[name="resolution_action"]:checked').val() || 'resolve';
+            if (act === 'redispatch') {
+                $('#bom3_resolve_query_submit_btn')
+                    .removeClass('btn-success')
+                    .css({ background: '#7c3aed', borderColor: '#6d28d9', color: '#fff' })
+                    .html('<i class="fa fa-repeat"></i> Initiate Re-Dispatch');
+            } else {
+                $('#bom3_resolve_query_submit_btn')
+                    .css({ background: '', borderColor: '', color: '' })
+                    .addClass('btn-success')
+                    .html('<i class="fa fa-check-circle"></i> Mark Final Resolved');
+            }
+        }
 
         function resetBom3ResolveModal() {
             if (bom3ResolveUploadXhr && bom3ResolveUploadXhr.readyState !== 4) {
@@ -2871,6 +3347,9 @@ if ($can_bom3_query_add) { ?>
             }
             bom3ResolveUploadXhr = null;
             bom3ResolveIsUploading = false;
+            $('#bom3_res_act_resolve').prop('checked', true);
+            $('#bom3_res_act_redispatch').prop('disabled', false);
+            $('#bom3_resolve_active_rd_warn').hide().empty();
             $('#bom3_resolve_query_remarks').val('');
             $('#bom3_resolve_query_media_input').val('');
             $('#bom3_resolve_query_media_json').val('');
@@ -2884,15 +3363,34 @@ if ($can_bom3_query_add) { ?>
             $('#bom3_resolve_query_upload_msg').empty();
             $('#bom3_resolve_query_media_preview').empty();
             $('#bom3_resolve_query_submit_btn').prop('disabled', false);
+            updateBom3ResolveBtnState();
         }
+
+        $(document).on('change', 'input[name="resolution_action"]', function() {
+            updateBom3ResolveBtnState();
+        });
 
         $(document).on('click', '.btn-bom3-resolve-query', function() {
             resetBom3ResolveModal();
+            var qcode = $(this).data('qcode') || '';
+            var hasActiveRd = String($(this).data('has-active-rd') || '0') === '1';
+            var rdStatus = $(this).data('rd-status') || '';
+
             $('#bom3_resolve_query_id').val($(this).data('query-id'));
             $('#bom3_resolve_query_client_id').val($(this).data('client-id'));
+            $('#bom3_resolve_qcode_title').text(qcode ? ('(' + qcode + ')') : '');
+            $('#bom3_resolve_qcode_badge').text(qcode || '-');
             $('#bom3_resolve_query_item_name').text($(this).data('filename'));
             $('#bom3_resolve_query_type_badge').text($(this).data('query-type'));
             $('#bom3_resolve_query_raised_text').text($(this).data('query-remarks'));
+
+            if (hasActiveRd) {
+                $('#bom3_res_act_redispatch').prop('disabled', true);
+                $('#bom3_resolve_active_rd_warn')
+                    .text('An active Re-Dispatch (' + (rdStatus || 'Pending') + ') is already in progress. Complete it first before initiating another Re-Dispatch.')
+                    .show();
+            }
+            updateBom3ResolveBtnState();
             $('#bom3QueryResolveModal').modal('show');
         });
 

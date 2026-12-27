@@ -687,10 +687,18 @@ if (!empty($more_tabs)) {
                                                     <td>
                                                         <?php if (!empty($item->queries)): ?>
                                                             <?php foreach ($item->queries as $q): ?>
+                                                                <?php
+                                                                $qcode = !empty($q->query_code) ? $q->query_code : ('MOD-QRY-' . str_pad((string)(int)$q->id, 5, '0', STR_PAD_LEFT));
+                                                                $q_status = !empty($q->status) ? $q->status : 'Pending';
+                                                                ?>
                                                                 <div style="background:#fff7ed; border:1px solid #fed7aa; padding:4px 8px; border-radius:4px; margin-bottom:4px; font-size:11px;">
-                                                                    <?php if (!empty($q->query_type)): ?>
-                                                                        <div><span class="label label-danger" style="font-size:10px;"><?= html_escape($q->query_type) ?></span></div>
-                                                                    <?php endif; ?>
+                                                                    <div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:2px;">
+                                                                        <span class="label" style="background:#0f172a; color:#fff; font-size:10px;"><?= html_escape($qcode) ?></span>
+                                                                        <?php if (!empty($q->query_type)): ?>
+                                                                            <span class="label label-danger" style="font-size:10px;"><?= html_escape($q->query_type) ?></span>
+                                                                        <?php endif; ?>
+                                                                        <span class="label label-<?= ($q_status === 'Resolved') ? 'success' : (($q_status === 'Re-Dispatch Received') ? 'primary' : 'warning') ?>" style="font-size:10px;"><?= html_escape($q_status) ?></span>
+                                                                    </div>
                                                                     <?php if (!empty($q->box_no) || !empty($q->received_size) || !empty($q->required_size) || !empty($q->reason_of_requirement)): ?>
                                                                         <div style="color:#334155; margin:2px 0;">
                                                                             <?php if (!empty($q->box_no)): ?><span><strong><?= ($q->query_type === 'Validation Error / Additional Requirement') ? 'Box/Area' : 'Box' ?>:</strong> <?= html_escape($q->box_no) ?></span> <?php endif; ?>

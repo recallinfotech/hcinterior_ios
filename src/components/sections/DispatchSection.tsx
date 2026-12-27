@@ -45,6 +45,8 @@ import {
 } from 'lucide-react';
 import {
   addDispatchQuery,
+  addDispatchQueryComment,
+  createQueryRedispatch,
   fetchDispatchListWithPermissions,
   submitDispatchItemApprove,
   submitDispatchItemFieldCheck,
@@ -94,7 +96,7 @@ interface StepMediaUploaderProps {
   designId: number | string;
   queryId?: number | string;
   clientId: number | string;
-  step: 'approve' | 'field_check' | 'status' | 'resolve_query';
+  step: 'approve' | 'field_check' | 'status' | 'resolve_query' | 'redispatch';
   required?: boolean;
   label: string;
   helperText?: string;
@@ -921,8 +923,9 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
   const [statusModalNonce, setStatusModalNonce] = useState(0);
   const statusDialogRef = useRef<HTMLDialogElement | null>(null);
 
-  // Modal 5: Step 6 Resolve Item Query Modal
+  // Modal 5: Step 6 Resolve / Re-Dispatch Item Query Modal
   const [resolveTarget, setResolveTarget] = useState<{ item: DispatchItem; query: DispatchQuery } | null>(null);
+  const [resolutionAction, setResolutionAction] = useState<'resolve' | 'redispatch'>('resolve');
   const [resolveRemarks, setResolveRemarks] = useState('');
   const [resolveMedia, setResolveMedia] = useState<BOM3MediaFile[]>([]);
   const [resolveUploading, setResolveUploading] = useState(false);
@@ -930,6 +933,25 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
   const [resolveError, setResolveError] = useState('');
   const [resolveModalNonce, setResolveModalNonce] = useState(0);
   const resolveDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  // Modal 6: Add Query Comment Modal
+  const [commentTarget, setCommentTarget] = useState<{ item: DispatchItem; query: DispatchQuery } | null>(null);
+  const [commentText, setCommentText] = useState('');
+  const [commentMedia, setCommentMedia] = useState<BOM3MediaFile[]>([]);
+  const [commentUploading, setCommentUploading] = useState(false);
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
+  const [commentError, setCommentError] = useState('');
+  const [commentModalNonce, setCommentModalNonce] = useState(0);
+  const commentDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  // Modal 7: Step 1 Upload Re-Dispatch Against Query Modal
+  const [redispatchTarget, setRedispatchTarget] = useState<{ item: DispatchItem; query: DispatchQuery } | null>(null);
+  const [redispatchMedia, setRedispatchMedia] = useState<BOM3MediaFile[]>([]);
+  const [redispatchUploading, setRedispatchUploading] = useState(false);
+  const [redispatchSubmitting, setRedispatchSubmitting] = useState(false);
+  const [redispatchError, setRedispatchError] = useState('');
+  const [redispatchModalNonce, setRedispatchModalNonce] = useState(0);
+  const redispatchDialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
     const el = approveDialogRef.current;
@@ -962,6 +984,22 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
       if (!el.open) el.showModal();
     } else if (el.open) el.close();
   }, [resolveTarget]);
+
+  useEffect(() => {
+    const el = commentDialogRef.current;
+    if (!el) return;
+    if (commentTarget) {
+      if (!el.open) el.showModal();
+    } else if (el.open) el.close();
+  }, [commentTarget]);
+
+  useEffect(() => {
+    const el = redispatchDialogRef.current;
+    if (!el) return;
+    if (redispatchTarget) {
+      if (!el.open) el.showModal();
+    } else if (el.open) el.close();
+  }, [redispatchTarget]);
 
   // Remarks state for section
   const [remarkInput, setRemarkInput] = useState('');
@@ -1315,6 +1353,7 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
 
   const openResolveQueryModal = (item: DispatchItem, query: DispatchQuery) => {
     setResolveTarget({ item, query });
+    setResolutionAction('resolve');
     setResolveRemarks('');
     setResolveMedia([]);
     setResolveUploading(false);
@@ -1322,16 +1361,33 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
     setResolveModalNonce((n) => n + 1);
   };
 
+  const openCommentQueryModal = (item: DispatchItem, query: DispatchQuery) => {
+    setCommentTarget({ item, query });
+    setCommentText('');
+    setCommentMedia([]);
+    setCommentUploading(false);
+    setCommentError('');
+    setCommentModalNonce((n) => n + 1);
+  };
+
+  const openRedispatchUploadModal = (item: DispatchItem, query: DispatchQuery) => {
+    setRedispatchTarget({ item, query });
+    setRedispatchMedia([]);
+    setRedispatchUploading(false);
+    setRedispatchError('');
+    setRedispatchModalNonce((n) => n + 1);
+  };
+
   const handleResolveQuerySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolveTarget) return;
     setResolveError('');
     if (resolveUploading) {
-      setResolveError('Please wait for resolution proof upload to complete.');
+      setResolveError('Please wait for proof upload to complete.');
       return;
     }
     if (!resolveRemarks.trim()) {
-      setResolveError('Please enter Resolution Remarks.');
+      setResolveError('Please enter a Comment / Remarks.');
       return;
     }
 
@@ -1341,6 +1397,7 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
         queryId: resolveTarget.query.id,
         clientId: getNumericClientId(resolveTarget.item),
         resolveRemarks: resolveRemarks.trim(),
+        resolutionAction,
         resolveMedia,
       });
       if (res.status) {
@@ -1352,6 +1409,71 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
       }
     } finally {
       setResolveSubmitting(false);
+    }
+  };
+
+  const handleCommentQuerySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentTarget) return;
+    setCommentError('');
+    if (commentUploading) {
+      setCommentError('Please wait for attachment upload to complete.');
+      return;
+    }
+    if (!commentText.trim()) {
+      setCommentError('Please enter a comment.');
+      return;
+    }
+
+    setCommentSubmitting(true);
+    try {
+      const res = await addDispatchQueryComment(authToken, {
+        queryId: commentTarget.query.id,
+        clientId: getNumericClientId(commentTarget.item),
+        commentText: commentText.trim(),
+        commentMedia,
+      });
+      if (res.status) {
+        showToast?.(res.message);
+        setCommentTarget(null);
+        await handleRefreshClick();
+      } else {
+        setCommentError(res.message);
+      }
+    } finally {
+      setCommentSubmitting(false);
+    }
+  };
+
+  const handleRedispatchUploadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!redispatchTarget) return;
+    setRedispatchError('');
+    if (redispatchUploading) {
+      setRedispatchError('Please wait for Re-Dispatch media upload to complete.');
+      return;
+    }
+    if (redispatchMedia.length === 0) {
+      setRedispatchError('Please upload at least one photo or video for Re-Dispatch.');
+      return;
+    }
+
+    setRedispatchSubmitting(true);
+    try {
+      const res = await createQueryRedispatch(authToken, {
+        queryId: redispatchTarget.query.id,
+        clientId: getNumericClientId(redispatchTarget.item),
+        uploadMedia: redispatchMedia,
+      });
+      if (res.status) {
+        showToast?.(res.message);
+        setRedispatchTarget(null);
+        await handleRefreshClick();
+      } else {
+        setRedispatchError(res.message);
+      }
+    } finally {
+      setRedispatchSubmitting(false);
     }
   };
 
@@ -1869,8 +1991,13 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {(Boolean(item.parent_query_id) || item.modular_type === 'Re-Dispatch') && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-purple-600 text-white">
+                            Re-Dispatch {item.parent_query_code || ''}
+                          </span>
+                        )}
                         <span className="font-bold text-slate-900 text-xs break-words">{item.itemName}</span>
-                        {item.modular_type && (
+                        {item.modular_type && item.modular_type !== 'Re-Dispatch' && (
                           <span
                             className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border ${
                               item.modular_type === 'Full'
@@ -2053,7 +2180,15 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                           q.query_type === 'Validation Error / Additional Requirement'
                             ? 'Box No or Area'
                             : 'Box No';
-                        const isQueryResolved = (q.status || 'Pending') === 'Resolved';
+                        const qCode = q.query_code || `MOD-QRY-${String(q.id).padStart(5, '0')}`;
+                        const qStatus = q.status || 'Pending';
+                        const isQueryResolved = qStatus === 'Resolved';
+                        const isRdReq = qStatus === 'Re-Dispatch Required';
+                        const isRdRec = qStatus === 'Re-Dispatch Received';
+                        const rdInfo = q.linked_redispatch || null;
+                        const rdInProgress = Boolean(rdInfo && rdInfo.status !== 'Reject' && Number(rdInfo.is_recived) !== 1);
+                        const canUploadRd = effectivePerms.step1_photos && isRdReq && !rdInProgress;
+                        const canAddComment = !isQueryResolved && (Boolean(effectivePerms.step5_query) || Boolean(effectivePerms.step6_resolve_query));
                         const canShowResolveBtn =
                           !isQueryResolved &&
                           Boolean(effectivePerms.step6_resolve_query);
@@ -2062,23 +2197,32 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                           <div
                             key={q.id}
                             className={`bg-white p-2.5 rounded-lg border shadow-2xs space-y-1.5 ${
-                              isQueryResolved ? 'border-emerald-300' : 'border-rose-200'
+                              isQueryResolved ? 'border-emerald-300' : isRdReq ? 'border-purple-300' : isRdRec ? 'border-sky-300' : 'border-rose-200'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2 text-[10px]">
-                              <span className="font-bold text-slate-800 flex items-center space-x-1">
-                                <User className="w-3 h-3 text-rose-500" />
-                                <span>{q.uploaded_by_name || 'Staff User'}</span>
-                              </span>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono text-[9px] font-bold">
+                                  {qCode}
+                                </span>
+                                <span className="font-bold text-slate-800 flex items-center space-x-1">
+                                  <User className="w-3 h-3 text-rose-500" />
+                                  <span>{q.uploaded_by_name || 'Staff User'}</span>
+                                </span>
+                              </div>
                               <div className="flex items-center space-x-1.5">
                                 <span
                                   className={`px-1.5 py-0.5 rounded font-bold text-[9px] uppercase ${
                                     isQueryResolved
                                       ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                      : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                      : isRdRec
+                                        ? 'bg-sky-100 text-sky-800 border border-sky-200'
+                                        : isRdReq
+                                          ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                                          : 'bg-amber-100 text-amber-800 border border-amber-200'
                                   }`}
                                 >
-                                  {isQueryResolved ? 'Resolved' : 'Pending'}
+                                  {isQueryResolved ? 'Final Resolved' : qStatus}
                                 </span>
                                 <span className="text-slate-400 font-mono">
                                   {q.created_date || ''}
@@ -2173,11 +2317,52 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                               </div>
                             )}
 
+                            {(isRdReq || isRdRec || rdInfo) && (
+                              <div className="bg-purple-50 border border-purple-200 rounded-md px-2 py-1.5 text-[10.5px] text-purple-900 flex flex-wrap items-center justify-between gap-1.5">
+                                <span>
+                                  <strong>Re-Dispatch:</strong>{' '}
+                                  {rdInfo
+                                    ? `${rdInfo.file_name} (${
+                                        rdInfo.status === 'Reject'
+                                          ? 'Rejected — Re-upload Needed'
+                                          : rdInfo.is_recived === 1
+                                            ? 'Step 4 Received — Ready for Final Resolve'
+                                            : rdInfo.field_dispatch_status === 'Field Dispatched'
+                                              ? 'Step 3 Field Dispatched'
+                                              : rdInfo.status === 'Approved'
+                                                ? 'Step 2 Accepted'
+                                                : 'Step 1 Uploaded'
+                                      })`
+                                    : 'Awaiting Step 1 Re-Dispatch Photo Upload'}
+                                </span>
+                              </div>
+                            )}
+
+                            {q.comments && q.comments.length > 0 && (
+                              <div className="bg-slate-50 border border-slate-200 rounded-md p-2 space-y-1.5">
+                                <div className="text-[10px] font-bold text-slate-600 uppercase">
+                                  Comments &amp; History ({q.comments.length})
+                                </div>
+                                {q.comments.map((cm) => (
+                                  <div key={cm.id} className="bg-white border border-slate-200 rounded p-1.5 text-[10.5px] space-y-0.5">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="font-bold text-slate-800">
+                                        <span className="inline-block mr-1 px-1 py-0.2 rounded bg-slate-100 text-slate-700 text-[9px]">{cm.action_type || 'Comment'}</span>
+                                        {cm.comment_by_name || 'User'}
+                                      </span>
+                                      <span className="text-[9px] text-slate-400 font-mono">{cm.created_at || ''}</span>
+                                    </div>
+                                    <p className="text-slate-700 leading-snug">{cm.comment_text}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
                             {isQueryResolved && (
                               <div className="bg-emerald-50 border border-emerald-200 rounded-md p-2 space-y-1 text-[11px] text-emerald-900">
                                 <div className="font-bold flex items-center space-x-1">
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                  <span>Resolution: {q.resolve_remarks || 'Marked Resolved'}</span>
+                                  <span>Final Resolution: {q.resolve_remarks || 'Marked Resolved'}</span>
                                 </div>
                                 <div className="text-[10px] text-emerald-700">
                                   Resolved by: {q.resolved_by_name || 'Staff'}
@@ -2228,16 +2413,38 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
                               </div>
                             )}
 
-                            {canShowResolveBtn && (
-                              <div className="pt-1 flex justify-end">
-                                <button
-                                  type="button"
-                                  onClick={() => openResolveQueryModal(item, q)}
-                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-[11px] flex items-center space-x-1 shadow-2xs cursor-pointer"
-                                >
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  <span>Resolve Query</span>
-                                </button>
+                            {(canAddComment || canUploadRd || canShowResolveBtn) && (
+                              <div className="pt-1 flex flex-wrap justify-end gap-1.5">
+                                {canAddComment && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openCommentQueryModal(item, q)}
+                                    className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold rounded text-[11px] flex items-center space-x-1 cursor-pointer"
+                                  >
+                                    <MessageSquare className="w-3 h-3" />
+                                    <span>Add Comment</span>
+                                  </button>
+                                )}
+                                {canUploadRd && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openRedispatchUploadModal(item, q)}
+                                    className="px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded text-[11px] flex items-center space-x-1 shadow-2xs cursor-pointer"
+                                  >
+                                    <Upload className="w-3 h-3" />
+                                    <span>Upload Re-Dispatch</span>
+                                  </button>
+                                )}
+                                {canShowResolveBtn && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openResolveQueryModal(item, q)}
+                                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded text-[11px] flex items-center space-x-1 shadow-2xs cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>{isRdRec ? 'Final Resolve' : 'Resolve / Re-Dispatch'}</span>
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -3452,7 +3659,7 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
         )}
       </dialog>
 
-      {/* ================= MODAL 5: STEP 6 RESOLVE ITEM QUERY ================= */}
+      {/* ================= MODAL 5: STEP 6 RESOLVE / RE-DISPATCH ITEM QUERY ================= */}
       <dialog
         ref={resolveDialogRef}
         aria-labelledby="resolve-query-step-title"
@@ -3462,99 +3669,245 @@ export const DispatchSection: React.FC<DispatchSectionProps> = ({
         }}
         className="m-auto p-0 rounded-xl max-w-md w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
       >
-        {resolveTarget && (
-          <div className="max-h-[90dvh] flex flex-col">
-            <div className="bg-emerald-600 px-4 py-3 text-white flex items-center justify-between shrink-0">
-              <h3 id="resolve-query-step-title" className="text-sm font-bold tracking-wide">
-                Resolve Item Query
-              </h3>
-              <button
-                type="button"
-                onClick={() => setResolveTarget(null)}
-                className="text-white/80 hover:text-white cursor-pointer font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleResolveQuerySubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
-              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-bold text-slate-900">{resolveTarget.item.itemName}</span>
-                  {resolveTarget.item.modular_type && (
-                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${resolveTarget.item.modular_type === 'Full' ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800'}`}>
-                      {resolveTarget.item.modular_type}
-                    </span>
-                  )}
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  {resolveTarget.item.clientName} ({resolveTarget.item.clientId})
-                </div>
-                {resolveTarget.query.query_type && (
-                  <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                    {resolveTarget.query.query_type}
-                  </span>
-                )}
-                <div className="text-[11px] text-slate-700 pt-1">
-                  <strong>Raised Query:</strong> {resolveTarget.query.remarks}
-                </div>
-              </div>
-
-              {resolveError && (
-                <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 text-[11px] font-medium flex items-center space-x-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{resolveError}</span>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-slate-700 font-bold mb-1">
-                  Resolution Remarks <span className="text-red-500">*</span>
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  value={resolveRemarks}
-                  onChange={(e) => {
-                    setResolveRemarks(e.target.value);
-                    setResolveError('');
-                  }}
-                  placeholder="Enter action taken / resolution remarks..."
-                  className="w-full bg-white border border-slate-300 rounded-md p-2 text-xs text-slate-800 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <StepMediaUploaderBox
-                key={`resolve-${resolveTarget.query.id}-${resolveModalNonce}`}
-                authToken={authToken}
-                designId={resolveTarget.item.id}
-                queryId={resolveTarget.query.id}
-                clientId={getNumericClientId(resolveTarget.item)}
-                step="resolve_query"
-                required={false}
-                label="Upload Resolution Proof (Optional — Photo / Video / PDF)"
-                helperText="Optional proof upload. Submit enables after upload completes."
-                uploadedFiles={resolveMedia}
-                isUploading={resolveUploading}
-                onUploadingChange={setResolveUploading}
-                onUploadedChange={setResolveMedia}
-                onPreview={(url, fileName, kind) => setPreviewMedia({ url, fileName, kind })}
-              />
-
-              <div className="pt-2 flex items-center justify-end space-x-2 border-t border-slate-100">
+        {resolveTarget && (() => {
+          const rdInfoModal = resolveTarget.query.linked_redispatch;
+          const rdModalBusy = Boolean(rdInfoModal && rdInfoModal.status !== 'Reject' && Number(rdInfoModal.is_recived) !== 1);
+          const mQcode = resolveTarget.query.query_code || `MOD-QRY-${String(resolveTarget.query.id).padStart(5, '0')}`;
+          return (
+            <div className="max-h-[90dvh] flex flex-col">
+              <div className={`px-4 py-3 text-white flex items-center justify-between shrink-0 ${resolutionAction === 'redispatch' ? 'bg-purple-700' : 'bg-emerald-600'}`}>
+                <h3 id="resolve-query-step-title" className="text-sm font-bold tracking-wide">
+                  {resolutionAction === 'redispatch' ? 'Initiate Query Re-Dispatch' : 'Resolve Item Query'}
+                </h3>
                 <button
                   type="button"
                   onClick={() => setResolveTarget(null)}
-                  className="px-3.5 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs hover:bg-slate-50 cursor-pointer"
+                  className="text-white/80 hover:text-white cursor-pointer font-bold"
                 >
-                  Cancel
+                  ✕
                 </button>
-                <button
-                  type="submit"
-                  disabled={resolveSubmitting || resolveUploading || !resolveRemarks.trim()}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded text-xs shadow-sm cursor-pointer"
-                >
-                  {resolveSubmitting ? 'Resolving...' : 'Mark Query Resolved'}
+              </div>
+
+              <form onSubmit={handleResolveQuerySubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+                <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-bold">
+                      {mQcode}
+                    </span>
+                    <span className="font-bold text-slate-900">{resolveTarget.item.itemName}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {resolveTarget.item.clientName} ({resolveTarget.item.clientId})
+                  </div>
+                  {resolveTarget.query.query_type && (
+                    <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                      {resolveTarget.query.query_type}
+                    </span>
+                  )}
+                  <div className="text-[11px] text-slate-700 pt-1">
+                    <strong>Raised Query:</strong> {resolveTarget.query.remarks}
+                  </div>
+                </div>
+
+                {resolveError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 text-[11px] font-medium flex items-center space-x-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{resolveError}</span>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <label className="block text-slate-700 font-bold">
+                    Resolution Outcome <span className="text-red-500">*</span>
+                  </label>
+                  <label className="flex items-start gap-2 p-2.5 rounded-lg border border-emerald-300 bg-emerald-50/70 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="mobile_resolution_action"
+                      checked={resolutionAction === 'resolve'}
+                      onChange={() => setResolutionAction('resolve')}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong className="text-emerald-900 block">Final Resolve (Close with Comment)</strong>
+                      <span className="text-[10.5px] text-emerald-700">Mark permanently Resolved with closing comment.</span>
+                    </span>
+                  </label>
+                  <label className={`flex items-start gap-2 p-2.5 rounded-lg border border-purple-300 bg-purple-50/70 ${rdModalBusy ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+                    <input
+                      type="radio"
+                      name="mobile_resolution_action"
+                      disabled={rdModalBusy}
+                      checked={resolutionAction === 'redispatch'}
+                      onChange={() => setResolutionAction('redispatch')}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong className="text-purple-900 block">Not Resolved — Initiate Re-Dispatch</strong>
+                      <span className="text-[10.5px] text-purple-700">
+                        {rdModalBusy ? 'Re-Dispatch is already in progress.' : 'Starts linked Re-Dispatch through Step 1 → Step 4 before Final Resolve.'}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-bold mb-1">
+                    {resolutionAction === 'redispatch' ? 'Re-Dispatch Comment' : 'Final Resolution Comment'} <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={resolveRemarks}
+                    onChange={(e) => {
+                      setResolveRemarks(e.target.value);
+                      setResolveError('');
+                    }}
+                    placeholder="Enter comment / action details..."
+                    className="w-full bg-white border border-slate-300 rounded-md p-2 text-xs text-slate-800 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <StepMediaUploaderBox
+                  key={`resolve-${resolveTarget.query.id}-${resolveModalNonce}`}
+                  authToken={authToken}
+                  designId={resolveTarget.item.id}
+                  queryId={resolveTarget.query.id}
+                  clientId={getNumericClientId(resolveTarget.item)}
+                  step="resolve_query"
+                  required={false}
+                  label="Upload Proof (Optional — Photo / Video / PDF)"
+                  helperText="Optional proof upload. Submit enables after upload completes."
+                  uploadedFiles={resolveMedia}
+                  isUploading={resolveUploading}
+                  onUploadingChange={setResolveUploading}
+                  onUploadedChange={setResolveMedia}
+                  onPreview={(url, fileName, kind) => setPreviewMedia({ url, fileName, kind })}
+                />
+
+                <div className="pt-2 flex items-center justify-end space-x-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setResolveTarget(null)}
+                    className="px-3.5 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resolveSubmitting || resolveUploading || !resolveRemarks.trim()}
+                    className={`px-4 py-2 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded text-xs shadow-sm cursor-pointer ${resolutionAction === 'redispatch' ? 'bg-purple-600 hover:bg-purple-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+                  >
+                    {resolveSubmitting ? 'Saving...' : (resolutionAction === 'redispatch' ? 'Initiate Re-Dispatch' : 'Mark Final Resolved')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
+      </dialog>
+
+      {/* ================= MODAL 6: ADD QUERY COMMENT ================= */}
+      <dialog
+        ref={commentDialogRef}
+        onCancel={(e) => {
+          e.preventDefault();
+          setCommentTarget(null);
+        }}
+        className="m-auto p-0 rounded-xl max-w-md w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
+      >
+        {commentTarget && (
+          <div className="max-h-[90dvh] flex flex-col">
+            <div className="bg-slate-900 px-4 py-3 text-white flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-bold tracking-wide">
+                Add Comment ({commentTarget.query.query_code || `MOD-QRY-${String(commentTarget.query.id).padStart(5, '0')}`})
+              </h3>
+              <button type="button" onClick={() => setCommentTarget(null)} className="text-white/80 hover:text-white font-bold cursor-pointer">✕</button>
+            </div>
+            <form onSubmit={handleCommentQuerySubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+              {commentError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 text-[11px] font-medium">
+                  {commentError}
+                </div>
+              )}
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Comment <span className="text-red-500">*</span></label>
+                <textarea
+                  rows={3}
+                  required
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder="Enter comment on this query..."
+                  className="w-full bg-white border border-slate-300 rounded-md p-2 text-xs text-slate-800"
+                />
+              </div>
+              <StepMediaUploaderBox
+                key={`comment-${commentTarget.query.id}-${commentModalNonce}`}
+                authToken={authToken}
+                designId={commentTarget.item.id}
+                queryId={commentTarget.query.id}
+                clientId={getNumericClientId(commentTarget.item)}
+                step="resolve_query"
+                required={false}
+                label="Attach Proof / File (Optional)"
+                uploadedFiles={commentMedia}
+                isUploading={commentUploading}
+                onUploadingChange={setCommentUploading}
+                onUploadedChange={setCommentMedia}
+                onPreview={(url, fileName, kind) => setPreviewMedia({ url, fileName, kind })}
+              />
+              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
+                <button type="button" onClick={() => setCommentTarget(null)} className="px-3.5 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs cursor-pointer">Cancel</button>
+                <button type="submit" disabled={commentSubmitting || commentUploading || !commentText.trim()} className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold rounded text-xs cursor-pointer">
+                  {commentSubmitting ? 'Saving...' : 'Save Comment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </dialog>
+
+      {/* ================= MODAL 7: UPLOAD RE-DISPATCH PHOTOS ================= */}
+      <dialog
+        ref={redispatchDialogRef}
+        onCancel={(e) => {
+          e.preventDefault();
+          setRedispatchTarget(null);
+        }}
+        className="m-auto p-0 rounded-xl max-w-md w-[calc(100%-2rem)] overflow-hidden shadow-2xl border border-slate-200 bg-white"
+      >
+        {redispatchTarget && (
+          <div className="max-h-[90dvh] flex flex-col">
+            <div className="bg-purple-700 px-4 py-3 text-white flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-bold tracking-wide">
+                Upload Re-Dispatch ({redispatchTarget.query.query_code || `MOD-QRY-${String(redispatchTarget.query.id).padStart(5, '0')}`})
+              </h3>
+              <button type="button" onClick={() => setRedispatchTarget(null)} className="text-white/80 hover:text-white font-bold cursor-pointer">✕</button>
+            </div>
+            <form onSubmit={handleRedispatchUploadSubmit} className="p-4 space-y-3 text-xs overflow-y-auto">
+              {redispatchError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 rounded-md px-3 py-2 text-[11px] font-medium">
+                  {redispatchError}
+                </div>
+              )}
+              <StepMediaUploaderBox
+                key={`rd-${redispatchTarget.query.id}-${redispatchModalNonce}`}
+                authToken={authToken}
+                designId={redispatchTarget.item.id}
+                clientId={getNumericClientId(redispatchTarget.item)}
+                step="redispatch"
+                required={true}
+                label="Upload Replacement Dispatch Photos / Videos"
+                uploadedFiles={redispatchMedia}
+                isUploading={redispatchUploading}
+                onUploadingChange={setRedispatchUploading}
+                onUploadedChange={setRedispatchMedia}
+                onPreview={(url, fileName, kind) => setPreviewMedia({ url, fileName, kind })}
+              />
+              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
+                <button type="button" onClick={() => setRedispatchTarget(null)} className="px-3.5 py-2 bg-white border border-slate-300 text-slate-700 font-semibold rounded text-xs cursor-pointer">Cancel</button>
+                <button type="submit" disabled={redispatchSubmitting || redispatchUploading || redispatchMedia.length === 0} className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-bold rounded text-xs cursor-pointer">
+                  {redispatchSubmitting ? 'Submitting...' : 'Create Re-Dispatch'}
                 </button>
               </div>
             </form>

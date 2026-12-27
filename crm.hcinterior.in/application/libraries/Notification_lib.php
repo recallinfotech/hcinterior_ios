@@ -131,6 +131,8 @@ class Notification_lib {
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CUSTOMREQUEST => 'POST',
             CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 5,
             CURLOPT_HTTPHEADER => [
                 "Authorization: Bearer {$bearerToken}",
                 'Content-Type: application/json'
@@ -242,6 +244,8 @@ class Notification_lib {
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CUSTOMREQUEST => 'POST',
             CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 5,
             CURLOPT_HTTPHEADER => [
                 "Authorization: Bearer {$bearerToken}",
                 'Content-Type: application/json'

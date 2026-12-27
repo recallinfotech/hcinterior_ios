@@ -366,15 +366,26 @@ class Report_Model extends MY_Model
         // 1. Preload all staff & departments cleanly into memory
         $users_by_id   = [];
         $users_by_name = [];
-        $dept_rows     = $this->db->select('departments_id, deptname, department_head_id')->get('tbl_departments')->result();
-        $depts_by_id   = [];
-        $team_aliases  = [];
+        $has_associate_col = $this->db->field_exists('associate_with', 'tbl_departments');
+        $dept_select       = $has_associate_col
+            ? 'departments_id, deptname, department_head_id, associate_with'
+            : 'departments_id, deptname, department_head_id';
+        $dept_rows         = $this->db->select($dept_select)->get('tbl_departments')->result();
+        $depts_by_id       = [];
+        $sales_teams_map   = [];
+        $team_aliases      = [];
         foreach ($dept_rows as $dr) {
             $dname = trim((string)$dr->deptname);
             if ($dname === '') {
                 continue;
             }
             $depts_by_id[(int)$dr->departments_id] = $dname;
+            $is_sales_associated = $has_associate_col
+                ? ((int)($dr->associate_with ?? 0) === 4)
+                : (stripos($dname, 'sales') !== false);
+            if ($is_sales_associated) {
+                $sales_teams_map[$dname] = true;
+            }
             $ld = strtolower($dname);
             if (strpos($ld, 'sales') !== false || strpos($ld, 'team') !== false) {
                 if (preg_match('/\(([^)]+)\)/', $dname, $m)) {
@@ -614,7 +625,6 @@ class Report_Model extends MY_Model
             ->result();
 
         // Collect all options for dropdown filters before narrowing down
-        $teams_set   = [];
         $users_opts  = [];
         $regions_set = [];
         $enriched    = [];
@@ -643,7 +653,6 @@ class Report_Model extends MY_Model
             $canon_reg = function_exists('normalize_crm_region') ? normalize_crm_region($raw_reg) : '';
             $region_val = ($canon_reg !== '') ? $canon_reg : $raw_reg;
 
-            $teams_set[$team_name] = true;
             $users_opts[$user_key] = $uname;
 
             // Apply filters
@@ -698,8 +707,8 @@ class Report_Model extends MY_Model
             ];
         }
 
-        $teams_list = array_keys($teams_set);
-        sort($teams_list);
+        $teams_list = array_keys($sales_teams_map);
+        sort($teams_list, SORT_NATURAL | SORT_FLAG_CASE);
         asort($users_opts, SORT_NATURAL | SORT_FLAG_CASE);
         $regions_list = function_exists('get_crm_canonical_regions')
             ? get_crm_canonical_regions()

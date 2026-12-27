@@ -416,6 +416,13 @@ if (!function_exists('bom3_list_status_badge')) {
                                         <td><?= $f_idx++ ?></td>
                                         <td>
                                             <strong><?= html_escape($file->file_name) ?></strong>
+                                            <?php if (!empty($file->parent_query_id)) { ?>
+                                                <div style="margin-top:4px;">
+                                                    <span class="label" style="background:#7c3aed; color:#fff; font-size:10.5px; padding:2px 6px; display:inline-block;">
+                                                        <i class="fa fa-repeat"></i> Re-Dispatch
+                                                    </span>
+                                                </div>
+                                            <?php } ?>
                                             <?php if (!empty($file->bom_file_name)) { ?>
                                                 <div style="margin-top:4px;">
                                                     <span class="label label-info" style="background:#0284c7; color:#fff; font-size:10.5px; padding:2px 6px; display:inline-block;">

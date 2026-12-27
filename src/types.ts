@@ -194,8 +194,30 @@ export interface PurchaseRequestItem {
   isOnSite?: boolean;
 }
 
+export interface DispatchQueryComment {
+  id: number | string;
+  query_id: number | string;
+  comment_text: string;
+  action_type?: string;
+  media?: BOM3MediaFile[];
+  created_by?: number | string;
+  comment_by_name?: string;
+  created_at?: string;
+}
+
+export interface LinkedRedispatchInfo {
+  id: number;
+  file_name: string;
+  status: string;
+  field_dispatch_status?: string;
+  is_recived?: number;
+  recived_date?: string | null;
+  created_date?: string | null;
+}
+
 export interface DispatchQuery {
   id: number | string;
+  query_code?: string;
   dispatch_id?: number | string;
   client_id?: number | string;
   query_type?: string;
@@ -210,6 +232,9 @@ export interface DispatchQuery {
   resolved_by?: number | string | null;
   resolved_by_name?: string;
   resolved_at?: string | null;
+  active_redispatch_id?: number | null;
+  linked_redispatch?: LinkedRedispatchInfo | null;
+  comments?: DispatchQueryComment[];
   uploaded_by?: number | string;
   uploaded_by_name?: string;
   file_name?: string;
@@ -230,6 +255,8 @@ export interface DispatchItem {
   itemName: string;
   file_name?: string;
   modular_type?: string;
+  parent_query_id?: number | null;
+  parent_query_code?: string;
   status: string;
   status_approve_by?: string;
   status_approve_by_name?: string;
@@ -713,8 +740,20 @@ export interface BOM3Permissions {
   has_any_mobile_step: boolean;
 }
 
+export interface BOM3LinkedRedispatchInfo {
+  id: number;
+  file_name: string;
+  no_of_box?: string;
+  status: string;
+  factory_verified_at?: string | null;
+  field_dispatched_at?: string | null;
+  received_at?: string | null;
+  created_at?: string | null;
+}
+
 export interface BOM3DispatchQuery {
   id: number;
+  query_code?: string;
   bom3_dispatch_id: number;
   client_id: number;
   client_sr_id?: string;
@@ -736,6 +775,9 @@ export interface BOM3DispatchQuery {
   resolved_by?: number | null;
   resolved_by_name?: string;
   resolved_at?: string | null;
+  active_redispatch_id?: number | null;
+  linked_redispatch?: BOM3LinkedRedispatchInfo | null;
+  comments?: DispatchQueryComment[];
   uploaded_by?: number | null;
   uploaded_by_name?: string;
   file_name?: string;
@@ -800,6 +842,8 @@ export interface BOM3DispatchRecord {
   client_address?: string;
   project_manager?: string;
   bom_id?: number | null;
+  parent_query_id?: number | null;
+  parent_query_code?: string;
   bom_file_name?: string | null;
   bom_type?: string | null;
   file_name: string;

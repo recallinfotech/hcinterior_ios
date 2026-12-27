@@ -18,7 +18,13 @@ class Leads extends Admin_Controller
 
  public function index($id = NULL)
     {
-        if ($this->session->userdata('user_type') == 1 && $this->db->table_exists('tbl_lead_user_map') && !$this->items_model->has_lead_user_map()) {
+        if (
+            $this->session->userdata('user_type') == 1
+            && $this->db->table_exists('tbl_lead_user_map')
+            && method_exists($this->items_model, 'has_lead_user_map')
+            && !$this->items_model->has_lead_user_map()
+            && method_exists($this->items_model, 'backfill_lead_user_map_all')
+        ) {
             $this->items_model->backfill_lead_user_map_all();
         }
         $data['title'] = lang('all_leads');
@@ -482,9 +488,11 @@ public function reminder_delete($id = null)
             $this->load->model('datatablesnew');
 
             // Ensure newly inserted leads are indexed in tbl_lead_user_map
-            $this->items_model->ensure_lead_index_caught_up();
-            $has_user_map = $this->items_model->has_lead_user_map();
-            $has_fwd_col  = $this->items_model->has_lead_forward_column();
+            if (method_exists($this->items_model, 'ensure_lead_index_caught_up')) {
+                $this->items_model->ensure_lead_index_caught_up();
+            }
+            $has_user_map = method_exists($this->items_model, 'has_lead_user_map') ? $this->items_model->has_lead_user_map() : false;
+            $has_fwd_col  = method_exists($this->items_model, 'has_lead_forward_column') ? $this->items_model->has_lead_forward_column() : false;
 
             // Define base table, explicit SELECT columns (avoid SELECT * on 46-col table), and joins
             $this->datatablesnew->table = 'tbl_leads';
@@ -618,15 +626,15 @@ public function reminder_delete($id = null)
                 $has_extra_filter = true;
             }
 
-            // Department filter
+            // Department filter (direct query keeps queued tbl_leads Query Builder state intact)
             $department_id = $this->input->post('department_id');
             if (!empty($department_id)) {
                 $has_extra_filter = true;
-                $this->db->select('user_id');
-                $this->db->from('tbl_account_details');
-                $this->db->join('tbl_designations', 'tbl_designations.designations_id = tbl_account_details.designations_id');
-                $this->db->where('tbl_designations.departments_id', $department_id);
-                $user_result = $this->db->get()->result();
+                $dept_query = $this->db->query(
+                    "SELECT ad.user_id FROM tbl_account_details ad INNER JOIN tbl_designations d ON d.designations_id = ad.designations_id WHERE d.departments_id = ?",
+                    [$department_id]
+                );
+                $user_result = $dept_query ? $dept_query->result() : [];
 
                 if (!empty($user_result)) {
                     $user_ids = array_values(array_filter(array_map('intval', array_column($user_result, 'user_id'))));
@@ -670,7 +678,10 @@ public function reminder_delete($id = null)
                     if ($has_user_map) {
                         $this->db->where("EXISTS (SELECT 1 FROM tbl_lead_user_map lum_me WHERE lum_me.leads_id = tbl_leads.leads_id AND lum_me.user_id IN ({$me}, 0))", NULL, FALSE);
                     } else {
-                        $where = $me;
+                        $this->db->group_start();
+                        $this->db->like('tbl_leads.permission', '"' . $me . '"');
+                        $this->db->or_where('tbl_leads.permission', 'all');
+                        $this->db->group_end();
                     }
                 } elseif ($filterBy == 'everyone') {
                     $where = ['tbl_leads.permission' => 'all'];
@@ -718,9 +729,15 @@ public function reminder_delete($id = null)
 
             // Get data using model
             $response = $this->datatablesnew->get_datatable_permission($where);
-        $fetch_data = $response['data'];
-        $recordsTotal = $response['recordsTotal'];
-        $recordsFiltered = $response['recordsFiltered'];
+            if (is_array($response) && array_key_exists('data', $response)) {
+                $fetch_data = $response['data'];
+                $recordsTotal = (int) $response['recordsTotal'];
+                $recordsFiltered = (int) $response['recordsFiltered'];
+            } else {
+                $fetch_data = is_array($response) ? $response : [];
+                $recordsFiltered = (int) $this->db->where('converted_client_id', 0)->count_all_results('tbl_leads');
+                $recordsTotal = $recordsFiltered;
+            }
 
         // Build output data
         $data = [];
@@ -864,7 +881,9 @@ public function reminder_delete($id = null)
             $status = "<span class='label label-danger tags'>" . lang('none') . "</span>";
             if (!empty($v_leads->lead_status_id)) {
                 $status_class = ($v_leads->lead_type == 'open') ? 'label-success' : 'label-warning';
-                $status = "<span class='tags label $status_class'>" . lang($v_leads->lead_type) . ' - ' . $v_leads->lead_status . "</span>";
+                $type_label = !empty($v_leads->lead_type) ? lang($v_leads->lead_type) : '';
+                $status_prefix = $type_label !== '' ? ($type_label . ' - ') : '';
+                $status = "<span class='tags label $status_class'>" . $status_prefix . htmlspecialchars($v_leads->lead_status ?? '') . "</span>";
             }
 
             $change_status = '';
@@ -890,14 +909,16 @@ public function reminder_delete($id = null)
             $sub_array[] = $display_value;
 
             if ($is_admin || $is_regional_manager || $designation_id == 3 || $designation_id == 158) {
-                $sub_array[] = (!empty($v_leads->created_time) && substr($v_leads->created_time, 11) != '00:00:00') 
-                ? date('d-m-Y', strtotime($v_leads->created_time)) 
-                : date('d-m-Y', strtotime($v_leads->created_time));
+                $sub_array[] = !empty($v_leads->created_time)
+                    ? date('d-m-Y', strtotime($v_leads->created_time))
+                    : '-';
             }
 
             if (!empty($v_leads->budget_from) || !empty($v_leads->budget_to)) {
-                $bf = !empty($v_leads->budget_from) ? '₹' . number_format($v_leads->budget_from) : '₹0';
-                $bt = !empty($v_leads->budget_to) ? '₹' . number_format($v_leads->budget_to) : '₹0';
+                $bf_clean = is_string($v_leads->budget_from) ? str_replace(',', '', trim($v_leads->budget_from)) : $v_leads->budget_from;
+                $bt_clean = is_string($v_leads->budget_to) ? str_replace(',', '', trim($v_leads->budget_to)) : $v_leads->budget_to;
+                $bf = !empty($v_leads->budget_from) ? (is_numeric($bf_clean) ? '₹' . number_format((float) $bf_clean) : htmlspecialchars((string) $v_leads->budget_from)) : '₹0';
+                $bt = !empty($v_leads->budget_to) ? (is_numeric($bt_clean) ? '₹' . number_format((float) $bt_clean) : htmlspecialchars((string) $v_leads->budget_to)) : '₹0';
                 $sub_array[] = $bf . ' - ' . $bt;
             } else {
                 $sub_array[] = '-';

@@ -2073,6 +2073,7 @@ export function mapApiItemToDispatch(raw: any): DispatchItem {
   const queries: DispatchQuery[] = Array.isArray(raw.queries)
     ? raw.queries.map((q: any) => ({
       id: q.id || Math.random().toString(),
+      query_code: q.query_code || (q.id ? `MOD-QRY-${String(q.id).padStart(5, '0')}` : ''),
       dispatch_id: q.dispatch_id || raw.id,
       client_id: q.client_id || raw.client_id,
       query_type: q.query_type || '',
@@ -2087,6 +2088,20 @@ export function mapApiItemToDispatch(raw: any): DispatchItem {
       resolved_by: q.resolved_by ?? null,
       resolved_by_name: q.resolved_by_name || '',
       resolved_at: q.resolved_at || null,
+      active_redispatch_id: q.active_redispatch_id ? Number(q.active_redispatch_id) : null,
+      linked_redispatch: q.linked_redispatch || null,
+      comments: Array.isArray(q.comments)
+        ? q.comments.map((cm: any) => ({
+          id: cm.id || Math.random().toString(),
+          query_id: cm.query_id || q.id,
+          comment_text: cm.comment_text || '',
+          action_type: cm.action_type || 'Comment',
+          media: normalizeBom3MediaList(cm.media),
+          created_by: cm.created_by,
+          comment_by_name: cm.comment_by_name || 'User',
+          created_at: cm.created_at || '',
+        }))
+        : [],
       uploaded_by: q.uploaded_by,
       uploaded_by_name: q.uploaded_by_name || 'Staff',
       file_name: q.file_name || '',
@@ -2108,6 +2123,8 @@ export function mapApiItemToDispatch(raw: any): DispatchItem {
     itemName: fileName,
     file_name: raw.file_name,
     modular_type: raw.modular_type || '',
+    parent_query_id: raw.parent_query_id ? Number(raw.parent_query_id) : null,
+    parent_query_code: raw.parent_query_code || '',
     status: raw.status || 'Pending',
     status_approve_by: raw.status_approve_by,
     status_approve_by_name: raw.status_approve_by_name || '',
@@ -2228,6 +2245,12 @@ const DISPATCH_RESOLVE_MEDIA_PROXY_URL = '/crm-api/mobileapi/client/upload_dispa
 const DISPATCH_RESOLVE_QUERY_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/resolve_dispatch_query';
 const DISPATCH_RESOLVE_QUERY_PROXY_URL = '/crm-api/mobileapi/client/resolve_dispatch_query';
 
+const DISPATCH_ADD_QUERY_COMMENT_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/add_dispatch_query_comment';
+const DISPATCH_ADD_QUERY_COMMENT_PROXY_URL = '/crm-api/mobileapi/client/add_dispatch_query_comment';
+
+const DISPATCH_CREATE_QUERY_REDISPATCH_DIRECT_URL = 'https://crm.hcinterior.in/mobileapi/client/create_query_redispatch';
+const DISPATCH_CREATE_QUERY_REDISPATCH_PROXY_URL = '/crm-api/mobileapi/client/create_query_redispatch';
+
 function _uploadDispatchMediaFormWithProgress(
   token: string,
   files: File[] | FileList,
@@ -2336,7 +2359,7 @@ export function uploadDispatchItemStepMediaWithProgress(
   files: File[] | FileList,
   designId: number | string,
   clientId: number | string,
-  step: 'approve' | 'field_check' | 'status',
+  step: 'approve' | 'field_check' | 'status' | 'redispatch',
   onProgress: (pct: number, loaded: number, total: number) => void,
   signal?: AbortSignal
 ): Promise<{ status: boolean; files?: BOM3MediaFile[]; message: string }> {
@@ -2378,6 +2401,7 @@ export async function submitDispatchQueryResolve(
     queryId: number | string;
     clientId: number | string;
     resolveRemarks: string;
+    resolutionAction?: 'resolve' | 'redispatch';
     resolveMedia?: BOM3MediaFile[];
   }
 ): Promise<{ status: boolean; message: string }> {
@@ -2389,12 +2413,64 @@ export async function submitDispatchQueryResolve(
       query_id: params.queryId,
       client_id: params.clientId,
       resolve_remarks: params.resolveRemarks,
+      resolution_action: params.resolutionAction || 'resolve',
       resolve_media: params.resolveMedia ? JSON.stringify(params.resolveMedia) : '[]',
     }
   );
   return {
     status: Boolean(res?.status),
-    message: res?.message || (res?.status ? 'Item query resolved successfully.' : 'Failed to resolve item query.'),
+    message: res?.message || (res?.status ? 'Item query updated successfully.' : 'Failed to update item query.'),
+  };
+}
+
+export async function addDispatchQueryComment(
+  token: string,
+  params: {
+    queryId: number | string;
+    clientId: number | string;
+    commentText: string;
+    commentMedia?: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; message: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string }>(
+    DISPATCH_ADD_QUERY_COMMENT_DIRECT_URL,
+    DISPATCH_ADD_QUERY_COMMENT_PROXY_URL,
+    token,
+    {
+      query_id: params.queryId,
+      client_id: params.clientId,
+      comment_text: params.commentText,
+      comment_media: params.commentMedia ? JSON.stringify(params.commentMedia) : '[]',
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'Comment added successfully.' : 'Failed to add comment.'),
+  };
+}
+
+export async function createQueryRedispatch(
+  token: string,
+  params: {
+    queryId: number | string;
+    clientId: number | string;
+    uploadMedia: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; message: string; queryCode?: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string; query_code?: string }>(
+    DISPATCH_CREATE_QUERY_REDISPATCH_DIRECT_URL,
+    DISPATCH_CREATE_QUERY_REDISPATCH_PROXY_URL,
+    token,
+    {
+      query_id: params.queryId,
+      client_id: params.clientId,
+      upload_media: JSON.stringify(params.uploadMedia || []),
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'Re-Dispatch created successfully.' : 'Failed to create Re-Dispatch.'),
+    queryCode: res?.query_code,
   };
 }
 
@@ -2950,6 +3026,7 @@ export async function submitBOM3QueryResolve(
     clientId: number | string;
     resolveRemarks: string;
     resolveMedia?: BOM3MediaFile[];
+    resolutionAction?: 'resolve' | 'redispatch';
   }
 ): Promise<{ status: boolean; message: string }> {
   const res = await postBom3Json<{ status: boolean; message?: string }>(
@@ -2960,12 +3037,94 @@ export async function submitBOM3QueryResolve(
       query_id: params.queryId,
       client_id: params.clientId,
       resolve_remarks: params.resolveRemarks,
+      resolution_action: params.resolutionAction || 'resolve',
       resolve_media: params.resolveMedia ? JSON.stringify(params.resolveMedia) : '[]',
     }
   );
   return {
     status: Boolean(res?.status),
-    message: res?.message || (res?.status ? 'BOM 3 item query resolved successfully.' : 'Failed to resolve BOM 3 item query.'),
+    message: res?.message || (res?.status ? 'BOM 3 item query updated successfully.' : 'Failed to update BOM 3 item query.'),
+  };
+}
+
+const BOM3_UPLOAD_STEP_MEDIA_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_upload_step_media';
+const BOM3_UPLOAD_STEP_MEDIA_PROXY = '/crm-api/mobileapi/Client/bom3_upload_step_media';
+
+const BOM3_ADD_QUERY_COMMENT_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_add_query_comment';
+const BOM3_ADD_QUERY_COMMENT_PROXY = '/crm-api/mobileapi/Client/bom3_add_query_comment';
+
+const BOM3_CREATE_QUERY_REDISPATCH_DIRECT = 'https://crm.hcinterior.in/mobileapi/Client/bom3_create_query_redispatch';
+const BOM3_CREATE_QUERY_REDISPATCH_PROXY = '/crm-api/mobileapi/Client/bom3_create_query_redispatch';
+
+export function uploadBOM3StepMediaWithProgress(
+  token: string,
+  files: File[] | FileList,
+  clientId: number | string,
+  onProgress: (pct: number, loaded: number, total: number) => void,
+  signal?: AbortSignal
+): Promise<{ status: boolean; files?: BOM3MediaFile[]; message: string }> {
+  return _uploadDispatchMediaFormWithProgress(
+    token,
+    files,
+    BOM3_UPLOAD_STEP_MEDIA_DIRECT,
+    BOM3_UPLOAD_STEP_MEDIA_PROXY,
+    { client_id: clientId },
+    'Please select at least one image, video, or PDF file.',
+    onProgress,
+    signal
+  );
+}
+
+export async function addBOM3QueryComment(
+  token: string,
+  params: {
+    queryId: number | string;
+    clientId: number | string;
+    commentText: string;
+    commentMedia?: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; message: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string }>(
+    BOM3_ADD_QUERY_COMMENT_DIRECT,
+    BOM3_ADD_QUERY_COMMENT_PROXY,
+    token,
+    {
+      query_id: params.queryId,
+      client_id: params.clientId,
+      comment_text: params.commentText,
+      comment_media: params.commentMedia ? JSON.stringify(params.commentMedia) : '[]',
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'Comment added successfully.' : 'Failed to add comment.'),
+  };
+}
+
+export async function createBOM3QueryRedispatch(
+  token: string,
+  params: {
+    queryId: number | string;
+    clientId: number | string;
+    noOfBox: string;
+    uploadMedia: BOM3MediaFile[];
+  }
+): Promise<{ status: boolean; message: string; queryCode?: string }> {
+  const res = await postBom3Json<{ status: boolean; message?: string; query_code?: string }>(
+    BOM3_CREATE_QUERY_REDISPATCH_DIRECT,
+    BOM3_CREATE_QUERY_REDISPATCH_PROXY,
+    token,
+    {
+      query_id: params.queryId,
+      client_id: params.clientId,
+      no_of_box: params.noOfBox,
+      upload_media: JSON.stringify(params.uploadMedia || []),
+    }
+  );
+  return {
+    status: Boolean(res?.status),
+    message: res?.message || (res?.status ? 'BOM 3 Re-Dispatch created successfully.' : 'Failed to create BOM 3 Re-Dispatch.'),
+    queryCode: res?.query_code,
   };
 }
 
@@ -3478,28 +3637,41 @@ export async function fetchBOM3DispatchData(
 
   if (!res) return null;
 
+  const mapBom3Query = (q: any) => ({
+    ...q,
+    query_code: q.query_code || (q.id ? `BOM3-QRY-${String(q.id).padStart(5, '0')}` : ''),
+    file_url: q.file_url ? normalizeBom3MediaUrl(q.file_url) : (q.file_name ? normalizeBom3MediaUrl(`uploads/${q.file_name}`) : null),
+    resolve_media: normalizeBom3MediaList(q.resolve_media),
+    active_redispatch_id: q.active_redispatch_id ? Number(q.active_redispatch_id) : null,
+    linked_redispatch: q.linked_redispatch || null,
+    comments: Array.isArray(q.comments)
+      ? q.comments.map((cm: any) => ({
+        id: cm.id || Math.random().toString(),
+        query_id: cm.query_id || q.id,
+        comment_text: cm.comment_text || '',
+        action_type: cm.action_type || 'Comment',
+        media: normalizeBom3MediaList(cm.media),
+        created_by: cm.created_by,
+        comment_by_name: cm.comment_by_name || 'User',
+        created_at: cm.created_at || '',
+      }))
+      : [],
+  });
+
   if (Array.isArray(res.dispatches)) {
     res.dispatches = res.dispatches.map((d) => ({
       ...d,
+      parent_query_id: d.parent_query_id ? Number(d.parent_query_id) : null,
+      parent_query_code: d.parent_query_code || '',
       pdf_file_url: d.pdf_file_url ? normalizeBom3MediaUrl(d.pdf_file_url) : (d.pdf_file ? normalizeBom3MediaUrl(d.pdf_file) : null),
       box_photos: normalizeBom3MediaList(d.box_photos),
       factory_reject_media: normalizeBom3MediaList(d.factory_reject_media),
       field_photos: normalizeBom3MediaList(d.field_photos),
-      queries: Array.isArray(d.queries)
-        ? d.queries.map((q) => ({
-          ...q,
-          file_url: q.file_url ? normalizeBom3MediaUrl(q.file_url) : (q.file_name ? normalizeBom3MediaUrl(`uploads/${q.file_name}`) : null),
-          resolve_media: normalizeBom3MediaList(q.resolve_media),
-        }))
-        : [],
+      queries: Array.isArray(d.queries) ? d.queries.map(mapBom3Query) : [],
     }));
   }
   if (Array.isArray(res.queries_list)) {
-    res.queries_list = res.queries_list.map((q) => ({
-      ...q,
-      file_url: q.file_url ? normalizeBom3MediaUrl(q.file_url) : (q.file_name ? normalizeBom3MediaUrl(`uploads/${q.file_name}`) : null),
-      resolve_media: normalizeBom3MediaList(q.resolve_media),
-    }));
+    res.queries_list = res.queries_list.map(mapBom3Query);
   }
   return res;
 }

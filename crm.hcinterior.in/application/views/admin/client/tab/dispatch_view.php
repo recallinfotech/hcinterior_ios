@@ -159,13 +159,24 @@ $get_end_date   = $this->input->get('end_date', true);
                                     <td colspan="6" style="padding: 5px 15px; background: #fafafa;">
                                         <small><strong>Queries / Remarks History:</strong></small>
                                         <?php foreach ($item->queries as $q): ?>
-                                            <?php $q_is_resolved = (!empty($q->status) && $q->status === 'Resolved'); ?>
-                                            <div style="background:<?= $q_is_resolved ? '#ecfdf5' : '#ffebdf' ?>; padding:6px 10px; border-radius:4px; margin-top:4px; font-size:12px; border:1px solid <?= $q_is_resolved ? '#bbf7d0' : '#fed7aa' ?>;">
+                                            <?php
+                                            $qcode = !empty($q->query_code) ? $q->query_code : ('MOD-QRY-' . str_pad((string)(int)$q->id, 5, '0', STR_PAD_LEFT));
+                                            $q_status = !empty($q->status) ? $q->status : 'Pending';
+                                            $q_is_resolved = ($q_status === 'Resolved');
+                                            $q_is_rd_req   = ($q_status === 'Re-Dispatch Required');
+                                            $q_is_rd_rec   = ($q_status === 'Re-Dispatch Received');
+                                            ?>
+                                            <div style="background:<?= $q_is_resolved ? '#ecfdf5' : ($q_is_rd_req ? '#f5f3ff' : ($q_is_rd_rec ? '#eff6ff' : '#ffebdf')) ?>; padding:6px 10px; border-radius:4px; margin-top:4px; font-size:12px; border:1px solid <?= $q_is_resolved ? '#bbf7d0' : ($q_is_rd_req ? '#ddd6fe' : ($q_is_rd_rec ? '#bfdbfe' : '#fed7aa')) ?>;">
+                                                <span class="label" style="background:#0f172a; color:#fff; margin-right:6px;"><?= html_escape($qcode) ?></span>
                                                 <?php if (!empty($q->query_type)): ?>
                                                     <span class="label label-danger" style="margin-right:6px;"><?= html_escape($q->query_type) ?></span>
                                                 <?php endif; ?>
                                                 <?php if ($q_is_resolved): ?>
-                                                    <span class="label label-success" style="margin-right:6px;">Resolved</span>
+                                                    <span class="label label-success" style="margin-right:6px;">Final Resolved</span>
+                                                <?php elseif ($q_is_rd_rec): ?>
+                                                    <span class="label label-primary" style="margin-right:6px;">Re-Dispatch Received</span>
+                                                <?php elseif ($q_is_rd_req): ?>
+                                                    <span class="label" style="background:#7c3aed; color:#fff; margin-right:6px;">Re-Dispatch Required</span>
                                                 <?php else: ?>
                                                     <span class="label label-warning" style="margin-right:6px;">Pending</span>
                                                 <?php endif; ?>

@@ -341,18 +341,58 @@ if (!function_exists('dispatch_item_is_edit_locked')) {
     }
 }
 
+if (!function_exists('dispatch_item_format_query_code')) {
+    function dispatch_item_format_query_code($q)
+    {
+        if (is_object($q) && !empty($q->query_code)) {
+            return (string)$q->query_code;
+        }
+        $qid = is_object($q) ? (int)($q->id ?? 0) : (int)$q;
+        return 'MOD-QRY-' . str_pad((string)$qid, 5, '0', STR_PAD_LEFT);
+    }
+}
+
 if (!function_exists('dispatch_item_render_lot_label')) {
     function dispatch_item_render_lot_label($design_obj)
     {
-        $name  = !empty($design_obj->file_name) ? html_escape($design_obj->file_name) : '-';
-        $mtype = !empty($design_obj->modular_type) ? trim((string)$design_obj->modular_type) : '';
-        $html  = '<strong>' . $name . '</strong>';
+        $name      = !empty($design_obj->file_name) ? html_escape($design_obj->file_name) : '-';
+        $mtype     = !empty($design_obj->modular_type) ? trim((string)$design_obj->modular_type) : '';
+        $parent_q  = !empty($design_obj->parent_query_id) ? (int)$design_obj->parent_query_id : 0;
+        $html      = '';
+        if ($parent_q > 0 || $mtype === 'Re-Dispatch') {
+            $html .= '<span class="label" style="background:#7c3aed; color:#fff; margin-right:5px; font-size:10px; vertical-align:middle;"><i class="fa fa-retweet"></i> Re-Dispatch</span> ';
+        }
+        $html .= '<strong>' . $name . '</strong>';
         if ($mtype === 'Full') {
             $html .= ' <span class="label label-success" style="margin-left:5px; font-size:10px; vertical-align:middle;"><i class="fa fa-check-circle"></i> Full</span>';
         } elseif ($mtype === 'Partial') {
             $html .= ' <span class="label label-info" style="margin-left:5px; font-size:10px; vertical-align:middle;">Partial</span>';
         }
         return $html;
+    }
+}
+
+if (!function_exists('dispatch_item_redispatch_step_summary')) {
+    function dispatch_item_redispatch_step_summary($rd_item)
+    {
+        if (empty($rd_item)) {
+            return ['label' => 'Waiting for Step 1 Re-Dispatch Upload', 'cls' => 'warning', 'in_progress' => false];
+        }
+        $st = !empty($rd_item->status) ? $rd_item->status : 'Pending';
+        if ($st === 'Reject') {
+            return ['label' => 'Re-Dispatch Rejected (Re-upload in Step 1)', 'cls' => 'danger', 'in_progress' => false];
+        }
+        if ($st !== 'Approved') {
+            return ['label' => 'Step 1 Uploaded — Awaiting Step 2 Acceptance', 'cls' => 'info', 'in_progress' => true];
+        }
+        $fst = !empty($rd_item->field_dispatch_status) ? $rd_item->field_dispatch_status : 'Pending';
+        if ($fst !== 'Field Dispatched') {
+            return ['label' => 'Step 2 Accepted — Awaiting Step 3 Field Check', 'cls' => 'info', 'in_progress' => true];
+        }
+        if (empty($rd_item->is_recived) || (int)$rd_item->is_recived !== 1) {
+            return ['label' => 'Step 3 Field Dispatched — Awaiting Step 4 Receive', 'cls' => 'primary', 'in_progress' => true];
+        }
+        return ['label' => 'Step 4 Received at Site — Ready for Final Resolve', 'cls' => 'success', 'in_progress' => false];
     }
 }
 
@@ -371,6 +411,10 @@ $editing_id = !empty($design_info) ? (int)$design_info->id : 0;
 
 if (!empty($three_d_design)) {
     foreach ($three_d_design as $d_chk) {
+        $is_rd_row = (!empty($d_chk->parent_query_id) && (int)$d_chk->parent_query_id > 0) || (isset($d_chk->modular_type) && $d_chk->modular_type === 'Re-Dispatch');
+        if ($is_rd_row) {
+            continue;
+        }
         $d_status = isset($d_chk->status) ? $d_chk->status : '';
         if (!empty($d_chk->modular_type) && $d_chk->modular_type === 'Full' && $d_status !== 'Reject') {
             $full_dispatch_row = $d_chk;
@@ -402,10 +446,12 @@ $is_extended_lot_gate_blocked = empty($design_info)
 $is_all_lots_completed_lock = empty($design_info) && !$is_full_dispatch_locked && ($expected_next_lot === null);
 $is_lot_creation_blocked = $is_full_dispatch_locked || $is_extended_lot_gate_blocked || $is_all_lots_completed_lock;
 
-// Batch-fetch queries across all dispatch items of this client (avoid N+1 queries)
-$dispatch_queries_map = [];
-$dispatch_items_by_id = [];
-$all_client_queries   = [];
+// Batch-fetch queries & comments across all dispatch items of this client (avoid N+1 queries)
+$dispatch_queries_map        = [];
+$dispatch_items_by_id        = [];
+$all_client_queries          = [];
+$dispatch_query_comments_map = [];
+$pending_redispatch_queries  = [];
 if (!empty($three_d_design)) {
     foreach ($three_d_design as $d_map_row) {
         $dispatch_items_by_id[(int)$d_map_row->id] = $d_map_row;
@@ -421,9 +467,39 @@ if (!empty($three_d_design)) {
             ->order_by('q.id', 'DESC')
             ->get()
             ->result();
+
+        $all_qids = [];
         foreach ($all_q as $qr) {
+            if (empty($qr->query_code)) {
+                $qr->query_code = dispatch_item_format_query_code($qr->id);
+            }
+            $all_qids[] = (int)$qr->id;
             $dispatch_queries_map[(int)$qr->dispatch_id][] = $qr;
             $all_client_queries[] = $qr;
+
+            // Collect queries waiting for Step 1 Re-Dispatch upload
+            if (in_array($qr->status ?? 'Pending', ['Re-Dispatch Required', 'Re-Dispatch Received'], true)) {
+                $active_rd_id = !empty($qr->active_redispatch_id) ? (int)$qr->active_redispatch_id : 0;
+                $active_rd = ($active_rd_id > 0 && isset($dispatch_items_by_id[$active_rd_id])) ? $dispatch_items_by_id[$active_rd_id] : null;
+                $rd_summary = dispatch_item_redispatch_step_summary($active_rd);
+                if (($qr->status === 'Re-Dispatch Required' || $qr->status === 'Re-Dispatch Received') && !$rd_summary['in_progress'] && $qr->status === 'Re-Dispatch Required') {
+                    $pending_redispatch_queries[] = $qr;
+                }
+            }
+        }
+
+        if (!empty($all_qids) && $this->db->table_exists('tbl_client_dispatch_query_comments')) {
+            $cmt_rows = $this->db
+                ->select('c.*, u.fullname as comment_by_name')
+                ->from('tbl_client_dispatch_query_comments c')
+                ->join('tbl_account_details u', 'u.user_id = c.created_by', 'left')
+                ->where_in('c.query_id', $all_qids)
+                ->order_by('c.id', 'ASC')
+                ->get()
+                ->result();
+            foreach ($cmt_rows as $cr) {
+                $dispatch_query_comments_map[(int)$cr->query_id][] = $cr;
+            }
         }
     }
 }
@@ -507,26 +583,74 @@ if (!function_exists('dispatch_item_render_status')) {
     }
 }
 
+if (!function_exists('dispatch_item_render_query_comments')) {
+    function dispatch_item_render_query_comments($comments)
+    {
+        if (empty($comments)) {
+            return '';
+        }
+        $html = '<div style="margin-top:8px; padding-top:6px; border-top:1px dashed #cbd5e1;">';
+        $html .= '<div style="font-size:11px; font-weight:700; color:#334155; margin-bottom:5px;"><i class="fa fa-comments-o"></i> Query Comments &amp; Activity (' . count($comments) . ')</div>';
+        foreach ($comments as $cm) {
+            $act = !empty($cm->action_type) ? $cm->action_type : 'Comment';
+            $badge_cls = 'default';
+            if ($act === 'Resolved') {
+                $badge_cls = 'success';
+            } elseif ($act === 'Re-Dispatch Required') {
+                $badge_cls = 'warning';
+            } elseif ($act === 'Re-Dispatch Created' || $act === 'Field Dispatched') {
+                $badge_cls = 'info';
+            } elseif ($act === 'Re-Dispatch Received') {
+                $badge_cls = 'primary';
+            }
+            $html .= '<div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:5px; padding:6px 8px; margin-bottom:5px; font-size:11.5px;">';
+            $html .= '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px; margin-bottom:3px;">';
+            $html .= '<div><span class="label label-' . $badge_cls . '" style="font-size:10px; margin-right:5px;">' . html_escape($act) . '</span><strong>' . html_escape($cm->comment_by_name ?? 'User') . '</strong></div>';
+            $html .= '<span class="text-muted" style="font-size:10.5px;">' . (!empty($cm->created_at) ? date('d-m-Y h:i A', strtotime($cm->created_at)) : '-') . '</span>';
+            $html .= '</div>';
+            $html .= '<div style="color:#1e293b;">' . nl2br(html_escape($cm->comment_text ?? '')) . '</div>';
+            if (!empty($cm->media)) {
+                $html .= '<div style="margin-top:4px;">' . dispatch_item_render_media($cm->media) . '</div>';
+            }
+            $html .= '</div>';
+        }
+        $html .= '</div>';
+        return $html;
+    }
+}
+
 if (!function_exists('dispatch_item_render_queries')) {
-    function dispatch_item_render_queries($queries) {
+    function dispatch_item_render_queries($queries, $comments_map = [], $dispatch_items_by_id = [], $can_comment = false, $client_id = 0) {
         if (empty($queries)) {
             return '<span class="text-muted" style="font-size:12px;">No queries raised yet.</span>';
         }
         $html = '';
         foreach ($queries as $q) {
-            $q_status = !empty($q->status) ? $q->status : 'Pending';
+            $q_id        = (int)$q->id;
+            $qcode       = dispatch_item_format_query_code($q);
+            $q_status    = !empty($q->status) ? $q->status : 'Pending';
             $is_resolved = ($q_status === 'Resolved');
-            $box_bg = $is_resolved ? '#ecfdf5' : '#ffebdf';
-            $box_bd = $is_resolved ? '#bbf7d0' : '#fed7aa';
+            $is_rd_req   = ($q_status === 'Re-Dispatch Required');
+            $is_rd_rec   = ($q_status === 'Re-Dispatch Received');
+            $q_comments  = isset($comments_map[$q_id]) ? $comments_map[$q_id] : [];
+
+            $box_bg = $is_resolved ? '#ecfdf5' : ($is_rd_req ? '#f5f3ff' : ($is_rd_rec ? '#eff6ff' : '#ffebdf'));
+            $box_bd = $is_resolved ? '#bbf7d0' : ($is_rd_req ? '#ddd6fe' : ($is_rd_rec ? '#bfdbfe' : '#fed7aa'));
+
             $html .= '<div style="background:' . $box_bg . '; padding:8px 10px; border-radius:6px; margin-bottom:6px; border:1px solid ' . $box_bd . ';">';
             $html .= '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">';
             $html .= '<div>';
+            $html .= '<span class="label" style="background:#0f172a; color:#ffffff; font-size:11px; margin-right:5px;">' . html_escape($qcode) . '</span>';
             if (!empty($q->query_type)) {
                 $html .= '<span class="label label-danger" style="font-size:11px;">' . html_escape($q->query_type) . '</span>';
             }
             $html .= '</div>';
             if ($is_resolved) {
-                $html .= '<span class="label label-success" style="font-size:10.5px;"><i class="fa fa-check-circle"></i> Resolved</span>';
+                $html .= '<span class="label label-success" style="font-size:10.5px;"><i class="fa fa-check-circle"></i> Final Resolved</span>';
+            } elseif ($is_rd_rec) {
+                $html .= '<span class="label label-primary" style="font-size:10.5px;"><i class="fa fa-check"></i> Re-Dispatch Received</span>';
+            } elseif ($is_rd_req) {
+                $html .= '<span class="label" style="background:#7c3aed; color:#fff; font-size:10.5px;"><i class="fa fa-retweet"></i> Re-Dispatch Required</span>';
             } else {
                 $html .= '<span class="label label-warning" style="font-size:10.5px;">Pending</span>';
             }
@@ -565,10 +689,22 @@ if (!function_exists('dispatch_item_render_queries')) {
                 }
                 $html .= '</div>';
             }
+
+            if ($is_rd_req || $is_rd_rec || !empty($q->active_redispatch_id)) {
+                $rd_id = !empty($q->active_redispatch_id) ? (int)$q->active_redispatch_id : 0;
+                $rd_obj = ($rd_id > 0 && isset($dispatch_items_by_id[$rd_id])) ? $dispatch_items_by_id[$rd_id] : null;
+                $rd_sum = dispatch_item_redispatch_step_summary($rd_obj);
+                $html .= '<div style="margin-top:6px; font-size:11.5px;">';
+                $html .= '<span class="label label-' . $rd_sum['cls'] . '"><i class="fa fa-retweet"></i> ' . html_escape($rd_sum['label']) . '</span>';
+                $html .= '</div>';
+            }
+
+            $html .= dispatch_item_render_query_comments($q_comments);
+
             if ($is_resolved) {
                 $html .= '<div style="margin-top:6px; padding-top:6px; border-top:1px dashed #86efac; font-size:12px; color:#14532d;">';
                 if (!empty($q->resolve_remarks)) {
-                    $html .= '<div><strong>Resolution Remarks:</strong> ' . nl2br(html_escape($q->resolve_remarks)) . '</div>';
+                    $html .= '<div><strong>Final Resolution Comment:</strong> ' . nl2br(html_escape($q->resolve_remarks)) . '</div>';
                 }
                 $r_by = !empty($q->resolved_by_name) ? $q->resolved_by_name : 'N/A';
                 $r_at = !empty($q->resolved_at) ? date('d-m-Y h:i A', strtotime($q->resolved_at)) : '-';
@@ -576,6 +712,17 @@ if (!function_exists('dispatch_item_render_queries')) {
                 if (!empty($q->resolve_media)) {
                     $html .= '<div style="margin-top:4px;">' . dispatch_item_render_media($q->resolve_media) . '</div>';
                 }
+                $html .= '</div>';
+            } elseif ($can_comment) {
+                $html .= '<div style="margin-top:6px; text-align:right;">';
+                $html .= '<button type="button" class="btn btn-xs btn-default add-query-comment-btn" '
+                    . 'data-toggle="modal" data-target="#dispatchQueryCommentModal" '
+                    . 'data-query-id="' . $q_id . '" '
+                    . 'data-client-id="' . (int)($client_id > 0 ? $client_id : ($q->client_id ?? 0)) . '" '
+                    . 'data-query-code="' . html_escape($qcode) . '" '
+                    . 'data-query-type="' . html_escape(!empty($q->query_type) ? $q->query_type : 'General Query') . '" '
+                    . 'data-query-remarks="' . html_escape($q->remarks) . '">'
+                    . '<i class="fa fa-comment-o"></i> Add Comment</button>';
                 $html .= '</div>';
             }
             $html .= '</div>';
@@ -715,6 +862,11 @@ if (!function_exists('dispatch_item_render_queries')) {
                     </span>
                 <?php } ?>
 
+                <?php if (!empty($pending_redispatch_queries)) { ?>
+                    <button type="button" id="open_redispatch_form_btn" class="btn btn-xs" style="background:#7c3aed; color:#fff; font-weight:600; border:1px solid #6d28d9;">
+                        <i class="fa fa-retweet"></i> Re-Dispatch Against Query (<?= count($pending_redispatch_queries) ?>)
+                    </button>
+                <?php } ?>
                 <?php if ($is_full_dispatch_locked) { ?>
                     <button type="button" class="btn btn-xs btn-default" disabled style="font-weight:600; opacity:0.75; cursor:not-allowed;" title="Full modular dispatch already submitted for this client.">
                         <i class="fa fa-lock"></i> Lots Locked (Full Dispatch)
@@ -737,6 +889,28 @@ if (!function_exists('dispatch_item_render_queries')) {
         </div>
     </div>
     <div class="panel-body">
+        <?php if (!empty($pending_redispatch_queries)) { ?>
+            <div class="alert" style="background:#f5f3ff; border:1px solid #c4b5fd; border-left:4px solid #7c3aed; color:#3b0764; margin-bottom:15px;">
+                <div style="font-weight:700; margin-bottom:6px;">
+                    <i class="fa fa-retweet"></i> Pending Query Re-Dispatch (<?= count($pending_redispatch_queries) ?>):
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                    <?php foreach ($pending_redispatch_queries as $prq) {
+                        $pq_code = dispatch_item_format_query_code($prq);
+                        $pq_parent_item = isset($dispatch_items_by_id[(int)$prq->dispatch_id]) ? $dispatch_items_by_id[(int)$prq->dispatch_id]->file_name : ''; ?>
+                        <button
+                            type="button"
+                            class="btn btn-xs trigger-query-redispatch-btn"
+                            data-query-id="<?= (int)$prq->id ?>"
+                            data-query-code="<?= html_escape($pq_code) ?>"
+                            style="background:#7c3aed; color:#fff; font-weight:600; border-radius:4px;"
+                        >
+                            <i class="fa fa-upload"></i> Upload Re-Dispatch for <?= html_escape($pq_code) ?><?= $pq_parent_item ? (' (' . html_escape($pq_parent_item) . ')') : '' ?>
+                        </button>
+                    <?php } ?>
+                </div>
+            </div>
+        <?php } ?>
         <?php if ($is_full_dispatch_locked) { ?>
             <div class="alert alert-success" style="margin-bottom:15px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
                 <div>
@@ -764,7 +938,8 @@ if (!function_exists('dispatch_item_render_queries')) {
         <?php } ?>
 
         <?php
-        $show_dispatch_form = !empty($design_info) && !$is_full_dispatch_locked;
+        $editing_parent_query_id = !empty($design_info->parent_query_id) ? (int)$design_info->parent_query_id : 0;
+        $show_dispatch_form = !empty($design_info) && (!$is_full_dispatch_locked || $editing_parent_query_id > 0);
         $selected_lot_val = !empty($design_info->file_name)
             ? trim((string)$design_info->file_name)
             : ($expected_next_lot ?: '');
@@ -777,7 +952,37 @@ if (!function_exists('dispatch_item_render_queries')) {
 
                 <input type="hidden" name="client_id" value="<?= $client_details->client_id ?>">
 
-                <div class="form-group">
+                <?php if (!empty($pending_redispatch_queries) || $editing_parent_query_id > 0) { ?>
+                    <div class="form-group">
+                        <label for="dispatch_parent_query_id" class="col-sm-3 control-label">Dispatch Mode / Against Query</label>
+                        <div class="col-sm-6">
+                            <select name="parent_query_id" id="dispatch_parent_query_id" class="form-control">
+                                <?php if (!$is_lot_creation_blocked || ($editing_id > 0 && $editing_parent_query_id === 0)) { ?>
+                                    <option value="">Standard Dispatch Lot (Lot 1 – Lot 5)</option>
+                                <?php } ?>
+                                <?php if ($editing_parent_query_id > 0) { ?>
+                                    <option value="<?= $editing_parent_query_id ?>" selected>
+                                        Re-Dispatch for <?= html_escape(dispatch_item_format_query_code($editing_parent_query_id)) ?> (Editing)
+                                    </option>
+                                <?php } ?>
+                                <?php foreach ($pending_redispatch_queries as $prq) {
+                                    $pq_code = dispatch_item_format_query_code($prq);
+                                    $pq_parent_item = isset($dispatch_items_by_id[(int)$prq->dispatch_id]) ? $dispatch_items_by_id[(int)$prq->dispatch_id]->file_name : ''; ?>
+                                    <option value="<?= (int)$prq->id ?>" <?= ($editing_parent_query_id === (int)$prq->id) ? 'selected' : '' ?>>
+                                        Re-Dispatch for <?= html_escape($pq_code) ?><?= $pq_parent_item ? (' — ' . html_escape($pq_parent_item)) : '' ?><?= !empty($prq->query_type) ? (' [' . html_escape($prq->query_type) . ']') : '' ?>
+                                    </option>
+                                <?php } ?>
+                            </select>
+                            <small class="text-muted" style="display:block; margin-top:4px;">
+                                Select a pending Query ID to run Re-Dispatch through the complete Step 1 &rarr; Step 2 &rarr; Step 3 &rarr; Step 4 workflow.
+                            </small>
+                        </div>
+                    </div>
+                <?php } else { ?>
+                    <input type="hidden" name="parent_query_id" id="dispatch_parent_query_id" value="0">
+                <?php } ?>
+
+                <div class="form-group" id="dispatch_lot_type_group">
                     <label for="dispatch_lot_type" class="col-sm-3 control-label">Lot Type
                         <span class="text-danger">*</span>
                     </label>
@@ -993,7 +1198,7 @@ if (!function_exists('dispatch_item_render_queries')) {
                     </div>
                 </div>
 
-                <div class="form-group" style="margin-top: 15px;">
+                <div class="form-group" id="dispatch_modular_type_group" style="margin-top: 15px;">
                     <label class="col-sm-3 control-label">Modular Type
                         <span class="text-danger">*</span>
                     </label>
@@ -1035,15 +1240,56 @@ if (!function_exists('dispatch_item_render_queries')) {
                 </div>
 
                 <div class="clearfix">
-                    <button id="file-save-button" class="btn btn-primary pull-right mt-lg mb-lg" type="submit" <?= $is_lot_creation_blocked ? 'disabled' : '' ?>><?= lang('save') ?></button>
+                    <button id="file-save-button" class="btn btn-primary pull-right mt-lg mb-lg" type="submit" <?= ($is_lot_creation_blocked && empty($pending_redispatch_queries) && $editing_parent_query_id <= 0) ? 'disabled' : '' ?>><?= lang('save') ?></button>
                 </div>
 
             </form>
         </div>
         <script>
         $(document).ready(function() {
+            var isStandardLotBlocked = <?= $is_lot_creation_blocked ? 'true' : 'false' ?>;
+
+            function syncDispatchModeFields() {
+                var pqId = parseInt($('#dispatch_parent_query_id').val() || '0', 10) || 0;
+                if (pqId > 0) {
+                    $('#dispatch_lot_type_group').hide();
+                    $('#dispatch_modular_type_group').hide();
+                    $('#dispatch_lot_type').prop('required', false);
+                    $('#file-save-button').prop('disabled', false);
+                } else {
+                    $('#dispatch_lot_type_group').show();
+                    $('#dispatch_modular_type_group').show();
+                    $('#dispatch_lot_type').prop('required', !isStandardLotBlocked).prop('disabled', isStandardLotBlocked);
+                    $('#file-save-button').prop('disabled', isStandardLotBlocked);
+                }
+            }
+
             $('#new_design').click(function() {
                 $('.new_design').toggle('slow');
+            });
+
+            $('#open_redispatch_form_btn').on('click', function() {
+                var $sel = $('#dispatch_parent_query_id');
+                var firstQ = $sel.find('option[value!=""]').first().val();
+                if (firstQ) {
+                    $sel.val(firstQ);
+                }
+                syncDispatchModeFields();
+                $('.new_design').slideDown('fast');
+            });
+
+            $(document).on('click', '.trigger-query-redispatch-btn', function() {
+                var qid = $(this).data('query-id');
+                if (qid) {
+                    $('#dispatch_parent_query_id').val(String(qid));
+                    syncDispatchModeFields();
+                    $('.new_design').slideDown('fast');
+                    $('html, body').animate({ scrollTop: $('.new_design').offset().top - 80 }, 300);
+                }
+            });
+
+            $('#dispatch_parent_query_id').on('change', function() {
+                syncDispatchModeFields();
             });
 
             function syncModularCardStyles() {
@@ -1070,6 +1316,10 @@ if (!function_exists('dispatch_item_render_queries')) {
             });
 
             $('#dispatchLotForm').on('submit', function(e) {
+                var pqId = parseInt($('#dispatch_parent_query_id').val() || '0', 10) || 0;
+                if (pqId > 0) {
+                    return true;
+                }
                 var lotVal = $.trim($('#dispatch_lot_type').val() || '');
                 var checkedCount = $('.modular-type-checkbox:checked').length;
 
@@ -1090,6 +1340,7 @@ if (!function_exists('dispatch_item_render_queries')) {
             });
 
             syncModularCardStyles();
+            syncDispatchModeFields();
         });
         </script>
         <div class="table-responsive">
@@ -1461,7 +1712,7 @@ if ($can_dispatch_item_query_add && !empty($query_ready_items)) { ?>
                                 </td>
                                 <td><?= dispatch_item_render_media($design->upload_file) ?></td>
                                 <td><?= dispatch_item_render_status($design, true) ?></td>
-                                <td><?= dispatch_item_render_queries($item_queries) ?></td>
+                                <td><?= dispatch_item_render_queries($item_queries, $dispatch_query_comments_map, $dispatch_items_by_id, ($can_dispatch_item_query_add || $can_dispatch_item_query_resolve), (int)$client_details->client_id) ?></td>
                                 <td class="text-center">
                                     <?php if ($can_raise_item_query) {
                                         $dq_item_label = !empty($design->lot_type) ? $design->lot_type : ($design->item_name ?? 'Dispatch Item');
@@ -1492,11 +1743,18 @@ if ($can_dispatch_item_query_add && !empty($query_ready_items)) { ?>
      PANEL 6: RESOLVE ITEM QUERY
      ========================================================= -->
 <?php if ($can_dispatch_item_query_resolve) {
-    $pending_queries_count  = 0;
-    $resolved_queries_count = 0;
+    $pending_queries_count      = 0;
+    $redispatch_queries_count   = 0;
+    $ready_resolve_count        = 0;
+    $resolved_queries_count     = 0;
     foreach ($all_client_queries as $qc) {
-        if (!empty($qc->status) && $qc->status === 'Resolved') {
+        $qcs = !empty($qc->status) ? $qc->status : 'Pending';
+        if ($qcs === 'Resolved') {
             $resolved_queries_count++;
+        } elseif ($qcs === 'Re-Dispatch Received') {
+            $ready_resolve_count++;
+        } elseif ($qcs === 'Re-Dispatch Required') {
+            $redispatch_queries_count++;
         } else {
             $pending_queries_count++;
         }
@@ -1508,6 +1766,12 @@ if ($can_dispatch_item_query_add && !empty($query_ready_items)) { ?>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <?php if (!empty($all_client_queries)) { ?>
                     <span class="label label-warning" style="font-size:11px;"><?= $pending_queries_count ?> Pending</span>
+                    <?php if ($redispatch_queries_count > 0) { ?>
+                        <span class="label" style="background:#7c3aed; color:#fff; font-size:11px;"><?= $redispatch_queries_count ?> Re-Dispatch</span>
+                    <?php } ?>
+                    <?php if ($ready_resolve_count > 0) { ?>
+                        <span class="label label-primary" style="font-size:11px;"><?= $ready_resolve_count ?> Re-Dispatch Received</span>
+                    <?php } ?>
                     <span class="label label-success" style="font-size:11px;"><?= $resolved_queries_count ?> Resolved</span>
                 <?php } ?>
                 <span class="dispatch-step-pill">Step 6: Resolve Item Query</span>
@@ -1520,20 +1784,28 @@ if ($can_dispatch_item_query_add && !empty($query_ready_items)) { ?>
                 <thead>
                     <tr>
                         <th style="width:45px;">#</th>
-                        <th>Lot Type</th>
-                        <th style="width:34%;">Raised Query Details</th>
-                        <th style="width:30%;">Resolution Status &amp; Proof</th>
-                        <th style="width:150px;" class="text-center">Action (Resolve)</th>
+                        <th>Query ID &amp; Lot</th>
+                        <th style="width:34%;">Raised Query Details &amp; Comments</th>
+                        <th style="width:28%;">Resolution / Re-Dispatch Status</th>
+                        <th style="width:170px;" class="text-center">Action (Resolve)</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (!empty($all_client_queries)) {
                         $sr6 = 1;
                         foreach ($all_client_queries as $q) {
+                            $q_id        = (int)$q->id;
+                            $qcode       = dispatch_item_format_query_code($q);
                             $q_item      = isset($dispatch_items_by_id[(int)$q->dispatch_id]) ? $dispatch_items_by_id[(int)$q->dispatch_id] : null;
                             $q_item_name = !empty($q_item->file_name) ? $q_item->file_name : ('Item #' . (int)$q->dispatch_id);
                             $q_status    = !empty($q->status) ? $q->status : 'Pending';
                             $is_resolved = ($q_status === 'Resolved');
+                            $is_rd_req   = ($q_status === 'Re-Dispatch Required');
+                            $is_rd_rec   = ($q_status === 'Re-Dispatch Received');
+                            $rd_id       = !empty($q->active_redispatch_id) ? (int)$q->active_redispatch_id : 0;
+                            $rd_item     = ($rd_id > 0 && isset($dispatch_items_by_id[$rd_id])) ? $dispatch_items_by_id[$rd_id] : null;
+                            $rd_sum      = dispatch_item_redispatch_step_summary($rd_item);
+                            $q_comments  = isset($dispatch_query_comments_map[$q_id]) ? $dispatch_query_comments_map[$q_id] : [];
                             $q_file_url  = !empty($q->file_name) ? base_url('uploads/' . $q->file_name) : '';
                             $q_ext       = !empty($q->file_name) ? strtolower(pathinfo($q->file_name, PATHINFO_EXTENSION)) : '';
                             $q_is_img    = in_array($q_ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true);
@@ -1541,12 +1813,20 @@ if ($can_dispatch_item_query_add && !empty($query_ready_items)) { ?>
                             <tr>
                                 <td><?= $sr6++ ?></td>
                                 <td>
+                                    <div style="margin-bottom:5px;">
+                                        <span class="label" style="background:#0f172a; color:#fff; font-size:11px;"><?= html_escape($qcode) ?></span>
+                                    </div>
                                     <strong><?= html_escape($q_item_name) ?></strong>
                                     <?php if (!empty($q_item->modular_type)) { ?>
                                         <span class="label label-<?= ($q_item->modular_type === 'Full') ? 'success' : 'info' ?>" style="margin-left:5px; font-size:10px;"><?= html_escape($q_item->modular_type) ?></span>
                                     <?php } ?>
                                     <?php if (!empty($q_item->upload_file)) { ?>
                                         <div style="margin-top:5px;"><?= dispatch_item_render_media($q_item->upload_file) ?></div>
+                                    <?php } ?>
+                                    <?php if (!empty($rd_item)) { ?>
+                                        <div style="margin-top:6px; padding:5px 7px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:4px; font-size:11px;">
+                                            <strong style="color:#5b21b6;"><i class="fa fa-retweet"></i> <?= html_escape($rd_item->file_name) ?></strong>
+                                        </div>
                                     <?php } ?>
                                 </td>
                                 <td>
@@ -1591,13 +1871,14 @@ if ($can_dispatch_item_query_add && !empty($query_ready_items)) { ?>
                                             <?php } ?>
                                         </div>
                                     <?php } ?>
+                                    <?= dispatch_item_render_query_comments($q_comments) ?>
                                 </td>
                                 <td>
                                     <?php if ($is_resolved) { ?>
-                                        <div><span class="label label-success"><i class="fa fa-check-circle"></i> Resolved</span></div>
+                                        <div><span class="label label-success"><i class="fa fa-check-circle"></i> Final Resolved</span></div>
                                         <?php if (!empty($q->resolve_remarks)) { ?>
                                             <div style="font-size:12px; color:#14532d; margin-top:5px;">
-                                                <strong>Resolution:</strong> <?= nl2br(html_escape($q->resolve_remarks)) ?>
+                                                <strong>Final Comment:</strong> <?= nl2br(html_escape($q->resolve_remarks)) ?>
                                             </div>
                                         <?php } ?>
                                         <div style="font-size:11px; color:#475569; margin-top:4px;">
@@ -1609,29 +1890,57 @@ if ($can_dispatch_item_query_add && !empty($query_ready_items)) { ?>
                                                 <?= dispatch_item_render_media($q->resolve_media) ?>
                                             </div>
                                         <?php } ?>
+                                    <?php } elseif ($is_rd_rec) { ?>
+                                        <span class="label label-primary"><i class="fa fa-check"></i> Re-Dispatch Received</span>
+                                        <div style="margin-top:5px; font-size:11px; color:#1e40af;">
+                                            Re-Dispatch item arrived at site. Add final comment to mark <strong>Final Resolved</strong> (or initiate another Re-Dispatch if issue remains).
+                                        </div>
+                                    <?php } elseif ($is_rd_req) { ?>
+                                        <span class="label" style="background:#7c3aed; color:#fff;"><i class="fa fa-retweet"></i> Re-Dispatch Required</span>
+                                        <div style="margin-top:5px;">
+                                            <span class="label label-<?= $rd_sum['cls'] ?>" style="font-size:10.5px;"><?= html_escape($rd_sum['label']) ?></span>
+                                        </div>
                                     <?php } else { ?>
                                         <span class="label label-warning">Pending Resolution</span>
-                                        <div class="text-muted" style="font-size:11px; margin-top:4px;">Waiting to be resolved.</div>
+                                        <div class="text-muted" style="font-size:11px; margin-top:4px;">Add comment &amp; Final Resolve or Initiate Re-Dispatch.</div>
                                     <?php } ?>
                                 </td>
                                 <td class="text-center">
                                     <?php if (!$is_resolved) { ?>
-                                        <button
-                                            type="button"
-                                            class="btn btn-xs btn-success resolve-query-btn"
-                                            data-toggle="modal"
-                                            data-target="#dispatchQueryResolveModal"
-                                            data-query-id="<?= (int)$q->id ?>"
-                                            data-client-id="<?= (int)$q->client_id ?>"
-                                            data-item-name="<?= html_escape($q_item_name) ?>"
-                                            data-query-type="<?= html_escape(!empty($q->query_type) ? $q->query_type : 'General Query') ?>"
-                                            data-query-remarks="<?= html_escape($q->remarks) ?>"
-                                        >
-                                            <i class="fa fa-check"></i> Resolve Query
-                                        </button>
+                                        <div style="display:flex; flex-direction:column; gap:5px; align-items:center;">
+                                            <button
+                                                type="button"
+                                                class="btn btn-xs btn-default add-query-comment-btn"
+                                                data-toggle="modal"
+                                                data-target="#dispatchQueryCommentModal"
+                                                data-query-id="<?= $q_id ?>"
+                                                data-client-id="<?= (int)$q->client_id ?>"
+                                                data-query-code="<?= html_escape($qcode) ?>"
+                                                data-query-type="<?= html_escape(!empty($q->query_type) ? $q->query_type : 'General Query') ?>"
+                                                data-query-remarks="<?= html_escape($q->remarks) ?>"
+                                            >
+                                                <i class="fa fa-comment-o"></i> Add Comment
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-xs <?= $is_rd_rec ? 'btn-primary' : 'btn-success' ?> resolve-query-btn"
+                                                data-toggle="modal"
+                                                data-target="#dispatchQueryResolveModal"
+                                                data-query-id="<?= $q_id ?>"
+                                                data-client-id="<?= (int)$q->client_id ?>"
+                                                data-query-code="<?= html_escape($qcode) ?>"
+                                                data-query-status="<?= html_escape($q_status) ?>"
+                                                data-redispatch-in-progress="<?= $rd_sum['in_progress'] ? '1' : '0' ?>"
+                                                data-item-name="<?= html_escape($q_item_name) ?>"
+                                                data-query-type="<?= html_escape(!empty($q->query_type) ? $q->query_type : 'General Query') ?>"
+                                                data-query-remarks="<?= html_escape($q->remarks) ?>"
+                                            >
+                                                <i class="fa fa-check"></i> <?= $is_rd_rec ? 'Final Resolve' : 'Resolve / Re-Dispatch' ?>
+                                            </button>
+                                        </div>
                                     <?php } else { ?>
                                         <span class="text-success" style="font-size:12px; font-weight:600;">
-                                            <i class="fa fa-check-circle"></i> Resolved
+                                            <i class="fa fa-check-circle"></i> Final Resolved
                                         </span>
                                     <?php } ?>
                                 </td>
@@ -1855,7 +2164,66 @@ $this->load->view('admin/client/details/remarks_component', [
 
 
 <!-- =========================================================
-     MODAL: RESOLVE ITEM QUERY (Remarks + Optional Proof Media)
+     MODAL: ADD COMMENT ON ITEM QUERY
+     ========================================================= -->
+<div class="modal fade" id="dispatchQueryCommentModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header" style="background:#0f172a; color:#fff;">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="color:#fff; opacity:0.85;">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+                <h4 class="modal-title"><i class="fa fa-comment-o"></i> Add Query Comment</h4>
+            </div>
+            <form id="dispatchQueryCommentForm" action="<?= base_url('admin/client/add_dispatch_query_comment') ?>" method="post" enctype="multipart/form-data">
+                <div class="modal-body">
+                    <input type="hidden" name="query_id" id="comment_query_id">
+                    <input type="hidden" name="client_id" id="comment_query_client_id" value="<?= (int)$client_details->client_id ?>">
+                    <input type="hidden" name="comment_media" id="comment_query_media_json" value="">
+
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px; font-size:12.5px;">
+                        <div>
+                            <span class="label" id="comment_query_code_badge" style="background:#0f172a; color:#fff; margin-right:6px;">MOD-QRY-</span>
+                            <span class="label label-danger" id="comment_query_type_badge">-</span>
+                        </div>
+                        <div style="margin-top:5px; color:#334155;"><strong>Raised Query:</strong> <span id="comment_query_raised_text">-</span></div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Comment <span class="text-danger">*</span></label>
+                        <textarea name="comment_text" id="comment_query_text" class="form-control" rows="3" required placeholder="Enter update / comment on this query..."></textarea>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom:8px;">
+                        <label>Attach Proof / File (Optional — Photo / Video / PDF)</label>
+                        <input type="file" id="comment_query_media_input" name="comment_media_files[]" class="form-control" multiple accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.pdf,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
+                    </div>
+
+                    <div id="comment_query_progress_wrap" style="display:none; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px;">
+                        <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:600; margin-bottom:5px; color:#334155;">
+                            <span id="comment_query_progress_label">Uploading...</span>
+                            <span id="comment_query_progress_stats">0%</span>
+                        </div>
+                        <div class="progress" style="height:20px; margin-bottom:6px; border-radius:4px; background:#e2e8f0;">
+                            <div id="comment_query_progress_bar" class="progress-bar progress-bar-primary progress-bar-striped active" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width:0%; min-width:2.5em; line-height:20px; font-weight:700;">0%</div>
+                        </div>
+                        <div id="comment_query_upload_msg" style="font-size:12px;"></div>
+                        <div id="comment_query_media_preview" style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                    <button type="submit" id="comment_query_submit_btn" class="btn btn-primary" disabled>
+                        <i class="fa fa-paper-plane"></i> Save Comment
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- =========================================================
+     MODAL: RESOLVE / RE-DISPATCH ITEM QUERY (Action Choice + Mandatory Comment + Optional Proof Media)
      ========================================================= -->
 <div class="modal fade" id="dispatchQueryResolveModal" tabindex="-1" role="dialog">
     <div class="modal-dialog" role="document">
@@ -1865,7 +2233,7 @@ $this->load->view('admin/client/details/remarks_component', [
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
                 </button>
-                <h4 class="modal-title"><i class="fa fa-check-square-o"></i> Resolve Item Query</h4>
+                <h4 class="modal-title"><i class="fa fa-check-square-o"></i> Resolve / Re-Dispatch Item Query</h4>
             </div>
 
             <form id="dispatchQueryResolveForm" action="<?= base_url('admin/client/resolve_dispatch_query') ?>" method="post" enctype="multipart/form-data">
@@ -1877,18 +2245,43 @@ $this->load->view('admin/client/details/remarks_component', [
                     <input type="hidden" name="resolve_media" id="resolve_query_media_json" value="">
 
                     <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px 12px; margin-bottom:12px; font-size:12.5px;">
-                        <div><strong>Item:</strong> <span id="resolve_query_item_name">-</span></div>
-                        <div style="margin-top:3px;"><strong>Query Type:</strong> <span class="label label-danger" id="resolve_query_type_badge">-</span></div>
-                        <div style="margin-top:4px; color:#334155;"><strong>Raised Query:</strong> <span id="resolve_query_raised_text">-</span></div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                            <div>
+                                <span class="label" id="resolve_query_code_badge" style="background:#0f172a; color:#fff; margin-right:6px;">MOD-QRY-</span>
+                                <strong>Item:</strong> <span id="resolve_query_item_name">-</span>
+                            </div>
+                            <span class="label label-danger" id="resolve_query_type_badge">-</span>
+                        </div>
+                        <div style="margin-top:5px; color:#334155;"><strong>Raised Query:</strong> <span id="resolve_query_raised_text">-</span></div>
                     </div>
 
                     <div class="form-group">
-                        <label>Resolution Remarks <span class="text-danger">*</span></label>
-                        <textarea name="resolve_remarks" id="resolve_query_remarks" class="form-control" rows="3" required placeholder="Enter action taken / resolution remarks..."></textarea>
+                        <label>Resolution Outcome <span class="text-danger">*</span></label>
+                        <div style="display:flex; flex-direction:column; gap:8px;">
+                            <label style="display:flex; align-items:flex-start; gap:8px; padding:9px 11px; border:1.5px solid #16a34a; background:#ecfdf5; border-radius:6px; cursor:pointer; margin:0;">
+                                <input type="radio" name="resolution_action" id="resolution_action_resolve" value="resolve" checked style="margin-top:3px;">
+                                <span>
+                                    <strong style="color:#14532d;">Final Resolve (Close Query with Comment)</strong><br>
+                                    <small style="color:#166534;">Mark this query permanently Resolved with your closing comment (+ optional proof).</small>
+                                </span>
+                            </label>
+                            <label id="resolution_action_redispatch_card" style="display:flex; align-items:flex-start; gap:8px; padding:9px 11px; border:1.5px solid #7c3aed; background:#f5f3ff; border-radius:6px; cursor:pointer; margin:0;">
+                                <input type="radio" name="resolution_action" id="resolution_action_redispatch" value="redispatch" style="margin-top:3px;">
+                                <span>
+                                    <strong style="color:#4c1d95;"><i class="fa fa-retweet"></i> Not Resolved — Initiate Re-Dispatch Against Query</strong><br>
+                                    <small id="resolution_action_redispatch_help" style="color:#5b21b6;">Opens a linked Re-Dispatch in Step 1 against this Query ID &rarr; runs Step 1 &rarr; Step 2 &rarr; Step 3 &rarr; Step 4 Received before Final Resolve.</small>
+                                </span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label id="resolve_query_remarks_label">Final Resolution Comment <span class="text-danger">*</span></label>
+                        <textarea name="resolve_remarks" id="resolve_query_remarks" class="form-control" rows="3" required placeholder="Enter comment / action details..."></textarea>
                     </div>
 
                     <div class="form-group" style="margin-bottom:8px;">
-                        <label>Upload Resolution Proof (Optional — Photo / Video / PDF)</label>
+                        <label>Upload Proof / Attachment (Optional — Photo / Video / PDF)</label>
                         <input type="file" id="resolve_query_media_input" name="resolve_media_files[]" class="form-control" multiple accept="image/*,video/*,.pdf,.jpg,.jpeg,.png,.gif,.webp,.pdf,.mp4,.mov,.webm,.avi,.mkv,.m4v,.3gp">
                         <small class="text-muted">You can attach Photo, Video, or PDF proof if available. If attaching a file, submit enables once upload completes.</small>
                     </div>
@@ -1914,7 +2307,7 @@ $this->load->view('admin/client/details/remarks_component', [
                 <div class="modal-footer">
                     <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
                     <button type="submit" id="resolve_query_submit_btn" class="btn btn-success" disabled>
-                        <i class="fa fa-check-circle"></i> Mark Query Resolved
+                        <i class="fa fa-check-circle"></i> Mark Final Resolved
                     </button>
                 </div>
 
@@ -2435,14 +2828,94 @@ var resolveQueryUploader = initDispatchStepMediaUploader({
     }
 });
 
+var commentQueryUploader = initDispatchStepMediaUploader({
+    modal: '#dispatchQueryCommentModal',
+    uploadUrl: '<?= base_url('admin/client/upload_dispatch_query_resolve_media') ?>',
+    fileInput: '#comment_query_media_input',
+    hiddenJson: '#comment_query_media_json',
+    progressWrap: '#comment_query_progress_wrap',
+    progressBar: '#comment_query_progress_bar',
+    progressLabel: '#comment_query_progress_label',
+    progressStats: '#comment_query_progress_stats',
+    uploadMsg: '#comment_query_upload_msg',
+    previewBox: '#comment_query_media_preview',
+    submitBtn: '#comment_query_submit_btn',
+    getIds: function() {
+        return {
+            clientId: $('#comment_query_client_id').val(),
+            queryId: $('#comment_query_id').val()
+        };
+    },
+    canSubmit: function() {
+        return $.trim($('#comment_query_text').val()).length > 0;
+    }
+});
+
+$(document).on('click', '.add-query-comment-btn', function() {
+    $('#comment_query_id').val($(this).data('query-id') || '');
+    $('#comment_query_client_id').val($(this).data('client-id') || '<?= (int)$client_details->client_id ?>');
+    $('#comment_query_code_badge').text($(this).data('query-code') || 'MOD-QRY-');
+    $('#comment_query_type_badge').text($(this).data('query-type') || 'General Query');
+    $('#comment_query_raised_text').text($(this).data('query-remarks') || '-');
+    $('#comment_query_text').val('');
+    commentQueryUploader.reset();
+});
+
+$(document).on('input', '#comment_query_text', function() {
+    commentQueryUploader.refreshSubmit();
+});
+
+function syncResolveActionUi() {
+    var action = $('input[name="resolution_action"]:checked').val() || 'resolve';
+    if (action === 'redispatch') {
+        $('#resolve_query_remarks_label').html('Re-Dispatch Comment / Instructions <span class="text-danger">*</span>');
+        $('#resolve_query_submit_btn')
+            .removeClass('btn-success')
+            .addClass('btn-primary')
+            .css({ backgroundColor: '#7c3aed', borderColor: '#6d28d9' })
+            .html('<i class="fa fa-retweet"></i> Initiate Re-Dispatch');
+    } else {
+        $('#resolve_query_remarks_label').html('Final Resolution Comment <span class="text-danger">*</span>');
+        $('#resolve_query_submit_btn')
+            .removeClass('btn-primary')
+            .addClass('btn-success')
+            .css({ backgroundColor: '', borderColor: '' })
+            .html('<i class="fa fa-check-circle"></i> Mark Final Resolved');
+    }
+}
+
 $(document).on('click', '.resolve-query-btn', function() {
-    $('#resolve_query_id').val($(this).data('query-id') || '');
-    $('#resolve_query_client_id').val($(this).data('client-id') || '<?= (int)$client_details->client_id ?>');
+    var qid    = $(this).data('query-id') || '';
+    var cid    = $(this).data('client-id') || '<?= (int)$client_details->client_id ?>';
+    var qcode  = $(this).data('query-code') || ('MOD-QRY-' + qid);
+    var rdProg = String($(this).data('redispatch-in-progress') || '0') === '1';
+
+    $('#resolve_query_id').val(qid);
+    $('#resolve_query_client_id').val(cid);
+    $('#resolve_query_code_badge').text(qcode);
     $('#resolve_query_item_name').text($(this).data('item-name') || '-');
     $('#resolve_query_type_badge').text($(this).data('query-type') || 'General Query');
     $('#resolve_query_raised_text').text($(this).data('query-remarks') || '-');
     $('#resolve_query_remarks').val('');
+
+    $('#resolution_action_resolve').prop('checked', true);
+    if (rdProg) {
+        $('#resolution_action_redispatch').prop('disabled', true);
+        $('#resolution_action_redispatch_card').css('opacity', '0.6');
+        $('#resolution_action_redispatch_help').text('A Re-Dispatch for this query is currently in progress (Steps 1-4).');
+    } else {
+        $('#resolution_action_redispatch').prop('disabled', false);
+        $('#resolution_action_redispatch_card').css('opacity', '1');
+        $('#resolution_action_redispatch_help').text('Opens a linked Re-Dispatch in Step 1 against this Query ID -> runs Step 1 -> Step 2 -> Step 3 -> Step 4 Received before Final Resolve.');
+    }
+
+    syncResolveActionUi();
     resolveQueryUploader.reset();
+});
+
+$(document).on('change', 'input[name="resolution_action"]', function() {
+    syncResolveActionUi();
+    resolveQueryUploader.refreshSubmit();
 });
 
 $(document).on('input', '#resolve_query_remarks', function() {
