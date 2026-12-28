@@ -23,20 +23,10 @@ class Employment_applications extends Admin_Controller
     }
 
     /**
-     * List all employee application forms
+     * Build shared FROM/JOIN/WHERE clauses for filtered employee application queries.
      */
-    public function index($filter = 'all')
+    private function _apply_application_list_filters($filters)
     {
-        $data['title'] = 'Employee Application & KYC Forms';
-        $data['active'] = 'employment_applications';
-        $data['filter'] = $filter;
-
-        // Query all staff users with application form status
-        $this->db->select('tbl_users.user_id, tbl_users.username, tbl_users.email, tbl_users.activated, tbl_users.role_id');
-        $this->db->select('tbl_account_details.fullname, tbl_account_details.employment_id, tbl_account_details.joining_date, tbl_account_details.mobile, tbl_account_details.avatar');
-        $this->db->select('tbl_designations.designations');
-        $this->db->select('tbl_departments.deptname');
-        $this->db->select('tbl_employee_application_form.id as app_id, tbl_employee_application_form.status as app_status, tbl_employee_application_form.aadhaar_no, tbl_employee_application_form.pan_no, tbl_employee_application_form.total_experience_years, tbl_employee_application_form.created_at as app_created_at, tbl_employee_application_form.updated_at as app_updated_at, tbl_employee_application_form.approved_at, tbl_employee_application_form.rejection_reason');
         $this->db->from('tbl_users');
         $this->db->join('tbl_account_details', 'tbl_account_details.user_id = tbl_users.user_id', 'left');
         $this->db->join('tbl_designations', 'tbl_designations.designations_id = tbl_account_details.designations_id', 'left');
@@ -44,26 +34,146 @@ class Employment_applications extends Admin_Controller
         $this->db->join('tbl_employee_application_form', 'tbl_employee_application_form.user_id = tbl_users.user_id', 'left');
         $this->db->where('tbl_users.role_id !=', 2); // Exclude clients
 
-        if ($filter === 'pending') {
+        $status = $filters['status'];
+        if ($status === 'pending' || $status === 'submitted') {
             $this->db->where('tbl_employee_application_form.status', 'submitted');
-        } elseif ($filter === 'approved') {
+        } elseif ($status === 'approved') {
             $this->db->where('tbl_employee_application_form.status', 'approved');
-        } elseif ($filter === 'rejected') {
+        } elseif ($status === 'rejected') {
             $this->db->where('tbl_employee_application_form.status', 'rejected');
-        } elseif ($filter === 'draft') {
+        } elseif ($status === 'draft') {
             $this->db->where('tbl_employee_application_form.status', 'draft');
-        } elseif ($filter === 'not_submitted') {
+        } elseif ($status === 'not_submitted') {
             $this->db->where('tbl_employee_application_form.id IS NULL', null, false);
         }
 
+        if (!empty($filters['department_id'])) {
+            $this->db->where('tbl_departments.departments_id', (int)$filters['department_id']);
+        }
+
+        if (!empty($filters['designation_id'])) {
+            $this->db->where('tbl_designations.designations_id', (int)$filters['designation_id']);
+        }
+
+        if ($filters['account_status'] === 'active') {
+            $this->db->where('tbl_users.activated', 1);
+        } elseif ($filters['account_status'] === 'inactive') {
+            $this->db->where('tbl_users.activated', 0);
+        }
+
+        if ($filters['search'] !== '') {
+            $q = $filters['search'];
+            $this->db->group_start();
+            $this->db->like('tbl_account_details.fullname', $q);
+            $this->db->or_like('tbl_users.username', $q);
+            $this->db->or_like('tbl_users.email', $q);
+            $this->db->or_like('tbl_account_details.employment_id', $q);
+            $this->db->or_like('tbl_account_details.mobile', $q);
+            $this->db->or_like('tbl_designations.designations', $q);
+            $this->db->or_like('tbl_departments.deptname', $q);
+            $this->db->or_like('tbl_employee_application_form.aadhaar_no', $q);
+            $this->db->or_like('tbl_employee_application_form.pan_no', $q);
+            $this->db->group_end();
+        }
+    }
+
+    /**
+     * List all employee application forms with search, filters, and pagination
+     */
+    public function index($filter = 'all')
+    {
+        $data['title'] = 'Employee Application & KYC Forms';
+        $data['active'] = 'employment_applications';
+
+        $allowed_statuses = array('all', 'pending', 'submitted', 'approved', 'rejected', 'draft', 'not_submitted');
+        $status_input = trim((string)$this->input->get('status', true));
+        $effective_status = ($status_input !== '' && in_array($status_input, $allowed_statuses, true))
+            ? $status_input
+            : (in_array($filter, $allowed_statuses, true) ? $filter : 'all');
+        if ($effective_status === 'submitted') {
+            $effective_status = 'pending';
+        }
+
+        $per_page_input = (int)$this->input->get('per_page', true);
+        $allowed_per_page = array(10, 25, 50, 100);
+        $per_page = in_array($per_page_input, $allowed_per_page, true) ? $per_page_input : 25;
+
+        $page = max(1, (int)$this->input->get('page', true));
+
+        $filters = array(
+            'status'         => $effective_status,
+            'search'         => trim((string)$this->input->get('search', true)),
+            'department_id'  => (int)$this->input->get('department_id', true),
+            'designation_id' => (int)$this->input->get('designation_id', true),
+            'account_status' => trim((string)$this->input->get('account_status', true)) ?: 'all',
+        );
+        if (!in_array($filters['account_status'], array('all', 'active', 'inactive'), true)) {
+            $filters['account_status'] = 'all';
+        }
+
+        // Count total filtered rows before slicing page
+        $this->_apply_application_list_filters($filters);
+        $total_filtered = (int)$this->db->count_all_results();
+
+        $total_pages = max(1, (int)ceil($total_filtered / $per_page));
+        if ($page > $total_pages) {
+            $page = $total_pages;
+        }
+        $offset = ($page - 1) * $per_page;
+
+        // Fetch paginated slice
+        $this->db->select('tbl_users.user_id, tbl_users.username, tbl_users.email, tbl_users.activated, tbl_users.role_id');
+        $this->db->select('tbl_account_details.fullname, tbl_account_details.employment_id, tbl_account_details.joining_date, tbl_account_details.mobile, tbl_account_details.avatar');
+        $this->db->select('tbl_designations.designations');
+        $this->db->select('tbl_departments.deptname');
+        $this->db->select('tbl_employee_application_form.id as app_id, tbl_employee_application_form.status as app_status, tbl_employee_application_form.aadhaar_no, tbl_employee_application_form.pan_no, tbl_employee_application_form.total_experience_years, tbl_employee_application_form.created_at as app_created_at, tbl_employee_application_form.updated_at as app_updated_at, tbl_employee_application_form.approved_at, tbl_employee_application_form.rejection_reason');
+        $this->_apply_application_list_filters($filters);
         $this->db->order_by('tbl_employee_application_form.updated_at', 'DESC');
+        $this->db->order_by('tbl_users.activated', 'DESC');
+        $this->db->order_by('tbl_account_details.fullname', 'ASC');
+        $this->db->order_by('tbl_users.user_id', 'DESC');
+        $this->db->limit($per_page, $offset);
         $data['all_employees'] = $this->db->get()->result();
+
+        // Filter dropdown options
+        $data['departments'] = $this->db
+            ->select('departments_id, deptname')
+            ->order_by('deptname', 'ASC')
+            ->get('tbl_departments')
+            ->result();
+
+        $data['designations'] = $this->db
+            ->select('tbl_designations.designations_id, tbl_designations.designations, tbl_designations.departments_id, tbl_departments.deptname')
+            ->from('tbl_designations')
+            ->join('tbl_departments', 'tbl_departments.departments_id = tbl_designations.departments_id', 'left')
+            ->order_by('tbl_designations.designations', 'ASC')
+            ->get()
+            ->result();
 
         // Count statistics
         $data['count_all'] = $this->db->where('role_id !=', 2)->count_all_results('tbl_users');
         $data['count_pending'] = $this->db->where('status', 'submitted')->count_all_results('tbl_employee_application_form');
         $data['count_approved'] = $this->db->where('status', 'approved')->count_all_results('tbl_employee_application_form');
         $data['count_rejected'] = $this->db->where('status', 'rejected')->count_all_results('tbl_employee_application_form');
+        $data['count_draft'] = $this->db->where('status', 'draft')->count_all_results('tbl_employee_application_form');
+        $data['count_not_submitted'] = (int)$this->db
+            ->from('tbl_users')
+            ->join('tbl_employee_application_form', 'tbl_employee_application_form.user_id = tbl_users.user_id', 'left')
+            ->where('tbl_users.role_id !=', 2)
+            ->where('tbl_employee_application_form.id IS NULL', null, false)
+            ->count_all_results();
+
+        $data['filter'] = $effective_status;
+        $data['filters'] = $filters;
+        $data['pagination'] = array(
+            'page'           => $page,
+            'per_page'       => $per_page,
+            'total_filtered' => $total_filtered,
+            'total_pages'    => $total_pages,
+            'offset'         => $offset,
+            'showing_from'   => $total_filtered > 0 ? ($offset + 1) : 0,
+            'showing_to'     => min($total_filtered, $offset + count($data['all_employees'])),
+        );
 
         $data['subview'] = $this->load->view('admin/user/employment_applications_list', $data, true);
         $this->load->view('admin/_layout_main', $data);
@@ -83,14 +193,14 @@ class Employment_applications extends Admin_Controller
         $data['form_info'] = $this->db->where('user_id', $user_id)->get('tbl_employee_application_form')->row();
 
         // Parse JSON lists
-        $data['edu_list'] = [];
+        $raw_edu = [];
         $data['ref_list'] = [];
         $data['fam_list'] = [];
         $data['exp_list'] = [];
 
         if (!empty($data['form_info'])) {
             if (!empty($data['form_info']->educational_qualifications)) {
-                $data['edu_list'] = json_decode($data['form_info']->educational_qualifications, true) ?: [];
+                $raw_edu = json_decode($data['form_info']->educational_qualifications, true) ?: [];
             }
             if (!empty($data['form_info']->professional_references)) {
                 $data['ref_list'] = json_decode($data['form_info']->professional_references, true) ?: [];
@@ -102,6 +212,13 @@ class Employment_applications extends Admin_Controller
                 $data['exp_list'] = json_decode($data['form_info']->work_experience, true) ?: [];
             }
         }
+        $data['edu_list'] = normalize_employment_education_rows($raw_edu);
+        $bank_row = $this->db->where('user_id', $user_id)->order_by('employee_bank_id', 'ASC')->get('tbl_employee_bank')->row();
+        $data['bank_details'] = resolve_employment_bank_details(
+            $data['form_info'],
+            $bank_row,
+            $data['profile_info']->fullname ?? ($data['user_info']->username ?? '')
+        );
 
         $data['subview'] = $this->load->view('admin/user/view_employment_application', $data, true);
         $this->load->view('admin/_layout_main', $data);
@@ -121,14 +238,14 @@ class Employment_applications extends Admin_Controller
         $data['form_info'] = $this->db->where('user_id', $user_id)->get('tbl_employee_application_form')->row();
 
         // Parse JSON lists
-        $data['edu_list'] = [];
+        $raw_edu = [];
         $data['ref_list'] = [];
         $data['fam_list'] = [];
         $data['exp_list'] = [];
 
         if (!empty($data['form_info'])) {
             if (!empty($data['form_info']->educational_qualifications)) {
-                $data['edu_list'] = json_decode($data['form_info']->educational_qualifications, true) ?: [];
+                $raw_edu = json_decode($data['form_info']->educational_qualifications, true) ?: [];
             }
             if (!empty($data['form_info']->professional_references)) {
                 $data['ref_list'] = json_decode($data['form_info']->professional_references, true) ?: [];
@@ -140,6 +257,13 @@ class Employment_applications extends Admin_Controller
                 $data['exp_list'] = json_decode($data['form_info']->work_experience, true) ?: [];
             }
         }
+        $data['edu_list'] = normalize_employment_education_rows($raw_edu);
+        $bank_row = $this->db->where('user_id', $user_id)->order_by('employee_bank_id', 'ASC')->get('tbl_employee_bank')->row();
+        $data['bank_details'] = resolve_employment_bank_details(
+            $data['form_info'],
+            $bank_row,
+            $data['profile_info']->fullname ?? ($data['user_info']->username ?? '')
+        );
 
         $data['office_places'] = $this->get_company_office_places();
         $data['subview'] = $this->load->view('admin/user/edit_employment_application', $data, true);
@@ -202,7 +326,7 @@ class Employment_applications extends Admin_Controller
             @mkdir(FCPATH . $upload_dir, 0777, true);
         }
 
-        $doc_fields = ['photograph', 'aadhaar_card_doc', 'pan_card_doc', 'driving_license_doc', 'signature_doc'];
+        $doc_fields = ['photograph', 'aadhaar_card_doc', 'pan_card_doc', 'driving_license_doc', 'signature_doc', 'bank_passbook_doc'];
         $doc_paths = [];
         foreach ($doc_fields as $fld) {
             $doc_paths[$fld] = !empty($existing->{$fld}) ? $existing->{$fld} : '';
@@ -217,8 +341,9 @@ class Employment_applications extends Admin_Controller
         }
         $photograph_path = $doc_paths['photograph'];
 
-        // Education array
-        $edu_arr = [];
+        // Education array (always preserves mandatory 10th & 12th rows first + additional rows)
+        $edu_raw_post = [];
+        $levels = $this->input->post('edu_level', true) ?: [];
         $inst = $this->input->post('edu_institution', true) ?: [];
         $from = $this->input->post('edu_from', true) ?: [];
         $to = $this->input->post('edu_to', true) ?: [];
@@ -228,18 +353,24 @@ class Employment_applications extends Admin_Controller
         $dist = $this->input->post('edu_distinctions', true) ?: [];
 
         foreach ($inst as $k => $in_val) {
-            if (!empty(trim($in_val))) {
-                $edu_arr[] = [
-                    'institution'  => trim($in_val),
-                    'from_year'    => $from[$k] ?? '',
-                    'to_year'      => $to[$k] ?? '',
-                    'div_grade'    => $div[$k] ?? '',
-                    'percentage'   => $pct[$k] ?? '',
-                    'subjects'     => $subj[$k] ?? '',
-                    'distinctions' => $dist[$k] ?? ''
+            $lvl_val = trim((string)($levels[$k] ?? ''));
+            $norm_lvl = strtolower(preg_replace('/\s+/', '', $lvl_val));
+            $is_mand = in_array($norm_lvl, ['10th', '12th'], true);
+            $inst_trimmed = trim((string)$in_val);
+            if ($is_mand || $inst_trimmed !== '' || trim((string)($from[$k] ?? '')) !== '' || trim((string)($to[$k] ?? '')) !== '' || trim((string)($pct[$k] ?? '')) !== '') {
+                $edu_raw_post[] = [
+                    'level'        => $lvl_val !== '' ? $lvl_val : 'Other / Higher',
+                    'institution'  => $inst_trimmed,
+                    'from_year'    => trim((string)($from[$k] ?? '')),
+                    'to_year'      => trim((string)($to[$k] ?? '')),
+                    'div_grade'    => trim((string)($div[$k] ?? '')),
+                    'percentage'   => trim((string)($pct[$k] ?? '')),
+                    'subjects'     => trim((string)($subj[$k] ?? '')),
+                    'distinctions' => trim((string)($dist[$k] ?? '')),
                 ];
             }
         }
+        $edu_arr = normalize_employment_education_rows($edu_raw_post);
 
         // References array
         $ref_arr = [];
@@ -298,6 +429,31 @@ class Employment_applications extends Admin_Controller
 
         $status = $this->input->post('status', true) ?: 'approved';
 
+        if (!in_array($status, ['draft', 'rejected'], true)) {
+            $row10 = $edu_arr[0] ?? [];
+            $row12 = $edu_arr[1] ?? [];
+            $valid10 = trim((string)($row10['institution'] ?? '')) !== ''
+                && trim((string)($row10['from_year'] ?? '')) !== ''
+                && trim((string)($row10['to_year'] ?? '')) !== ''
+                && (trim((string)($row10['percentage'] ?? '')) !== '' || trim((string)($row10['div_grade'] ?? '')) !== '');
+            $valid12 = trim((string)($row12['institution'] ?? '')) !== ''
+                && trim((string)($row12['from_year'] ?? '')) !== ''
+                && trim((string)($row12['to_year'] ?? '')) !== ''
+                && (trim((string)($row12['percentage'] ?? '')) !== '' || trim((string)($row12['div_grade'] ?? '')) !== '');
+            if (!$valid10 || !$valid12) {
+                set_message('error', '10th and 12th Educational Qualifications (School/Board, From Year, To Year, and % Age or Div/Grade) are mandatory.');
+                redirect('admin/employment_applications/edit/' . $user_id);
+                return;
+            }
+        }
+
+        $bank_name               = trim((string)$this->input->post('bank_name', true));
+        $bank_branch_name        = trim((string)$this->input->post('bank_branch_name', true));
+        $bank_account_holder     = trim((string)$this->input->post('bank_account_holder_name', true));
+        $bank_account_number     = trim((string)$this->input->post('bank_account_number', true));
+        $bank_ifsc_code          = strtoupper(trim((string)$this->input->post('bank_ifsc_code', true)));
+        $bank_account_type       = trim((string)$this->input->post('bank_account_type', true)) ?: 'Savings';
+
         $fresher_exp_post = $this->input->post('fresher_experience', true);
         $total_exp_post   = $this->input->post('total_experience_years', true);
         $dom_post         = $this->input->post('date_of_marriage', true);
@@ -350,6 +506,13 @@ class Employment_applications extends Admin_Controller
             'pan_card_doc'              => $doc_paths['pan_card_doc'],
             'driving_license_doc'       => $doc_paths['driving_license_doc'],
             'signature_doc'             => $doc_paths['signature_doc'],
+            'bank_name'                 => $bank_name,
+            'bank_branch_name'          => $bank_branch_name,
+            'bank_account_holder_name'  => $bank_account_holder,
+            'bank_account_number'       => $bank_account_number,
+            'bank_ifsc_code'            => $bank_ifsc_code,
+            'bank_account_type'         => $bank_account_type,
+            'bank_passbook_doc'         => $doc_paths['bank_passbook_doc'],
             'educational_qualifications'=> json_encode($edu_arr),
             'professional_references'   => json_encode($ref_arr),
             'family_details'            => json_encode($fam_arr),
@@ -398,6 +561,16 @@ class Employment_applications extends Admin_Controller
             $this->db->where('user_id', $user_id)->update('tbl_account_details', $acc_updates);
         }
 
+        sync_employment_bank_to_tbl_employee_bank(
+            $user_id,
+            $bank_name,
+            $bank_branch_name,
+            $bank_account_holder,
+            $bank_account_number,
+            $bank_ifsc_code,
+            $bank_account_type
+        );
+
         set_message('success', 'Employment Application form saved successfully!');
         redirect('admin/employment_applications/view/' . $user_id);
     }
@@ -430,6 +603,16 @@ class Employment_applications extends Admin_Controller
         if (!empty($acc_updates)) {
             $this->db->where('user_id', $user_id)->update('tbl_account_details', $acc_updates);
         }
+
+        sync_employment_bank_to_tbl_employee_bank(
+            $user_id,
+            $form->bank_name ?? '',
+            $form->bank_branch_name ?? '',
+            $form->bank_account_holder_name ?? '',
+            $form->bank_account_number ?? '',
+            $form->bank_ifsc_code ?? '',
+            $form->bank_account_type ?? 'Savings'
+        );
 
         set_message('success', 'Employment Application & KYC has been VERIFIED and APPROVED successfully.');
         $ref = $this->input->server('HTTP_REFERER');

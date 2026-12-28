@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronDown,
   ChevronRight,
-  LogOut,
   User,
   Clock,
   Users,
@@ -41,7 +40,6 @@ interface HeaderBarProps {
   onSync?: () => void;
   isSyncing?: boolean;
   currentUser?: string;
-  onLogout?: () => void;
   onNotificationClick?: () => void;
   onMarkAttendance?: () => void;
   onOpenProfile?: () => void;
@@ -68,7 +66,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onOpenFilter,
   activeFilterCount = 0,
   currentUser,
-  onLogout,
   onNotificationClick,
   onMarkAttendance,
   onOpenProfile,
@@ -312,18 +309,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 <div className="w-6 h-6 rounded-md bg-gradient-to-br from-amber-400 to-amber-600 text-zinc-950 flex items-center justify-center font-bold text-xs shadow-xs">
                   {currentUser ? currentUser.charAt(0).toUpperCase() : <User className="w-3.5 h-3.5" />}
                 </div>
-              </button>
-            )}
-
-            {onLogout && (
-              <button
-                type="button"
-                onClick={onLogout}
-                className="min-w-[38px] min-h-[38px] p-2 rounded-lg bg-zinc-900 hover:bg-rose-950/40 text-zinc-300 hover:text-rose-400 transition-colors cursor-pointer border border-zinc-800 flex items-center justify-center"
-                title="Logout"
-                aria-label="Logout"
-              >
-                <LogOut className="w-4 h-4 text-rose-400" />
               </button>
             )}
           </div>

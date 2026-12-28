@@ -85,12 +85,31 @@
                             <?php } ?>
 
                         </div>
-                        <?php if (!empty($created) || !empty($edited)) { ?>
+                        <?php if (!empty($created) || !empty($edited)) {
+                            $active_session_code = !empty($session) ? (string)$session : '';
+                            $active_session_info = function_exists('get_pricing_session_info')
+                                ? get_pricing_session_info($active_session_code)
+                                : array('code' => $active_session_code, 'label' => ($active_session_code !== '' ? 'Session ' . $active_session_code : 'Default / Base Price'), 'financial_year' => '');
+                        ?>
 
                             <input type="hidden" name="proposal_id" id="proposal_id" value="<?= $proposal_id ?? '' ?>">
                              <input type="hidden" name="client_id" id="client_id" value="<?= $client_id ?? '' ?>">
 
                         <div class="tab-pane active" id="new">
+                            <div class="alert alert-info" style="margin: 10px 15px 15px 15px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-left: 4px solid #0284c7;">
+                                <div>
+                                    <i class="fa fa-tags"></i>
+                                    <strong>Pricing Session Used for This BOQ:</strong>
+                                    <span class="label label-primary" style="font-size: 12px; padding: 4px 9px; margin-left: 4px;">
+                                        <?= html_escape($active_session_info['label']) ?>
+                                    </span>
+                                    <?php if (!empty($active_session_info['code']) && $active_session_info['code'] !== '0') { ?>
+                                        <span class="text-muted" style="font-size: 12px; margin-left: 6px;">
+                                            (Session Code: <strong><?= html_escape($active_session_info['code']) ?></strong><?= !empty($active_session_info['financial_year']) ? ' &bull; FY ' . html_escape($active_session_info['financial_year']) : '' ?>)
+                                        </span>
+                                    <?php } ?>
+                                </div>
+                            </div>
                             <div class="row mb-lg invoice proposal-template">
                                 <div class="col-sm-6 col-xs-12 br pv">
                                  
@@ -116,6 +135,12 @@ if (!empty($ref_no)) {
                                             name="reference_no">
                                             </div>
 
+                                        </div>
+                                        <div class="form-group">
+                                            <label class="col-lg-3 control-label">Session Price</label>
+                                            <div class="col-lg-7">
+                                                <input type="text" class="form-control" readonly value="<?= html_escape($active_session_info['label'] . ((!empty($active_session_info['code']) && $active_session_info['code'] !== '0') ? ' (' . $active_session_info['code'] . ')' : '')) ?>" style="background-color: #eff6ff; font-weight: 600; color: #1e3a8a;">
+                                            </div>
                                         </div>
 
                                         

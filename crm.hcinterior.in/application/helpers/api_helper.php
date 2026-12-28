@@ -324,6 +324,13 @@ function ensure_application_form_table()
       `pan_card_doc` varchar(255) DEFAULT '',
       `driving_license_doc` varchar(255) DEFAULT '',
       `signature_doc` varchar(255) DEFAULT '',
+      `bank_name` varchar(200) DEFAULT '',
+      `bank_branch_name` varchar(200) DEFAULT '',
+      `bank_account_holder_name` varchar(200) DEFAULT '',
+      `bank_account_number` varchar(100) DEFAULT '',
+      `bank_ifsc_code` varchar(50) DEFAULT '',
+      `bank_account_type` varchar(50) DEFAULT 'Savings',
+      `bank_passbook_doc` varchar(255) DEFAULT '',
       `educational_qualifications` longtext DEFAULT NULL,
       `professional_references` longtext DEFAULT NULL,
       `family_details` longtext DEFAULT NULL,
@@ -354,6 +361,13 @@ function ensure_application_form_table()
         'permanent_city'    => "varchar(100) DEFAULT '' AFTER `permanent_area`",
         'permanent_pincode' => "varchar(20) DEFAULT '' AFTER `permanent_city`",
         'permanent_state'   => "varchar(100) DEFAULT '' AFTER `permanent_pincode`",
+        'bank_name'                => "varchar(200) DEFAULT '' AFTER `signature_doc`",
+        'bank_branch_name'         => "varchar(200) DEFAULT '' AFTER `bank_name`",
+        'bank_account_holder_name' => "varchar(200) DEFAULT '' AFTER `bank_branch_name`",
+        'bank_account_number'      => "varchar(100) DEFAULT '' AFTER `bank_account_holder_name`",
+        'bank_ifsc_code'           => "varchar(50) DEFAULT '' AFTER `bank_account_number`",
+        'bank_account_type'        => "varchar(50) DEFAULT 'Savings' AFTER `bank_ifsc_code`",
+        'bank_passbook_doc'        => "varchar(255) DEFAULT '' AFTER `bank_account_type`",
     ];
     foreach ($address_cols as $col_name => $col_def) {
         if (!$CI->db->field_exists($col_name, 'tbl_employee_application_form')) {
@@ -433,4 +447,161 @@ function ensure_application_form_table()
             }
         }
     } catch (Exception $e) {}
+}
+
+/**
+ * Normalize Educational / Professional Qualification rows so 10th and 12th mandatory
+ * rows always appear first in canonical order followed by additional qualifications.
+ *
+ * @param array $raw_edu
+ * @return array
+ */
+function normalize_employment_education_rows($raw_edu)
+{
+    $make_row = function ($level, $e = [], $is_mandatory = false) {
+        $inst = trim((string)($e['institution'] ?? ($e['school_college'] ?? '')));
+        $from = trim((string)($e['from_year'] ?? ($e['from_period'] ?? '')));
+        $to   = trim((string)($e['to_year'] ?? ($e['to_period'] ?? '')));
+        $div  = trim((string)($e['div_grade'] ?? ($e['division_grade'] ?? '')));
+        $pct  = trim((string)($e['percentage'] ?? ''));
+        $subj = trim((string)($e['subjects'] ?? ''));
+        $dist = trim((string)($e['distinctions'] ?? ($e['scholarships_distinctions'] ?? '')));
+        return [
+            'level'          => $level,
+            'is_mandatory'   => $is_mandatory,
+            'institution'    => $inst,
+            'school_college' => $inst,
+            'from_year'      => $from,
+            'from_period'    => $from,
+            'to_year'        => $to,
+            'to_period'      => $to,
+            'div_grade'      => $div,
+            'division_grade' => $div,
+            'percentage'     => $pct,
+            'subjects'       => $subj,
+            'distinctions'   => $dist,
+        ];
+    };
+
+    $row10 = $make_row('10th', [], true);
+    $row12 = $make_row('12th', [], true);
+    $has10 = false;
+    $has12 = false;
+    $extra = [];
+
+    if (is_array($raw_edu)) {
+        foreach ($raw_edu as $e) {
+            if (!is_array($e)) {
+                continue;
+            }
+            $raw_lvl = trim((string)($e['level'] ?? ($e['qualification'] ?? '')));
+            $norm_lvl = strtolower(preg_replace('/\s+/', '', $raw_lvl));
+            $inst = trim((string)($e['institution'] ?? ($e['school_college'] ?? '')));
+            $from = trim((string)($e['from_year'] ?? ($e['from_period'] ?? '')));
+            $to   = trim((string)($e['to_year'] ?? ($e['to_period'] ?? '')));
+            $div  = trim((string)($e['div_grade'] ?? ($e['division_grade'] ?? '')));
+            $pct  = trim((string)($e['percentage'] ?? ''));
+            $subj = trim((string)($e['subjects'] ?? ''));
+
+            if (!$has10 && in_array($norm_lvl, ['10th', '10', 'ssc', 'matric', 'class10', 'class10th', 'highschool'], true)) {
+                $row10 = $make_row('10th', $e, true);
+                $has10 = true;
+                continue;
+            }
+            if (!$has12 && in_array($norm_lvl, ['12th', '12', 'hsc', 'intermediate', 'class12', 'class12th', 'seniorsecondary'], true)) {
+                $row12 = $make_row('12th', $e, true);
+                $has12 = true;
+                continue;
+            }
+
+            // Skip completely blank legacy placeholder rows
+            if ($inst === '' && $from === '' && $to === '' && $div === '' && $pct === '' && $subj === '' && $raw_lvl === '') {
+                continue;
+            }
+
+            $extra[] = $make_row($raw_lvl !== '' ? $raw_lvl : 'Other / Higher', $e, false);
+        }
+    }
+
+    return array_merge([$row10, $row12], $extra);
+}
+
+/**
+ * Resolve effective bank details for an employee by merging tbl_employee_application_form and tbl_employee_bank.
+ *
+ * @param object|null $form
+ * @param object|null $bank_row
+ * @param string $fallback_holder_name
+ * @return array
+ */
+function resolve_employment_bank_details($form, $bank_row, $fallback_holder_name = '')
+{
+    $bank_name   = trim((string)($form->bank_name ?? ''));
+    $branch_name = trim((string)($form->bank_branch_name ?? ''));
+    $holder_name = trim((string)($form->bank_account_holder_name ?? ''));
+    $acct_num    = trim((string)($form->bank_account_number ?? ''));
+    $ifsc_code   = strtoupper(trim((string)($form->bank_ifsc_code ?? '')));
+    $acct_type   = trim((string)($form->bank_account_type ?? ''));
+    $passbook    = trim((string)($form->bank_passbook_doc ?? ''));
+
+    if (!empty($bank_row)) {
+        if ($bank_name === '' && !empty($bank_row->bank_name)) $bank_name = trim((string)$bank_row->bank_name);
+        if ($branch_name === '' && !empty($bank_row->branch_name)) $branch_name = trim((string)$bank_row->branch_name);
+        if ($holder_name === '' && !empty($bank_row->account_name)) $holder_name = trim((string)$bank_row->account_name);
+        if ($acct_num === '' && !empty($bank_row->account_number)) $acct_num = trim((string)$bank_row->account_number);
+        if ($ifsc_code === '' && !empty($bank_row->routing_number)) $ifsc_code = strtoupper(trim((string)$bank_row->routing_number));
+        if ($acct_type === '' && !empty($bank_row->type_of_account)) $acct_type = ucfirst(trim((string)$bank_row->type_of_account));
+    }
+    if ($holder_name === '' && $fallback_holder_name !== '') {
+        $holder_name = trim((string)$fallback_holder_name);
+    }
+    if ($acct_type === '') {
+        $acct_type = 'Savings';
+    }
+
+    return [
+        'bank_name'                => $bank_name,
+        'bank_branch_name'         => $branch_name,
+        'bank_account_holder_name' => $holder_name,
+        'bank_account_number'      => $acct_num,
+        'bank_ifsc_code'           => $ifsc_code,
+        'bank_account_type'        => $acct_type,
+        'bank_passbook_doc'        => $passbook,
+    ];
+}
+
+/**
+ * Sync bank details saved in employment application into tbl_employee_bank for payroll and employee profile consistency.
+ */
+function sync_employment_bank_to_tbl_employee_bank($user_id, $bank_name, $branch_name, $holder_name, $acct_num, $ifsc_code, $acct_type)
+{
+    $CI =& get_instance();
+    $user_id = (int)$user_id;
+    $bank_name   = trim((string)$bank_name);
+    $branch_name = trim((string)$branch_name);
+    $holder_name = trim((string)$holder_name);
+    $acct_num    = trim((string)$acct_num);
+    $ifsc_code   = strtoupper(trim((string)$ifsc_code));
+    $acct_type   = trim((string)$acct_type);
+
+    if ($user_id <= 0 || ($bank_name === '' && $acct_num === '' && $ifsc_code === '')) {
+        return;
+    }
+
+    $sync_row = [
+        'user_id'         => $user_id,
+        'bank_name'       => $bank_name,
+        'branch_name'     => $branch_name,
+        'account_name'    => $holder_name,
+        'account_number'  => $acct_num,
+        'routing_number'  => $ifsc_code,
+        'type_of_account' => strtolower($acct_type ?: 'savings'),
+    ];
+
+    $existing = $CI->db->where('user_id', $user_id)->order_by('employee_bank_id', 'ASC')->get('tbl_employee_bank')->row();
+    if (!empty($existing)) {
+        $CI->db->where('employee_bank_id', (int)$existing->employee_bank_id)->update('tbl_employee_bank', $sync_row);
+    } else {
+        $CI->db->insert('tbl_employee_bank', $sync_row);
+    }
 }

@@ -76,6 +76,53 @@
 .lp-table th.no-sort, .lp-table td:last-child {
     white-space: nowrap !important;
 }
+.lp-lead-row {
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+    border-top: 1px solid #e2e8f0;
+}
+.lp-lead-row:hover {
+    background-color: #f1f5f9 !important;
+}
+.lp-lead-row.is-expanded {
+    background-color: #eff6ff !important;
+}
+.lp-chevron {
+    transition: transform 0.2s ease;
+    display: inline-block;
+}
+.lp-lead-row.is-expanded .lp-chevron {
+    transform: rotate(90deg);
+}
+.lp-accordion-detail-row > td {
+    padding: 0 !important;
+    background: #f8fafc !important;
+    border-top: none !important;
+    border-bottom: 2px solid #cbd5e1 !important;
+}
+.lp-subtable-wrap {
+    padding: 12px 16px 14px 44px;
+    background: #f8fafc;
+}
+.lp-subtable {
+    margin-bottom: 0 !important;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+}
+.lp-subtable thead th {
+    background: #f1f5f9 !important;
+    color: #475569 !important;
+    font-size: 11px !important;
+    text-transform: uppercase;
+    padding: 8px 10px !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+}
+.lp-subtable tbody td {
+    font-size: 12px !important;
+    padding: 9px 10px !important;
+    vertical-align: middle !important;
+}
 
 .lead-avatar-circle {
     width: 36px;
@@ -148,6 +195,23 @@
         </p>
     </div>
     <div class="col-md-4 col-sm-4 text-right" style="padding-top: 5px;">
+        <?php
+        $scope_mode = $scope_ctx['scope_mode'] ?? (!empty($is_scoped_user) ? 'self' : 'all');
+        $scope_label = $scope_ctx['scope_label'] ?? ($scope_mode === 'all' ? 'All Leads' : 'My Added Payments Only');
+        ?>
+        <?php if ($scope_mode === 'dept_head') { ?>
+            <span class="badge bg-purple" style="font-size: 11px; padding: 6px 10px; border-radius: 12px; margin-right: 4px; background-color: #7c3aed;" title="Department Head: Showing payments entered by your department team">
+                <i class="fa fa-sitemap"></i> <?= htmlspecialchars($scope_label) ?>
+            </span>
+        <?php } elseif ($scope_mode !== 'all') { ?>
+            <span class="badge bg-info" style="font-size: 11px; padding: 6px 10px; border-radius: 12px; margin-right: 4px;" title="Showing only payment records added by you">
+                <i class="fa fa-user"></i> <?= htmlspecialchars($scope_label) ?>
+            </span>
+        <?php } else { ?>
+            <span class="badge bg-gray" style="font-size: 11px; padding: 6px 10px; border-radius: 12px; margin-right: 4px;">
+                <i class="fa fa-globe"></i> All Payments
+            </span>
+        <?php } ?>
         <span class="badge bg-primary" style="font-size: 12px; padding: 6px 12px; border-radius: 12px;">
             <i class="fa fa-users"></i> <?= count($leads_with_payments) ?> Leads With Payments
         </span>
@@ -277,15 +341,21 @@
 <div class="panel panel-custom" style="border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.05);">
     <div class="panel-heading" style="border-bottom: 1px solid #e2e8f0; background: #ffffff; padding: 16px 20px;">
         <div class="row">
-            <div class="col-md-7">
+            <div class="col-md-6">
                 <h4 class="panel-title" style="font-weight: 700; color: #1e293b; margin: 0; display: inline-block;">
                     <i class="fa fa-list-alt text-primary" style="margin-right: 6px;"></i> All Lead Payments
                 </h4>
                 <span class="text-muted" style="font-size: 12px; margin-left: 10px;">
-                    Showing <?= count($payments) ?> payment record(s)
+                    Showing <?= count($grouped_leads ?? array()) ?> lead(s) (<?= count($payments) ?> payment record(s))
                 </span>
             </div>
-            <div class="col-md-5 text-right">
+            <div class="col-md-6 text-right">
+                <?php if (!empty($grouped_leads) && count($grouped_leads) > 0) { ?>
+                    <button type="button" class="btn btn-xs btn-default" id="btn_toggle_all_lead_accordions" data-expanded="<?= count($grouped_leads) === 1 ? '1' : '0' ?>" style="font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 12px; margin-right: 6px;">
+                        <i class="fa <?= count($grouped_leads) === 1 ? 'fa-compress' : 'fa-expand' ?>"></i>
+                        <span><?= count($grouped_leads) === 1 ? 'Collapse All' : 'Expand All' ?></span>
+                    </button>
+                <?php } ?>
                 <!-- Status pill indicators -->
                 <a href="<?= base_url('admin/lead_payments?status=all') ?>" class="btn btn-xs <?= $filters['status'] == 'all' ? 'btn-primary' : 'btn-default' ?>" style="font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 12px;">All</a>
                 <a href="<?= base_url('admin/lead_payments?status=pending') ?>" class="btn btn-xs <?= $filters['status'] == 'pending' ? 'btn-warning' : 'btn-default' ?>" style="font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 12px;">Pending (<?= $global_kpi->total_pending_count ?? 0 ?>)</a>
@@ -297,179 +367,313 @@
 
     <div class="panel-body" style="padding: 0;">
         <div class="table-responsive">
-            <table class="table table-hover lp-table dataTable" id="lead_payments_table" style="width: 100%; margin: 0;">
+            <table class="table table-hover lp-table" id="lead_payments_table" style="width: 100%; margin: 0;">
                 <thead>
                     <tr>
-                        <th style="width: 35px;" class="text-center">#</th>
+                        <th style="width: 48px;" class="text-center">#</th>
                         <th>Lead / Client Details</th>
-                        <th style="width: 160px;">Advance Received</th>
-                        <th style="width: 80px;" class="text-center">Receipt</th>
-                        <th style="width: 110px;" class="text-center">Status</th>
-                        <th style="width: 130px;">Recorded By</th>
-                        <th style="width: 130px;" class="text-right no-sort">Actions</th>
+                        <th style="width: 200px;">Total Advance &amp; BOQ</th>
+                        <th style="width: 130px;" class="text-center">Payments</th>
+                        <th style="width: 160px;" class="text-center">Status Summary</th>
+                        <th style="width: 140px;">Latest Activity</th>
+                        <th style="width: 220px;" class="text-right no-sort">Invoice &amp; Actions</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if (!empty($payments)) {
+                    <?php if (!empty($grouped_leads)) {
                         $sn = 1;
-                        foreach ($payments as $p) {
-                            $client_display = !empty($p->contact_name) ? $p->contact_name : (!empty($p->lead_name) ? $p->lead_name : 'Lead #' . $p->lead_id);
-                            $initial = strtoupper(substr($client_display, 0, 1));
-                            $percent = ($p->boq_amount > 0) ? round(($p->advance_payment / $p->boq_amount) * 100, 1) : 0;
-
-                            $receipt_data = null;
-                            if (!empty($p->payment_file)) {
-                                $receipt_data = json_decode($p->payment_file, true);
-                                if (!is_array($receipt_data)) {
-                                    $receipt_data = array('path' => $p->payment_file, 'fileName' => basename($p->payment_file));
-                                }
-                            }
-                            $is_approved = ($p->status === 'approved');
-                            $is_rejected = ($p->status === 'rejected');
-                            $row_class = $is_approved ? '' : ($is_rejected ? 'danger' : 'warning');
-                            $row_style = $is_approved ? '' : ($is_rejected ? 'background-color: #fef2f2;' : 'background-color: #fffdf5;');
+                        $auto_expand_single = (count($grouped_leads) === 1 || !empty($filters['lead_id']));
+                        foreach ($grouped_leads as $g) {
+                            $initial = strtoupper(substr($g->display_name, 0, 1));
+                            $summary_advance = ($g->total_active_advance > 0 || ($g->approved_count + $g->pending_count) > 0)
+                                ? $g->total_active_advance
+                                : $g->total_all_advance;
+                            $percent = ($g->boq_amount > 0) ? round(($summary_advance / $g->boq_amount) * 100, 1) : 0;
+                            $acc_id = 'lead_payments_acc_' . $g->lead_id;
                     ?>
-                        <tr id="payment_row_<?= $p->id ?>" class="<?= $row_class ?>" style="<?= $row_style ?>">
-                            <!-- Row Number -->
-                            <td class="text-center font-bold text-muted"><?= $sn++ ?></td>
+                        <tr id="lead_group_<?= $g->lead_id ?>" class="lp-lead-row <?= $auto_expand_single ? 'is-expanded' : '' ?>" data-target="#<?= $acc_id ?>">
+                            <!-- Expand Chevron + Serial -->
+                            <td class="text-center">
+                                <button type="button" class="btn btn-xs btn-default lp-accordion-toggle" data-target="#<?= $acc_id ?>" title="Expand / Collapse Payments" style="border-radius: 50%; width: 24px; height: 24px; padding: 0; line-height: 22px;">
+                                    <i class="fa fa-chevron-right lp-chevron" style="font-size: 10px;"></i>
+                                </button>
+                                <div class="text-muted" style="font-size: 10px; margin-top: 2px;">#<?= $sn++ ?></div>
+                            </td>
 
-                            <!-- Lead & Client Info (Crystal Clear UI) -->
+                            <!-- Lead & Client Details -->
                             <td>
                                 <div style="display: flex; align-items: center;">
-                                    <div class="lead-avatar-circle" style="<?= $is_rejected ? 'background: linear-gradient(135deg, #ef4444, #b91c1c);' : '' ?>">
-                                        <?= $initial ?>
-                                    </div>
+                                    <div class="lead-avatar-circle"><?= $initial ?></div>
                                     <div>
                                         <div style="font-weight: 700; color: #0f172a; font-size: 14px;">
-                                            <?= htmlspecialchars($client_display) ?>
+                                            <?= htmlspecialchars($g->display_name) ?>
                                         </div>
                                         <div style="margin-top: 2px;">
-                                            <a href="<?= base_url('admin/leads/leads_details/' . $p->lead_id . '/payment') ?>" target="_blank" class="badge bg-primary" title="Open Lead Payment Tab" style="font-size: 10px; font-weight: 600; text-decoration: none;">
-                                                <i class="fa fa-rocket"></i> Lead #<?= $p->lead_id ?>
+                                            <a href="<?= base_url('admin/leads/leads_details/' . $g->lead_id . '/payment') ?>" target="_blank" class="badge bg-primary" title="Open Lead Payment Tab" style="font-size: 10px; font-weight: 600; text-decoration: none;">
+                                                <i class="fa fa-rocket"></i> Lead #<?= $g->lead_id ?>
                                             </a>
-                                            <?php if (!empty($p->lead_status)) { ?>
-                                                <span class="badge bg-gray" style="font-size: 10px;"><?= htmlspecialchars($p->lead_status) ?></span>
+                                            <?php if (!empty($g->lead_status)) { ?>
+                                                <span class="badge bg-gray" style="font-size: 10px;"><?= htmlspecialchars($g->lead_status) ?></span>
                                             <?php } ?>
                                         </div>
                                         <div style="font-size: 11px; color: #64748b; margin-top: 3px;">
-                                            <?php if (!empty($p->mobile) || !empty($p->phone)) { ?>
-                                                <i class="fa fa-phone text-muted"></i> <?= htmlspecialchars($p->mobile ?: $p->phone) ?>
+                                            <?php if (!empty($g->mobile) || !empty($g->phone)) { ?>
+                                                <i class="fa fa-phone text-muted"></i> <?= htmlspecialchars($g->mobile ?: $g->phone) ?>
                                             <?php } ?>
-                                            <?php if (!empty($p->city)) { ?>
-                                                &nbsp;•&nbsp;<i class="fa fa-map-marker text-muted"></i> <?= htmlspecialchars($p->city) ?>
+                                            <?php if (!empty($g->city)) { ?>
+                                                &nbsp;&bull;&nbsp;<i class="fa fa-map-marker text-muted"></i> <?= htmlspecialchars($g->city) ?>
+                                            <?php } ?>
+                                            <?php if (!empty($g->email)) { ?>
+                                                <div style="font-size: 10.5px; color: #475569; margin-top: 1px;">
+                                                    <i class="fa fa-envelope-o text-muted"></i> <?= htmlspecialchars($g->email) ?>
+                                                </div>
                                             <?php } ?>
                                         </div>
                                     </div>
                                 </div>
                             </td>
 
-                            <!-- Advance Received Amount -->
+                            <!-- Total Advance & BOQ -->
                             <td>
-                                <div style="font-size: 15px; font-weight: 800; color: <?= $is_rejected ? '#dc2626' : '#059669' ?>;">
-                                    ₹ <?= number_format($p->advance_payment, 2) ?>
+                                <div style="font-size: 15px; font-weight: 800; color: #059669;">
+                                    ₹ <?= number_format($summary_advance, 2) ?>
                                 </div>
                                 <div style="font-size: 11px; color: #64748b; margin-top: 2px;">
-                                    BOQ: ₹ <?= number_format($p->boq_amount, 2) ?>
+                                    BOQ: ₹ <?= number_format($g->boq_amount, 2) ?>
                                 </div>
                                 <?php if ($percent > 0) { ?>
                                     <div class="progress" style="height: 5px; margin: 4px 0 2px 0; background: #e2e8f0; border-radius: 3px;">
-                                        <div class="progress-bar <?= $is_rejected ? 'progress-bar-danger' : 'progress-bar-success' ?>" role="progressbar" style="width: <?= min(100, $percent) ?>%;"></div>
+                                        <div class="progress-bar progress-bar-success" role="progressbar" style="width: <?= min(100, $percent) ?>%;"></div>
                                     </div>
-                                    <span style="font-size: 10px; color: <?= $is_rejected ? '#dc2626' : '#059669' ?>; font-weight: 600;"><?= $percent ?>% of BOQ</span>
+                                    <span style="font-size: 10px; color: #059669; font-weight: 600;"><?= $percent ?>% of BOQ</span>
                                 <?php } ?>
-                                <div style="font-size: 11px; color: #64748b; margin-top: 3px;">
-                                    <i class="fa fa-calendar text-muted"></i> <?= !empty($p->payment_date) ? date('d M Y', strtotime($p->payment_date)) : '-' ?>
-                                </div>
                             </td>
 
-                            <!-- Receipt Slip -->
+                            <!-- Payment Count Pill -->
                             <td class="text-center">
-                                <?php if (!empty($receipt_data) && !empty($receipt_data['path'])) {
-                                    $file_ext = strtolower(pathinfo($receipt_data['path'], PATHINFO_EXTENSION));
-                                    $is_img = in_array($file_ext, array('jpg', 'jpeg', 'png', 'gif', 'webp'));
-                                ?>
-                                    <a href="<?= base_url($receipt_data['path']) ?>" target="_blank" class="btn btn-xs btn-default text-primary" title="<?= htmlspecialchars($receipt_data['fileName'] ?? 'View Receipt') ?>" style="padding: 3px 7px;">
-                                        <i class="fa <?= $is_img ? 'fa-image' : 'fa-file-pdf-o' ?>"></i> View
-                                    </a>
-                                <?php } else { ?>
-                                    <span class="text-muted">-</span>
-                                <?php } ?>
+                                <button type="button" class="btn btn-xs btn-primary lp-accordion-toggle" data-target="#<?= $acc_id ?>" style="border-radius: 12px; font-weight: 600; padding: 3px 10px;">
+                                    <i class="fa fa-list-ul"></i> <?= $g->payment_count ?> <?= $g->payment_count === 1 ? 'Payment' : 'Payments' ?>
+                                </button>
                             </td>
 
-                            <!-- Approval / Rejection Status -->
-                            <td class="text-center" id="status_cell_<?= $p->id ?>">
-                                <?php if ($is_approved) { ?>
-                                    <span class="status-badge-approved" title="Approved by <?= htmlspecialchars($p->approved_by_username ?? 'Admin') ?> on <?= !empty($p->approved_date) ? date('d M Y, h:i A', strtotime($p->approved_date)) : '' ?>">
-                                        <i class="fa fa-check-circle"></i> Approved
+                            <!-- Status Summary -->
+                            <td class="text-center">
+                                <?php if ($g->approved_count > 0) { ?>
+                                    <span class="status-badge-approved" style="margin: 1px;">
+                                        <i class="fa fa-check-circle"></i> <?= $g->approved_count ?> Approved
                                     </span>
-                                    <?php if (!empty($p->approved_by_username)) { ?>
-                                        <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-                                            by <?= htmlspecialchars($p->approved_by_username) ?>
-                                        </div>
-                                    <?php } ?>
-                                <?php } elseif ($is_rejected) { ?>
-                                    <span class="status-badge-rejected" title="Reason: <?= htmlspecialchars($p->rejection_reason ?? '') ?>">
-                                        <i class="fa fa-times-circle"></i> Rejected
+                                <?php } ?>
+                                <?php if ($g->pending_count > 0) { ?>
+                                    <span class="status-badge-pending" style="margin: 1px;">
+                                        <i class="fa fa-clock-o"></i> <?= $g->pending_count ?> Pending
                                     </span>
-                                    <?php if (!empty($p->rejected_by_username)) { ?>
-                                        <div style="font-size: 10px; color: #dc2626; margin-top: 2px;">
-                                            by <?= htmlspecialchars($p->rejected_by_username) ?>
-                                        </div>
-                                    <?php } ?>
-                                <?php } else { ?>
-                                    <span class="status-badge-pending">
-                                        <i class="fa fa-clock-o"></i> Pending
+                                <?php } ?>
+                                <?php if ($g->rejected_count > 0) { ?>
+                                    <span class="status-badge-rejected" style="margin: 1px;">
+                                        <i class="fa fa-times-circle"></i> <?= $g->rejected_count ?> Rejected
                                     </span>
                                 <?php } ?>
                             </td>
 
-                            <!-- Recorded By & Date -->
+                            <!-- Latest Activity Date -->
                             <td>
                                 <div style="font-size: 11px; color: #334155;">
-                                    <i class="fa fa-user text-muted"></i> <?= htmlspecialchars(!empty($p->created_by_username) ? $p->created_by_username : 'System') ?>
+                                    <i class="fa fa-calendar text-muted"></i>
+                                    <?= !empty($g->latest_payment_date) ? date('d M Y', strtotime($g->latest_payment_date)) : '-' ?>
                                 </div>
                                 <div style="font-size: 10px; color: #94a3b8; margin-top: 2px;">
-                                    <i class="fa fa-clock-o"></i> <?= !empty($p->createdate) ? date('d M Y, h:i A', strtotime($p->createdate)) : '-' ?>
+                                    <i class="fa fa-clock-o"></i>
+                                    <?= !empty($g->latest_createdate) ? date('d M Y, h:i A', strtotime($g->latest_createdate)) : '-' ?>
                                 </div>
                             </td>
 
-                            <!-- Actions -->
+                            <!-- Lead Header Actions (Expand, Invoice PDF, Email, Jump to Lead) -->
                             <td class="text-right" style="white-space: nowrap;">
-                                <!-- View Details Modal Button -->
-                                <button type="button" class="btn btn-xs btn-info btn-view-payment" data-id="<?= $p->id ?>" title="View Complete Details">
-                                    <i class="fa fa-eye"></i> View
+                                <a href="<?= base_url('admin/lead_payments/lead_invoice_pdf/' . $g->lead_id) ?>" target="_blank" class="btn btn-xs btn-danger" title="View Consolidated Lead Invoice PDF">
+                                    <i class="fa fa-file-pdf-o"></i> Invoice PDF
+                                </a>
+                                <button type="button"
+                                    class="btn btn-xs btn-primary btn-send-receipt-email"
+                                    data-lead-id="<?= $g->lead_id ?>"
+                                    data-email="<?= htmlspecialchars($g->email ?? '') ?>"
+                                    data-name="<?= htmlspecialchars($g->display_name) ?>"
+                                    data-amount="₹ <?= number_format($summary_advance, 2) ?>"
+                                    title="Send Lead Invoice Receipt Email">
+                                    <i class="fa fa-envelope"></i> Email
                                 </button>
-
-                                <!-- Approve / Reject / Revert Actions -->
-                                <?php if ($can_approve) { ?>
-                                    <?php if ($p->status === 'pending') { ?>
-                                        <button type="button" class="btn btn-xs btn-success btn-approve-payment" data-id="<?= $p->id ?>" data-amount="₹ <?= number_format($p->advance_payment, 2) ?>" data-lead="<?= htmlspecialchars($client_display) ?>" title="Approve Payment">
-                                            <i class="fa fa-check"></i> Approve
-                                        </button>
-                                        <button type="button" class="btn btn-xs btn-danger btn-open-reject-modal" data-id="<?= $p->id ?>" data-amount="₹ <?= number_format($p->advance_payment, 2) ?>" data-lead="<?= htmlspecialchars($client_display) ?>" title="Reject Payment">
-                                            <i class="fa fa-times"></i> Reject
-                                        </button>
-                                    <?php } elseif ($is_approved) { ?>
-                                        <button type="button" class="btn btn-xs btn-default text-warning btn-unapprove-payment" data-id="<?= $p->id ?>" title="Revert to Pending">
-                                            <i class="fa fa-undo"></i>
-                                        </button>
-                                        <button type="button" class="btn btn-xs btn-danger btn-open-reject-modal" data-id="<?= $p->id ?>" data-amount="₹ <?= number_format($p->advance_payment, 2) ?>" data-lead="<?= htmlspecialchars($client_display) ?>" title="Reject Payment">
-                                            <i class="fa fa-times"></i> Reject
-                                        </button>
-                                    <?php } elseif ($is_rejected) { ?>
-                                        <button type="button" class="btn btn-xs btn-default text-warning btn-unapprove-payment" data-id="<?= $p->id ?>" title="Revert to Pending">
-                                            <i class="fa fa-undo"></i> Revert
-                                        </button>
-                                        <button type="button" class="btn btn-xs btn-success btn-approve-payment" data-id="<?= $p->id ?>" data-amount="₹ <?= number_format($p->advance_payment, 2) ?>" data-lead="<?= htmlspecialchars($client_display) ?>" title="Approve Payment">
-                                            <i class="fa fa-check"></i> Approve
-                                        </button>
-                                    <?php } ?>
-                                <?php } ?>
-
-                                <!-- Jump to Lead details payment tab -->
-                                <a href="<?= base_url('admin/leads/leads_details/' . $p->lead_id . '/payment') ?>" target="_blank" class="btn btn-xs btn-default text-muted" title="Open Lead Details Page">
+                                <a href="<?= base_url('admin/leads/leads_details/' . $g->lead_id . '/payment') ?>" target="_blank" class="btn btn-xs btn-default text-muted" title="Open Lead Payment Tab">
                                     <i class="fa fa-external-link"></i>
                                 </a>
+                            </td>
+                        </tr>
+
+                        <!-- ACCORDION CHILD ROW: ALL PAYMENTS FOR THIS LEAD -->
+                        <tr id="<?= $acc_id ?>" class="lp-accordion-detail-row" style="<?= $auto_expand_single ? '' : 'display: none;' ?>">
+                            <td colspan="7">
+                                <div class="lp-subtable-wrap">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                                        <div style="font-size: 12px; font-weight: 700; color: #1e293b;">
+                                            <i class="fa fa-credit-card text-primary"></i>
+                                            Payment History for <?= htmlspecialchars($g->display_name) ?> (Lead #<?= $g->lead_id ?>)
+                                        </div>
+                                        <div style="font-size: 11px; color: #64748b;">
+                                            Approved: <strong class="text-success">₹ <?= number_format($g->total_approved_advance, 2) ?></strong>
+                                            &nbsp;|&nbsp; Pending: <strong class="text-warning">₹ <?= number_format($g->total_pending_advance, 2) ?></strong>
+                                        </div>
+                                    </div>
+                                    <table class="table table-bordered table-condensed lp-subtable">
+                                        <thead>
+                                            <tr>
+                                                <th style="width: 35px;" class="text-center">#</th>
+                                                <th>Date &amp; Entry</th>
+                                                <th>Advance Amount</th>
+                                                <th>BOQ / Quotation</th>
+                                                <th>Method &amp; UTR #</th>
+                                                <th class="text-center">Slip</th>
+                                                <th class="text-center">Status</th>
+                                                <th>Recorded By</th>
+                                                <th class="text-right">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php
+                                            $p_sn = 1;
+                                            foreach ($g->payments as $p) {
+                                                $client_display = $g->display_name;
+                                                $percent_row = ($p->boq_amount > 0) ? round(($p->advance_payment / $p->boq_amount) * 100, 1) : 0;
+
+                                                $receipt_data = null;
+                                                if (!empty($p->payment_file)) {
+                                                    $receipt_data = json_decode($p->payment_file, true);
+                                                    if (!is_array($receipt_data)) {
+                                                        $receipt_data = array('path' => $p->payment_file, 'fileName' => basename($p->payment_file));
+                                                    }
+                                                }
+                                                $is_approved = ($p->status === 'approved');
+                                                $is_rejected = ($p->status === 'rejected');
+                                                $row_style = $is_approved ? '' : ($is_rejected ? 'background-color: #fef2f2;' : 'background-color: #fffdf5;');
+                                            ?>
+                                                <tr id="payment_row_<?= $p->id ?>" style="<?= $row_style ?>">
+                                                    <td class="text-center text-muted font-bold"><?= $p_sn++ ?></td>
+                                                    <td>
+                                                        <div style="font-weight: 600; color: #0f172a;">
+                                                            <i class="fa fa-calendar text-muted"></i>
+                                                            <?= !empty($p->payment_date) ? date('d M Y', strtotime($p->payment_date)) : '-' ?>
+                                                        </div>
+                                                        <div style="font-size: 10.5px; color: #64748b;">Entry #<?= $p->id ?></div>
+                                                    </td>
+                                                    <td>
+                                                        <div style="font-weight: 800; font-size: 13.5px; color: <?= $is_rejected ? '#dc2626' : '#059669' ?>;">
+                                                            ₹ <?= number_format($p->advance_payment, 2) ?>
+                                                        </div>
+                                                        <?php if ($percent_row > 0) { ?>
+                                                            <span style="font-size: 10px; color: <?= $is_rejected ? '#dc2626' : '#059669' ?>;"><?= $percent_row ?>% of BOQ</span>
+                                                        <?php } ?>
+                                                    </td>
+                                                    <td>
+                                                        <div>₹ <?= number_format($p->boq_amount, 2) ?></div>
+                                                        <?php if (!empty($p->proposal_ref_no)) { ?>
+                                                            <div style="font-size: 10px; color: #3b82f6;"><?= htmlspecialchars($p->proposal_ref_no) ?></div>
+                                                        <?php } ?>
+                                                    </td>
+                                                    <td>
+                                                        <div><span class="badge bg-gray" style="font-weight: 500;"><?= htmlspecialchars(!empty($p->payment_method) ? $p->payment_method : 'N/A') ?></span></div>
+                                                        <div style="font-size: 10.5px; color: #475569; margin-top: 2px;">
+                                                            <?= !empty($p->transaction_id) ? 'UTR: ' . htmlspecialchars($p->transaction_id) : '<span class="text-muted">-</span>' ?>
+                                                        </div>
+                                                    </td>
+                                                    <td class="text-center">
+                                                        <?php if (!empty($receipt_data) && !empty($receipt_data['path'])) {
+                                                            $file_ext = strtolower(pathinfo($receipt_data['path'], PATHINFO_EXTENSION));
+                                                            $is_img = in_array($file_ext, array('jpg', 'jpeg', 'png', 'gif', 'webp'));
+                                                        ?>
+                                                            <a href="<?= base_url($receipt_data['path']) ?>" target="_blank" class="btn btn-xs btn-default text-primary" title="<?= htmlspecialchars($receipt_data['fileName'] ?? 'View Receipt') ?>">
+                                                                <i class="fa <?= $is_img ? 'fa-image' : 'fa-file-pdf-o' ?>"></i> Slip
+                                                            </a>
+                                                        <?php } else { ?>
+                                                            <span class="text-muted">-</span>
+                                                        <?php } ?>
+                                                    </td>
+                                                    <td class="text-center" id="status_cell_<?= $p->id ?>">
+                                                        <?php if ($is_approved) { ?>
+                                                            <span class="status-badge-approved" title="Approved by <?= htmlspecialchars($p->approved_by_username ?? 'Admin') ?> on <?= !empty($p->approved_date) ? date('d M Y, h:i A', strtotime($p->approved_date)) : '' ?>">
+                                                                <i class="fa fa-check-circle"></i> Approved
+                                                            </span>
+                                                            <?php if (!empty($p->approved_by_username)) { ?>
+                                                                <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
+                                                                    by <?= htmlspecialchars($p->approved_by_username) ?>
+                                                                </div>
+                                                            <?php } ?>
+                                                        <?php } elseif ($is_rejected) { ?>
+                                                            <span class="status-badge-rejected" title="Reason: <?= htmlspecialchars($p->rejection_reason ?? '') ?>">
+                                                                <i class="fa fa-times-circle"></i> Rejected
+                                                            </span>
+                                                            <?php if (!empty($p->rejected_by_username)) { ?>
+                                                                <div style="font-size: 10px; color: #dc2626; margin-top: 2px;">
+                                                                    by <?= htmlspecialchars($p->rejected_by_username) ?>
+                                                                </div>
+                                                            <?php } ?>
+                                                        <?php } else { ?>
+                                                            <span class="status-badge-pending">
+                                                                <i class="fa fa-clock-o"></i> Pending
+                                                            </span>
+                                                        <?php } ?>
+                                                    </td>
+                                                    <td>
+                                                        <div style="font-size: 11px; color: #334155;">
+                                                            <i class="fa fa-user text-muted"></i> <?= htmlspecialchars(!empty($p->created_by_username) ? $p->created_by_username : 'System') ?>
+                                                        </div>
+                                                        <div style="font-size: 10px; color: #94a3b8; margin-top: 2px;">
+                                                            <?= !empty($p->createdate) ? date('d M Y, h:i A', strtotime($p->createdate)) : '-' ?>
+                                                        </div>
+                                                    </td>
+                                                    <td class="text-right" style="white-space: nowrap;">
+                                                        <button type="button" class="btn btn-xs btn-info btn-view-payment" data-id="<?= $p->id ?>" title="View Complete Details">
+                                                            <i class="fa fa-eye"></i> View
+                                                        </button>
+                                                        <a href="<?= base_url('admin/lead_payments/invoice_pdf/' . $p->id) ?>" target="_blank" class="btn btn-xs btn-danger" title="View Simple Invoice PDF">
+                                                            <i class="fa fa-file-pdf-o"></i> PDF
+                                                        </a>
+                                                        <button type="button"
+                                                            class="btn btn-xs btn-primary btn-send-receipt-email"
+                                                            data-payment-id="<?= $p->id ?>"
+                                                            data-lead-id="<?= $p->lead_id ?>"
+                                                            data-email="<?= htmlspecialchars($g->email ?? '') ?>"
+                                                            data-name="<?= htmlspecialchars($client_display) ?>"
+                                                            data-amount="₹ <?= number_format($p->advance_payment, 2) ?>"
+                                                            title="Send Receipt Email to Client">
+                                                            <i class="fa fa-envelope"></i> Email
+                                                        </button>
+                                                        <?php if ($can_approve) { ?>
+                                                            <?php if ($p->status === 'pending') { ?>
+                                                                <button type="button" class="btn btn-xs btn-success btn-approve-payment" data-id="<?= $p->id ?>" data-amount="₹ <?= number_format($p->advance_payment, 2) ?>" data-lead="<?= htmlspecialchars($client_display) ?>" title="Approve Payment">
+                                                                    <i class="fa fa-check"></i> Approve
+                                                                </button>
+                                                                <button type="button" class="btn btn-xs btn-danger btn-open-reject-modal" data-id="<?= $p->id ?>" data-amount="₹ <?= number_format($p->advance_payment, 2) ?>" data-lead="<?= htmlspecialchars($client_display) ?>" title="Reject Payment">
+                                                                    <i class="fa fa-times"></i> Reject
+                                                                </button>
+                                                            <?php } elseif ($is_approved) { ?>
+                                                                <button type="button" class="btn btn-xs btn-default text-warning btn-unapprove-payment" data-id="<?= $p->id ?>" title="Revert to Pending">
+                                                                    <i class="fa fa-undo"></i>
+                                                                </button>
+                                                                <button type="button" class="btn btn-xs btn-danger btn-open-reject-modal" data-id="<?= $p->id ?>" data-amount="₹ <?= number_format($p->advance_payment, 2) ?>" data-lead="<?= htmlspecialchars($client_display) ?>" title="Reject Payment">
+                                                                    <i class="fa fa-times"></i> Reject
+                                                                </button>
+                                                            <?php } elseif ($is_rejected) { ?>
+                                                                <button type="button" class="btn btn-xs btn-default text-warning btn-unapprove-payment" data-id="<?= $p->id ?>" title="Revert to Pending">
+                                                                    <i class="fa fa-undo"></i> Revert
+                                                                </button>
+                                                                <button type="button" class="btn btn-xs btn-success btn-approve-payment" data-id="<?= $p->id ?>" data-amount="₹ <?= number_format($p->advance_payment, 2) ?>" data-lead="<?= htmlspecialchars($client_display) ?>" title="Approve Payment">
+                                                                    <i class="fa fa-check"></i> Approve
+                                                                </button>
+                                                            <?php } ?>
+                                                        <?php } ?>
+                                                    </td>
+                                                </tr>
+                                            <?php } ?>
+                                        </tbody>
+                                    </table>
+                                </div>
                             </td>
                         </tr>
                     <?php }
@@ -608,6 +812,8 @@ $(document).ready(function() {
                     $('#modal_status_badge_footer').html(statusBadge);
 
                     var modalActions = '';
+                    modalActions += '<a href="' + d.invoice_pdf_url + '" target="_blank" class="btn btn-danger" style="margin-right: 5px;"><i class="fa fa-file-pdf-o"></i> Invoice PDF</a>';
+                    modalActions += '<button type="button" class="btn btn-primary btn-send-receipt-email" data-payment-id="' + d.id + '" data-lead-id="' + d.lead_id + '" data-email="' + $('<div>').text(d.raw_email || '').html() + '" data-name="' + $('<div>').text(d.display_name).html() + '" data-amount="₹ ' + d.advance_payment + '" style="margin-right: 5px;"><i class="fa fa-envelope"></i> Send Email</button>';
                     if (canApprove) {
                         if (!isApproved && !isRejected) {
                             modalActions += '<button type="button" class="btn btn-success btn-approve-modal-action" data-id="' + d.id + '" style="margin-right: 5px;"><i class="fa fa-check"></i> Approve Payment</button>';
@@ -887,5 +1093,50 @@ $(document).ready(function() {
             }
         });
     });
+
+    // 5. Accordion Expand / Collapse per Lead Group
+    function setAccordionState($leadRow, $detailRow, expand) {
+        if (expand) {
+            $detailRow.show();
+            $leadRow.addClass('is-expanded');
+        } else {
+            $detailRow.hide();
+            $leadRow.removeClass('is-expanded');
+        }
+    }
+
+    $(document).on('click', '.lp-accordion-toggle', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var targetSel = $(this).attr('data-target');
+        var $detailRow = $(targetSel);
+        var $leadRow = $(this).closest('tr.lp-lead-row');
+        setAccordionState($leadRow, $detailRow, !$detailRow.is(':visible'));
+    });
+
+    $(document).on('click', 'tr.lp-lead-row', function(e) {
+        if ($(e.target).closest('a, button, input, select').length) {
+            return;
+        }
+        var targetSel = $(this).attr('data-target');
+        var $detailRow = $(targetSel);
+        setAccordionState($(this), $detailRow, !$detailRow.is(':visible'));
+    });
+
+    $(document).on('click', '#btn_toggle_all_lead_accordions', function() {
+        var $btn = $(this);
+        var currentlyExpanded = $btn.attr('data-expanded') === '1';
+        var nextExpand = !currentlyExpanded;
+        $('tr.lp-lead-row').each(function() {
+            var $row = $(this);
+            var $detail = $($row.attr('data-target'));
+            setAccordionState($row, $detail, nextExpand);
+        });
+        $btn.attr('data-expanded', nextExpand ? '1' : '0');
+        $btn.find('i').removeClass('fa-expand fa-compress').addClass(nextExpand ? 'fa-compress' : 'fa-expand');
+        $btn.find('span').text(nextExpand ? 'Collapse All' : 'Expand All');
+    });
 });
 </script>
+
+<?php $this->load->view('admin/lead_payments/_send_receipt_email_modal'); ?>

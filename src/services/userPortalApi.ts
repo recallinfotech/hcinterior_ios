@@ -467,6 +467,9 @@ export interface UserFaceStatusResponse {
   all_offices?: OfficeLocationConfig[];
   client_access?: number;
   can_view_clients?: boolean;
+  is_team_leader?: boolean;
+  can_view_team_attendance?: boolean;
+  team_pending_count?: number;
   bom3_permissions?: import('../types').BOM3Permissions;
   dispatch_item_permissions?: import('../types').DispatchItemPermissions;
   tab_permissions?: import('../types').MobileTabPermissions;
@@ -616,6 +619,8 @@ export async function markFaceAttendanceApi(params: MarkFaceAttendanceParams): P
 }
 
 export interface EducationRow {
+  level?: string;
+  is_mandatory?: boolean;
   school_college: string;
   from_period: string;
   to_period: string;
@@ -699,6 +704,14 @@ export interface EmploymentApplicationData {
   driving_license_url?: string;
   signature_doc?: string;
   signature_url?: string;
+  bank_name?: string;
+  bank_branch_name?: string;
+  bank_account_holder_name?: string;
+  bank_account_number?: string;
+  bank_ifsc_code?: string;
+  bank_account_type?: string;
+  bank_passbook_doc?: string;
+  bank_passbook_url?: string;
   educational_qualifications?: EducationRow[] | string;
   professional_references?: ReferenceRow[] | string;
   family_details?: FamilyRow[] | string;
@@ -823,4 +836,157 @@ export async function getEmployeeSalarySlipsApi(token?: string, userId?: string 
 
   return res || { status: false, count: 0, data: [], message: 'Could not load salary slips' };
 }
+
+export interface TeamDepartmentOption {
+  departments_id: number;
+  deptname: string;
+}
+
+export interface TeamAttendanceMember {
+  user_id: number;
+  attendance_id: number | null;
+  fullname: string;
+  emp_code: string;
+  deptname: string;
+  designations: string;
+  avatar: string | null;
+  photo: string | null;
+  status: 'present' | 'pending' | 'absent' | 'leave';
+  status_code: number;
+  status_label: string;
+  clockin_time: string;
+  clockout_time: string;
+  work_duration: string;
+  lat: string;
+  lng: string;
+  address: string;
+  distance: string;
+  maps_url: string;
+  is_inside_geo: number | null;
+  can_approve: boolean;
+}
+
+export interface TeamPendingAttendance {
+  attendance_id: number;
+  user_id: number;
+  fullname: string;
+  emp_code: string;
+  deptname: string;
+  designations: string;
+  avatar: string | null;
+  photo: string | null;
+  date: string;
+  clockin: string;
+  clockout: string;
+  lat: string;
+  lng: string;
+  location: string;
+  distance: string;
+  maps_url: string;
+  comments: string;
+}
+
+export interface TeamLeaveApplication {
+  leave_application_id: number;
+  user_id: number;
+  fullname: string;
+  emp_code: string;
+  deptname: string;
+  designations: string;
+  avatar: string | null;
+  leave_category_id: number;
+  category_name: string;
+  leave_type: string;
+  leave_start_date: string;
+  leave_end_date: string;
+  hours: string;
+  duration_label: string;
+  reason: string;
+  application_status: number;
+  status_text: string;
+  comments: string;
+  approved_by_name: string;
+  application_date: string;
+  can_act: boolean;
+}
+
+export interface TeamAttendanceResponse {
+  status: boolean;
+  message?: string;
+  selected_date: string;
+  selected_dept_id: number;
+  is_admin: boolean;
+  available_departments: TeamDepartmentOption[];
+  summary: {
+    total_members: number;
+    present: number;
+    pending: number;
+    absent: number;
+    leave: number;
+    pending_leaves: number;
+  };
+  attendance_data: TeamAttendanceMember[];
+  pending_approvals: TeamPendingAttendance[];
+  team_leaves: TeamLeaveApplication[];
+}
+
+export async function getTeamAttendanceApi(
+  token: string,
+  params?: { date?: string; department_id?: string | number }
+): Promise<TeamAttendanceResponse | null> {
+  const effectiveToken = token || getStoredAuthToken();
+  if (!effectiveToken) return null;
+
+  const qp = new URLSearchParams();
+  if (params?.date) qp.append('date', params.date);
+  if (params?.department_id) qp.append('department_id', String(params.department_id));
+
+  const queryStr = qp.toString();
+  return requestApi<TeamAttendanceResponse>(
+    `/mobileapi/Client/get_team_attendance${queryStr ? `?${queryStr}` : ''}`,
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${effectiveToken}` },
+    }
+  );
+}
+
+export async function teamAttendanceActionApi(
+  token: string,
+  payload: { attendance_id: number; action: 'approve' | 'reject' }
+): Promise<{ status: boolean; attendance_status?: number; message: string }> {
+  const effectiveToken = token || getStoredAuthToken();
+  const res = await requestApi<{ status: boolean; attendance_status?: number; message: string }>(
+    '/mobileapi/Client/team_attendance_action',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${effectiveToken}`,
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  return res || { status: false, message: 'Failed to update attendance status.' };
+}
+
+export async function teamLeaveActionApi(
+  token: string,
+  payload: { leave_application_id: number; action: 'approve' | 'reject'; comment?: string }
+): Promise<{ status: boolean; application_status?: number; status_text?: string; message: string }> {
+  const effectiveToken = token || getStoredAuthToken();
+  const res = await requestApi<{ status: boolean; application_status?: number; status_text?: string; message: string }>(
+    '/mobileapi/Client/team_leave_action',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${effectiveToken}`,
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  return res || { status: false, message: 'Failed to update leave status.' };
+}
+
 

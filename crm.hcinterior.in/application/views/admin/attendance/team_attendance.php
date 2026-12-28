@@ -99,7 +99,7 @@
 
                 <!-- Summary Cards Row -->
                 <div class="row">
-                    <div class="col-md-2 col-sm-4 col-xs-6" style="width: 20%;">
+                    <div class="col-md-2 col-sm-4 col-xs-6">
                         <div class="att-card card-total">
                             <div>
                                 <div class="att-count"><?= $summary['total_members'] ?></div>
@@ -108,7 +108,7 @@
                             <div class="att-icon"><i class="fa fa-users"></i></div>
                         </div>
                     </div>
-                    <div class="col-md-2 col-sm-4 col-xs-6" style="width: 20%;">
+                    <div class="col-md-2 col-sm-4 col-xs-6">
                         <div class="att-card card-present">
                             <div>
                                 <div class="att-count"><?= $summary['present'] ?></div>
@@ -117,16 +117,16 @@
                             <div class="att-icon"><i class="fa fa-check-circle"></i></div>
                         </div>
                     </div>
-                    <div class="col-md-2 col-sm-4 col-xs-6" style="width: 20%;">
+                    <div class="col-md-2 col-sm-4 col-xs-6">
                         <div class="att-card card-pending" style="cursor: pointer;" onclick="$('a[href=\'#tab_pending_approvals\']').tab('show');">
                             <div>
                                 <div class="att-count" id="summary_pending_count"><?= $summary['pending'] ?></div>
-                                <div class="att-label">Out of Range Pending</div>
+                                <div class="att-label">Out of Range</div>
                             </div>
                             <div class="att-icon"><i class="fa fa-clock-o"></i></div>
                         </div>
                     </div>
-                    <div class="col-md-2 col-sm-4 col-xs-6" style="width: 20%;">
+                    <div class="col-md-2 col-sm-4 col-xs-6">
                         <div class="att-card card-absent">
                             <div>
                                 <div class="att-count"><?= $summary['absent'] ?></div>
@@ -135,7 +135,7 @@
                             <div class="att-icon"><i class="fa fa-times-circle"></i></div>
                         </div>
                     </div>
-                    <div class="col-md-2 col-sm-4 col-xs-6" style="width: 20%;">
+                    <div class="col-md-2 col-sm-4 col-xs-6">
                         <div class="att-card card-leave">
                             <div>
                                 <div class="att-count"><?= $summary['leave'] ?></div>
@@ -144,28 +144,44 @@
                             <div class="att-icon"><i class="fa fa-calendar-minus-o"></i></div>
                         </div>
                     </div>
+                    <div class="col-md-2 col-sm-4 col-xs-6">
+                        <div class="att-card" style="background: linear-gradient(135deg, #16a085, #1abc9c); cursor: pointer;" onclick="$('a[href=\'#tab_team_leaves\']').tab('show');">
+                            <div>
+                                <div class="att-count" id="summary_pending_leaves_count"><?= (int)($pending_leave_count ?? 0) ?></div>
+                                <div class="att-label">Leave Requests</div>
+                            </div>
+                            <div class="att-icon"><i class="fa fa-envelope-o"></i></div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Tabs -->
+                <?php $cur_tab = !empty($active_tab) ? $active_tab : 'daily'; ?>
                 <div class="nav-tabs-custom" style="margin-top: 10px;">
                     <ul class="nav nav-tabs">
-                        <li class="active">
+                        <li class="<?= ($cur_tab !== 'pending' && $cur_tab !== 'leaves') ? 'active' : '' ?>">
                             <a href="#tab_daily_attendance" data-toggle="tab">
                                 <i class="fa fa-list text-primary"></i> <strong>Team Attendance Sheet</strong>
                                 <span class="badge" style="background: #3498db; margin-left: 4px;"><?= count($attendance_data) ?></span>
                             </a>
                         </li>
-                        <li>
+                        <li class="<?= ($cur_tab === 'pending') ? 'active' : '' ?>">
                             <a href="#tab_pending_approvals" data-toggle="tab">
                                 <i class="fa fa-map-marker text-danger"></i> <strong>Out-of-Range Approvals</strong>
                                 <span class="badge" style="background: #e67e22; margin-left: 4px;" id="badge_pending_approvals"><?= $pending_count ?></span>
+                            </a>
+                        </li>
+                        <li class="<?= ($cur_tab === 'leaves') ? 'active' : '' ?>">
+                            <a href="#tab_team_leaves" data-toggle="tab">
+                                <i class="fa fa-calendar-check-o text-success"></i> <strong>Team Leave Requests</strong>
+                                <span class="badge" style="background: #16a085; margin-left: 4px;" id="badge_pending_leaves"><?= (int)($pending_leave_count ?? 0) ?></span>
                             </a>
                         </li>
                     </ul>
 
                     <div class="tab-content" style="padding-top: 20px;">
                         <!-- TAB 1: Daily Attendance Sheet -->
-                        <div class="tab-pane active" id="tab_daily_attendance">
+                        <div class="tab-pane <?= ($cur_tab !== 'pending' && $cur_tab !== 'leaves') ? 'active' : '' ?>" id="tab_daily_attendance">
                             <?php if (empty($attendance_data)): ?>
                                 <div class="alert alert-info">
                                     <i class="fa fa-info-circle"></i> No employees found in your department.
@@ -257,7 +273,7 @@
                         </div>
 
                         <!-- TAB 2: Out-of-Range Approvals -->
-                        <div class="tab-pane" id="tab_pending_approvals">
+                        <div class="tab-pane <?= ($cur_tab === 'pending') ? 'active' : '' ?>" id="tab_pending_approvals">
                             <div class="alert alert-warning" style="margin-bottom: 20px;">
                                 <i class="fa fa-exclamation-triangle"></i>
                                 <strong>Out-of-Range Attendance Queue:</strong> Employees marked below clocked in from outside the designated office boundary. As Department Head, you can review their location, punch photo, and approve or reject their attendance.
@@ -340,6 +356,94 @@
                                                                 <i class="fa fa-times"></i> Reject (Absent)
                                                             </button>
                                                         </div>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        <?php endif; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- TAB 3: Team Leave Requests -->
+                        <div class="tab-pane <?= ($cur_tab === 'leaves') ? 'active' : '' ?>" id="tab_team_leaves">
+                            <div class="alert alert-info" style="margin-bottom: 18px;">
+                                <i class="fa fa-calendar-check-o"></i>
+                                <strong>Team Leave Requests:</strong> Review and approve or reject leave applications submitted by your team members.
+                            </div>
+
+                            <div class="table-responsive">
+                                <table class="table table-bordered table-striped table-hover table-team<?= !empty($team_leaves) ? ' dataTable' : '' ?>" id="team_leaves_table">
+                                    <thead>
+                                        <tr>
+                                            <th>Employee</th>
+                                            <th>Department</th>
+                                            <th>Leave Category</th>
+                                            <th>Dates &amp; Type</th>
+                                            <th>Reason</th>
+                                            <th>Status &amp; Remarks</th>
+                                            <th style="width: 150px;" class="text-center">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php if (empty($team_leaves)): ?>
+                                            <tr>
+                                                <td colspan="7" class="text-center text-muted" style="padding: 25px;">
+                                                    No leave applications found for your team.
+                                                </td>
+                                            </tr>
+                                        <?php else: ?>
+                                            <?php foreach ($team_leaves as $lv):
+                                                $lstat = (int)$lv->application_status;
+                                                $slabel = $lstat === 2 ? 'Approved' : ($lstat === 3 ? 'Rejected' : 'Pending');
+                                                $sclass = $lstat === 2 ? 'label-success' : ($lstat === 3 ? 'label-danger' : 'label-warning');
+                                                $startFmt = !empty($lv->leave_start_date) ? date('d M Y', strtotime($lv->leave_start_date)) : '-';
+                                                $endFmt = (!empty($lv->leave_end_date) && $lv->leave_end_date !== $lv->leave_start_date) ? date('d M Y', strtotime($lv->leave_end_date)) : '';
+                                                $canAct = ((int)$lv->user_id !== (int)$this->session->userdata('user_id'));
+                                            ?>
+                                                <tr id="team_leave_row_<?= (int)$lv->leave_application_id ?>">
+                                                    <td>
+                                                        <strong><?= htmlspecialchars($lv->fullname ?: ('User #' . $lv->user_id)) ?></strong>
+                                                        <br><small class="text-muted"><?= htmlspecialchars($lv->emp_code ?: ($lv->employment_id ?: '')) ?></small>
+                                                    </td>
+                                                    <td>
+                                                        <span class="label label-default"><?= htmlspecialchars($lv->deptname ?: '-') ?></span>
+                                                        <?php if (!empty($lv->designations)): ?>
+                                                            <br><small class="text-muted"><?= htmlspecialchars($lv->designations) ?></small>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td><strong><?= htmlspecialchars($lv->leave_category ?: 'Leave') ?></strong></td>
+                                                    <td>
+                                                        <strong><?= $startFmt ?></strong><?= $endFmt ? ' - ' . $endFmt : '' ?>
+                                                        <br><small class="text-muted"><?= htmlspecialchars(ucwords(str_replace('_', ' ', (string)$lv->leave_type))) ?><?= !empty($lv->hours) ? ' (' . htmlspecialchars($lv->hours) . 'h)' : '' ?></small>
+                                                    </td>
+                                                    <td><small><?= nl2br(htmlspecialchars((string)($lv->reason ?? '-'))) ?></small></td>
+                                                    <td>
+                                                        <span class="label <?= $sclass ?>" style="font-size:11px; padding:4px 8px;"><?= $slabel ?></span>
+                                                        <?php if (!empty($lv->approved_by_name)): ?>
+                                                            <br><small class="text-muted">By: <?= htmlspecialchars($lv->approved_by_name) ?></small>
+                                                        <?php endif; ?>
+                                                        <?php if (!empty($lv->comments)): ?>
+                                                            <br><small class="text-muted">Note: <?= htmlspecialchars($lv->comments) ?></small>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="text-center">
+                                                        <?php if ($canAct): ?>
+                                                            <div class="btn-group-vertical" style="width: 100%;">
+                                                                <?php if ($lstat !== 2): ?>
+                                                                    <button type="button" class="btn btn-success btn-xs" style="margin-bottom: 4px;" onclick="handleTeamLeaveAction(<?= (int)$lv->leave_application_id ?>, 2, this)">
+                                                                        <i class="fa fa-check"></i> Approve
+                                                                    </button>
+                                                                <?php endif; ?>
+                                                                <?php if ($lstat !== 3): ?>
+                                                                    <button type="button" class="btn btn-danger btn-xs" onclick="handleTeamLeaveAction(<?= (int)$lv->leave_application_id ?>, 3, this)">
+                                                                        <i class="fa fa-times"></i> Reject
+                                                                    </button>
+                                                                <?php endif; ?>
+                                                            </div>
+                                                        <?php else: ?>
+                                                            <span class="text-muted">Self</span>
+                                                        <?php endif; ?>
                                                     </td>
                                                 </tr>
                                             <?php endforeach; ?>
@@ -478,6 +582,47 @@ function updateBadgeCount(delta) {
     var next = Math.max(0, cur + delta);
     $('#badge_pending_approvals').text(next);
     $('#summary_pending_count').text(next);
+}
+
+function handleTeamLeaveAction(leaveId, targetStatus, btn) {
+    var actionWord = (targetStatus === 2) ? 'Approve' : 'Reject';
+    var comment = window.prompt(actionWord + ' Leave Application? Optional remark/comment:', '');
+    if (comment === null) {
+        return;
+    }
+    var $btn = $(btn);
+    var origHtml = $btn.html();
+    $btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Processing...');
+
+    $.ajax({
+        url: '<?= base_url("admin/attendance/team_leave_action") ?>',
+        type: 'POST',
+        data: { leave_application_id: leaveId, status: targetStatus, comment: comment },
+        dataType: 'json',
+        success: function(res) {
+            if (res.status === 'success') {
+                if (typeof toastr !== 'undefined') {
+                    toastr.success(res.message);
+                } else {
+                    alert(res.message);
+                }
+                setTimeout(function() {
+                    window.location.href = '<?= base_url("admin/attendance/team_attendance?tab=leaves") ?>';
+                }, 700);
+            } else {
+                if (typeof toastr !== 'undefined') {
+                    toastr.error(res.message);
+                } else {
+                    alert(res.message);
+                }
+                $btn.prop('disabled', false).html(origHtml);
+            }
+        },
+        error: function() {
+            alert('Failed to connect to server. Please try again.');
+            $btn.prop('disabled', false).html(origHtml);
+        }
+    });
 }
 </script>
 

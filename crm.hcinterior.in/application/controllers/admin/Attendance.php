@@ -296,37 +296,10 @@ class Attendance extends Admin_Controller
      */
     public function get_team_user_ids_for_head($head_user_id)
     {
-        $dept_ids = $this->db->select('departments_id')
-            ->where('department_head_id', $head_user_id)
-            ->get('tbl_departments')->result_array();
-        if (empty($dept_ids)) {
-            return [];
+        if (function_exists('get_team_leader_member_ids')) {
+            return get_team_leader_member_ids($head_user_id, null, false);
         }
-        $dept_ids_arr = array_column($dept_ids, 'departments_id');
-
-        $users = $this->db->select('u.user_id')
-            ->from('tbl_users u')
-            ->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'left')
-            ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left')
-            ->where_in('des.departments_id', $dept_ids_arr)
-            ->where('u.activated', 1)
-            ->where('u.banned', 0)
-            ->where('u.role_id !=', 2)
-            ->get()->result_array();
-
-        $ids = array_column($users, 'user_id');
-
-        // Include direct reporting subordinates if mapped
-        $reps = $this->db->select('user_id')
-            ->where('reporting_to', $head_user_id)
-            ->or_where('team_leader_id', $head_user_id)
-            ->get('tbl_account_details')->result_array();
-        if (!empty($reps)) {
-            $rep_ids = array_column($reps, 'user_id');
-            $ids = array_unique(array_merge($ids, $rep_ids));
-        }
-
-        return array_map('intval', $ids);
+        return [];
     }
 
     /**
@@ -334,15 +307,14 @@ class Attendance extends Admin_Controller
      */
     public function can_user_manage_employee_attendance($manager_user_id, $target_user_id)
     {
-        if (empty($manager_user_id) || empty($target_user_id)) {
-            return false;
+        if (function_exists('can_leader_manage_employee')) {
+            return can_leader_manage_employee($manager_user_id, $target_user_id);
         }
-        $team_ids = $this->get_team_user_ids_for_head($manager_user_id);
-        return in_array((int)$target_user_id, $team_ids);
+        return false;
     }
 
     /**
-     * My Team Attendance - For Department Heads & Admins
+     * My Team Attendance - For Department Heads, Team Leaders & Admins
      */
     public function team_attendance()
     {
@@ -350,20 +322,22 @@ class Attendance extends Admin_Controller
 
         $admin = admin();
         $user_type = $this->session->userdata('user_type');
-        $logged_user_id = $this->session->userdata('user_id');
+        $logged_user_id = (int)$this->session->userdata('user_id');
 
-        // Check if user is department head
-        $dept_records = $this->db->where('department_head_id', $logged_user_id)->get('tbl_departments')->result();
+        $is_admin = (!empty($admin) || (int)$user_type === 1);
+        $dept_records = get_team_leader_departments($logged_user_id);
         $is_dept_head = !empty($dept_records);
+        $is_team_leader = is_team_leader_user($logged_user_id);
 
-        if (empty($admin) && $user_type != 1 && !$is_dept_head) {
-            set_message('error', 'Access denied. Only Department Heads and Admins can view Team Attendance.');
+        if (!$is_admin && !$is_team_leader) {
+            set_message('error', 'Access denied. Only Team Leaders, Department Heads and Admins can view Team Attendance.');
             redirect('admin/attendance/my_attendance');
         }
 
         $data['title'] = (lang('my_team_attendance') && lang('my_team_attendance') !== 'my_team_attendance') ? lang('my_team_attendance') : 'My Team Attendance';
-        $data['is_dept_head'] = $is_dept_head;
-        $data['is_admin'] = (!empty($admin) || $user_type == 1);
+        $data['is_dept_head'] = $is_dept_head || $is_team_leader;
+        $data['is_admin'] = $is_admin;
+        $data['active_tab'] = $this->input->get('tab', TRUE) ?: 'daily';
 
         // Date filter (defaults to today)
         $selected_date = $this->input->get('date', TRUE) ?: date('Y-m-d');
@@ -374,7 +348,7 @@ class Attendance extends Admin_Controller
         $data['selected_dept_id'] = $selected_dept_id;
 
         // Available departments for this viewer
-        if (!empty($admin) || $user_type == 1) {
+        if ($is_admin) {
             $data['available_departments'] = $this->db->order_by('deptname', 'ASC')->get('tbl_departments')->result();
         } else {
             $data['available_departments'] = $dept_records;
@@ -391,20 +365,36 @@ class Attendance extends Admin_Controller
         }
         $data['target_dept_ids'] = $target_dept_ids;
 
-        // Fetch team members
+        // Fetch team members (supports Admins, Dept Heads, and direct team_leader_id / reporting_to subordinates)
         $team_members = [];
-        if (!empty($target_dept_ids)) {
+        if ($is_admin) {
             $this->db->select('u.user_id, u.username, u.email, ad.fullname, ad.employment_id, ad.emp_code, ad.avatar, ad.mobile, des.designations, dep.deptname, dep.departments_id');
             $this->db->from('tbl_users u');
             $this->db->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'left');
             $this->db->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left');
             $this->db->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left');
-            $this->db->where_in('dep.departments_id', $target_dept_ids);
+            if (!empty($target_dept_ids)) {
+                $this->db->where_in('dep.departments_id', $target_dept_ids);
+            }
             $this->db->where('u.activated', 1);
             $this->db->where('u.banned', 0);
             $this->db->where('u.role_id !=', 2);
             $this->db->order_by('ad.fullname', 'ASC');
             $team_members = $this->db->get()->result();
+        } else {
+            $scoped_ids = get_team_leader_member_ids($logged_user_id, $selected_dept_id ?: null, false);
+            if (!empty($scoped_ids)) {
+                $this->db->select('u.user_id, u.username, u.email, ad.fullname, ad.employment_id, ad.emp_code, ad.avatar, ad.mobile, des.designations, dep.deptname, dep.departments_id');
+                $this->db->from('tbl_users u');
+                $this->db->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'left');
+                $this->db->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left');
+                $this->db->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left');
+                $this->db->where_in('u.user_id', $scoped_ids);
+                $this->db->where('u.activated', 1);
+                $this->db->where('u.banned', 0);
+                $this->db->order_by('ad.fullname', 'ASC');
+                $team_members = $this->db->get()->result();
+            }
         }
         $data['team_members'] = $team_members;
 
@@ -601,8 +591,54 @@ class Attendance extends Admin_Controller
         $data['pending_approvals'] = $pending_approvals;
         $data['pending_count'] = count($pending_approvals);
 
+        // Fetch team leave requests for this Team Leader / Department Head / Admin
+        $team_leaves = [];
+        $pending_leave_count = 0;
+        if (!empty($team_user_ids)) {
+            $this->db->select('la.*, ad.fullname, ad.employment_id, ad.emp_code, ad.avatar, des.designations, dep.deptname, lc.leave_category, ap_ad.fullname AS approved_by_name');
+            $this->db->from('tbl_leave_application la');
+            $this->db->join('tbl_account_details ad', 'ad.user_id = la.user_id', 'left');
+            $this->db->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left');
+            $this->db->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left');
+            $this->db->join('tbl_leave_category lc', 'lc.leave_category_id = la.leave_category_id', 'left');
+            $this->db->join('tbl_account_details ap_ad', 'ap_ad.user_id = la.approve_by', 'left');
+            $this->db->where_in('la.user_id', $team_user_ids);
+            $this->db->order_by('FIELD(la.application_status, 1, 2, 3), la.leave_application_id DESC', '', false);
+            $this->db->limit(150);
+            $team_leaves = $this->db->get()->result();
+            foreach ($team_leaves as $tl) {
+                if ((int)$tl->application_status === 1) {
+                    $pending_leave_count++;
+                }
+            }
+        }
+        $summary['pending_leaves'] = $pending_leave_count;
+        $data['summary'] = $summary;
+        $data['team_leaves'] = $team_leaves;
+        $data['pending_leave_count'] = $pending_leave_count;
+
         $data['subview'] = $this->load->view('admin/attendance/team_attendance', $data, TRUE);
         $this->load->view('admin/_layout_main', $data);
+    }
+
+    /**
+     * Approve / Reject a Team Member Leave Application from Team Attendance
+     */
+    public function team_leave_action()
+    {
+        header('Content-Type: application/json');
+        $leave_id = (int)$this->input->post('leave_application_id', TRUE);
+        $status   = (int)$this->input->post('status', TRUE);
+        $comment  = trim((string)$this->input->post('comment', TRUE));
+        $actor_id = (int)$this->session->userdata('user_id');
+
+        $res = validate_and_apply_leave_status_change($leave_id, $status, $actor_id, $comment);
+        echo json_encode([
+            'status'             => !empty($res['ok']) ? 'success' : 'error',
+            'message'            => $res['message'] ?? 'Operation failed.',
+            'application_status' => $res['application_status'] ?? null,
+        ]);
+        exit();
     }
 
     public function get_user_attendance_calendar($user_id = null)
@@ -3154,6 +3190,19 @@ class Attendance extends Admin_Controller
         $user_info = $this->db->where('user_id', $att->user_id)->get('tbl_account_details')->row();
         $emp_name = !empty($user_info->fullname) ? $user_info->fullname : 'Employee';
 
+        if ((int)$att->user_id !== (int)$logged_user_id) {
+            $att_msg = 'Attendance for ' . $att->date_in . ' has been Approved (Present)';
+            add_notification([
+                'to_user_id'   => (int)$att->user_id,
+                'from_user_id' => (int)$logged_user_id,
+                'description'  => $att_msg,
+                'icon'         => 'check-circle',
+                'link'         => 'admin/attendance/my_attendance',
+                'value'        => $att_msg,
+            ]);
+            show_notification([(int)$att->user_id]);
+        }
+
         echo json_encode(array(
             'status' => 'success',
             'message' => 'Attendance for ' . $emp_name . ' on ' . $att->date_in . ' has been APPROVED as Present!'
@@ -3179,7 +3228,7 @@ class Attendance extends Admin_Controller
 
         $is_authorized = (!empty($admin) || $user_type == 1 || $this->can_user_manage_employee_attendance($logged_user_id, $att->user_id));
         if (!$is_authorized) {
-            echo json_encode(array('status' => 'error', 'message' => 'Unauthorized action. Only Admin or Department Head can reject.'));
+            echo json_encode(array('status' => 'error', 'message' => 'Unauthorized action. Only Admin or Team Leader can reject.'));
             exit();
         }
 
@@ -3189,6 +3238,19 @@ class Attendance extends Admin_Controller
 
         $user_info = $this->db->where('user_id', $att->user_id)->get('tbl_account_details')->row();
         $emp_name = !empty($user_info->fullname) ? $user_info->fullname : 'Employee';
+
+        if ((int)$att->user_id !== (int)$logged_user_id) {
+            $att_msg = 'Attendance for ' . $att->date_in . ' has been Rejected (Absent)';
+            add_notification([
+                'to_user_id'   => (int)$att->user_id,
+                'from_user_id' => (int)$logged_user_id,
+                'description'  => $att_msg,
+                'icon'         => 'times-circle',
+                'link'         => 'admin/attendance/my_attendance',
+                'value'        => $att_msg,
+            ]);
+            show_notification([(int)$att->user_id]);
+        }
 
         echo json_encode(array(
             'status' => 'success',

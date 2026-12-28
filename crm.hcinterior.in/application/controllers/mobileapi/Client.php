@@ -13555,24 +13555,50 @@ class Client extends CI_Controller
             exit();
         }
 
+        $this->load->helper('admin_helper');
+        $validation_err = validate_leave_balance_and_overlap($user_id, $start_date, $end_date, $leave_cat_id);
+        if (!empty($validation_err)) {
+            echo json_encode(['status' => false, 'message' => $validation_err]);
+            exit();
+        }
+
         $data = [
-            'user_id'            => $user_id,
+            'user_id'            => (int)$user_id,
             'leave_category_id'  => $leave_cat_id,
             'leave_type'         => $leave_type,
             'leave_start_date'   => $start_date,
-            'leave_end_date'     => $end_date,
+            'leave_end_date'     => ($leave_type === 'multiple_days') ? $end_date : $start_date,
             'reason'             => $reason,
             'application_status' => 1, // Pending
-            'view_status'        => 2
+            'view_status'        => 2,
+            'application_date'   => date('Y-m-d H:i:s'),
         ];
 
         $this->db->insert('tbl_leave_application', $data);
-        $app_id = $this->db->insert_id();
+        $app_id = (int)$this->db->insert_id();
+
+        // Log activity & send Email + CRM Bell Notification + Mobile Push to Team Leaders / Department Heads
+        if ($app_id > 0) {
+            $emp_acc  = $this->db->where('user_id', (int)$user_id)->get('tbl_account_details')->row();
+            $cat_row  = $this->db->where('leave_category_id', $leave_cat_id)->get('tbl_leave_category')->row();
+            $emp_nm   = !empty($emp_acc->fullname) ? $emp_acc->fullname : ('User #' . $user_id);
+            $cat_nm   = !empty($cat_row->leave_category) ? $cat_row->leave_category : 'Leave';
+            $this->db->insert('tbl_activities', [
+                'user'            => (int)$user_id,
+                'module'          => 'leave_management',
+                'module_field_id' => $app_id,
+                'activity'        => 'activity_leave_save',
+                'icon'            => 'fa-ticket',
+                'value1'          => $emp_nm . ' -> ' . $cat_nm,
+                'value2'          => $start_date . ($data['leave_end_date'] !== $start_date ? ' TO ' . $data['leave_end_date'] : ''),
+            ]);
+            notify_leave_request_to_team_leaders($app_id, (int)$user_id);
+        }
 
         echo json_encode([
             'status'               => true,
             'message'              => 'Leave application submitted successfully. Pending approval.',
-            'leave_application_id' => (int)$app_id
+            'leave_application_id' => $app_id
         ]);
         exit();
     }
@@ -13808,9 +13834,27 @@ class Client extends CI_Controller
             $client_access = (int)$user_row->client_access;
         }
         $can_view_clients = ($client_access === 1);
+        $this->load->helper('admin_helper');
         $bom3_permissions = $this->_get_bom3_permissions_for_user($user_id);
         $dispatch_item_permissions = $this->_get_dispatch_item_permissions_for_user($user_id);
         $tab_permissions  = get_mobile_tab_permissions($user_id);
+
+        $is_admin_u       = (!empty($user_row) && (int)$user_row->role_id === 1);
+        $is_team_leader   = function_exists('is_team_leader_user') ? is_team_leader_user((int)$user_id) : false;
+        $can_view_team    = ($is_admin_u || $is_team_leader);
+        $team_pending_cnt = 0;
+        if ($can_view_team) {
+            if ($is_admin_u) {
+                $team_pending_cnt += (int)$this->db->where('attendance_status', 2)->count_all_results('tbl_attendance');
+                $team_pending_cnt += (int)$this->db->where('application_status', 1)->count_all_results('tbl_leave_application');
+            } else {
+                $tl_members = function_exists('get_team_leader_member_ids') ? get_team_leader_member_ids((int)$user_id, null, false) : [];
+                if (!empty($tl_members)) {
+                    $team_pending_cnt += (int)$this->db->where('attendance_status', 2)->where_in('user_id', $tl_members)->count_all_results('tbl_attendance');
+                    $team_pending_cnt += (int)$this->db->where('application_status', 1)->where_in('user_id', $tl_members)->count_all_results('tbl_leave_application');
+                }
+            }
+        }
 
         echo json_encode([
             'status'                    => true,
@@ -13822,6 +13866,9 @@ class Client extends CI_Controller
             'can_enroll'                => $can_enroll,
             'client_access'             => $client_access,
             'can_view_clients'          => $can_view_clients,
+            'is_team_leader'            => (bool)$is_team_leader,
+            'can_view_team_attendance'  => (bool)$can_view_team,
+            'team_pending_count'        => $team_pending_cnt,
             'bom3_permissions'          => $bom3_permissions,
             'dispatch_item_permissions' => $dispatch_item_permissions,
             'tab_permissions'           => $tab_permissions,
@@ -14161,6 +14208,13 @@ class Client extends CI_Controller
         $final_att = $this->db->where('attendance_id', $attendance_id)->get('tbl_attendance')->row();
         $curr_att_status = !empty($final_att) ? (int)$final_att->attendance_status : ($is_inside_geofence ? 1 : 2);
 
+        if ($resolved_type === 'in' && $curr_att_status === 2) {
+            $this->load->helper('admin_helper');
+            if (function_exists('notify_out_of_range_attendance_to_leaders')) {
+                notify_out_of_range_attendance_to_leaders($attendance_id, (int)$user_id, $today, $address);
+            }
+        }
+
         echo json_encode([
             'status'             => true,
             'message'            => $action_message,
@@ -14203,36 +14257,25 @@ class Client extends CI_Controller
         $acc = $this->db->where('user_id', $user_id)->get('tbl_account_details')->row();
         $user_row = $this->db->where('user_id', $user_id)->get('tbl_users')->row();
 
-        // Fetch application form row
+        // Fetch application form & existing employee bank row
         $form = $this->db->where('user_id', $user_id)->get('tbl_employee_application_form')->row();
+        $bank_row = $this->db->where('user_id', $user_id)->order_by('employee_bank_id', 'ASC')->get('tbl_employee_bank')->row();
 
-        $edu_list = [];
+        $raw_edu = (!empty($form) && !empty($form->educational_qualifications))
+            ? (json_decode($form->educational_qualifications, true) ?: [])
+            : [];
+        $edu_list = normalize_employment_education_rows($raw_edu);
+        $bank_details = resolve_employment_bank_details(
+            $form,
+            $bank_row,
+            $acc->fullname ?? ($user_row->username ?? '')
+        );
+
         $ref_list = [];
         $fam_list = [];
         $exp_list = [];
 
         if (!empty($form)) {
-            if (!empty($form->educational_qualifications)) {
-                $raw_edu = json_decode($form->educational_qualifications, true) ?: [];
-                foreach ($raw_edu as $e) {
-                    $inst = trim((string)($e['institution'] ?? ($e['school_college'] ?? '')));
-                    $from = (string)($e['from_year'] ?? ($e['from_period'] ?? ''));
-                    $to = (string)($e['to_year'] ?? ($e['to_period'] ?? ''));
-                    $div = (string)($e['div_grade'] ?? ($e['division_grade'] ?? ''));
-                    $edu_list[] = [
-                        'institution'    => $inst,
-                        'school_college' => $inst,
-                        'from_year'      => $from,
-                        'from_period'    => $from,
-                        'to_year'        => $to,
-                        'to_period'      => $to,
-                        'div_grade'      => $div,
-                        'division_grade' => $div,
-                        'percentage'     => (string)($e['percentage'] ?? ''),
-                        'subjects'       => (string)($e['subjects'] ?? ''),
-                    ];
-                }
-            }
             if (!empty($form->professional_references)) {
                 $raw_ref = json_decode($form->professional_references, true) ?: [];
                 foreach ($raw_ref as $rf) {
@@ -14347,6 +14390,13 @@ class Client extends CI_Controller
             'pan_card_doc'           => !empty($form->pan_card_doc) ? base_url($form->pan_card_doc) : '',
             'driving_license_doc'    => !empty($form->driving_license_doc) ? base_url($form->driving_license_doc) : '',
             'signature_doc'          => !empty($form->signature_doc) ? base_url($form->signature_doc) : '',
+            'bank_name'                => $bank_details['bank_name'],
+            'bank_branch_name'         => $bank_details['bank_branch_name'],
+            'bank_account_holder_name' => $bank_details['bank_account_holder_name'],
+            'bank_account_number'      => $bank_details['bank_account_number'],
+            'bank_ifsc_code'           => $bank_details['bank_ifsc_code'],
+            'bank_account_type'        => $bank_details['bank_account_type'],
+            'bank_passbook_doc'        => !empty($bank_details['bank_passbook_doc']) ? base_url($bank_details['bank_passbook_doc']) : '',
             'educational_qualifications' => $edu_list,
             'professional_references'    => $ref_list,
             'family_details'             => $fam_list,
@@ -14412,6 +14462,7 @@ class Client extends CI_Controller
         $pan_doc_path = !empty($existing->pan_card_doc) ? $existing->pan_card_doc : '';
         $driving_license_doc_path = !empty($existing->driving_license_doc) ? $existing->driving_license_doc : '';
         $signature_path = !empty($existing->signature_doc) ? $existing->signature_doc : '';
+        $bank_passbook_doc_path = !empty($existing->bank_passbook_doc) ? $existing->bank_passbook_doc : '';
 
         // Helper for file / base64 save
         $save_doc = function($field_name, $json_key) use ($upload_dir, $user_id, $json_input) {
@@ -14456,6 +14507,9 @@ class Client extends CI_Controller
         $new_sig = $save_doc('signature_doc', 'signature_doc');
         if ($new_sig) $signature_path = $new_sig;
 
+        $new_bank_doc = $save_doc('bank_passbook_doc', 'bank_passbook_doc');
+        if ($new_bank_doc) $bank_passbook_doc_path = $new_bank_doc;
+
         // Structured JSON data
         $get_val = function($key, $default = '') use ($json_input) {
             $val = $this->input->get_post($key, true);
@@ -14474,20 +14528,25 @@ class Client extends CI_Controller
         };
 
         $edu_raw = $decode_arr($this->input->post('educational_qualifications', false) ?? ($json_input['educational_qualifications'] ?? []));
-        $edu_arr = [];
-        foreach ($edu_raw as $e) {
-            if (!is_array($e)) continue;
-            $inst = trim((string)($e['institution'] ?? ($e['school_college'] ?? '')));
-            if ($inst !== '') {
-                $edu_arr[] = [
-                    'institution'  => $inst,
-                    'from_year'    => (string)($e['from_year'] ?? ($e['from_period'] ?? '')),
-                    'to_year'      => (string)($e['to_year'] ?? ($e['to_period'] ?? '')),
-                    'div_grade'    => (string)($e['div_grade'] ?? ($e['division_grade'] ?? '')),
-                    'percentage'   => (string)($e['percentage'] ?? ''),
-                    'subjects'     => (string)($e['subjects'] ?? ''),
-                    'distinctions' => '',
-                ];
+        $edu_arr = normalize_employment_education_rows($edu_raw);
+
+        if ($status === 'submitted') {
+            $row10 = $edu_arr[0] ?? [];
+            $row12 = $edu_arr[1] ?? [];
+            $valid10 = trim((string)($row10['institution'] ?? '')) !== ''
+                && trim((string)($row10['from_year'] ?? '')) !== ''
+                && trim((string)($row10['to_year'] ?? '')) !== ''
+                && (trim((string)($row10['percentage'] ?? '')) !== '' || trim((string)($row10['div_grade'] ?? '')) !== '');
+            $valid12 = trim((string)($row12['institution'] ?? '')) !== ''
+                && trim((string)($row12['from_year'] ?? '')) !== ''
+                && trim((string)($row12['to_year'] ?? '')) !== ''
+                && (trim((string)($row12['percentage'] ?? '')) !== '' || trim((string)($row12['div_grade'] ?? '')) !== '');
+            if (!$valid10 || !$valid12) {
+                echo json_encode([
+                    'status'  => false,
+                    'message' => '10th and 12th Educational Qualifications (School/Board Name, From Year, To Year, and % Age or Grade) are mandatory.',
+                ]);
+                exit();
             }
         }
 
@@ -14579,6 +14638,13 @@ class Client extends CI_Controller
             'pan_card_doc'              => $pan_doc_path,
             'driving_license_doc'       => $driving_license_doc_path,
             'signature_doc'             => $signature_path,
+            'bank_name'                 => trim((string)$get_val('bank_name', $existing->bank_name ?? '')),
+            'bank_branch_name'          => trim((string)$get_val('bank_branch_name', $existing->bank_branch_name ?? '')),
+            'bank_account_holder_name'  => trim((string)$get_val('bank_account_holder_name', $existing->bank_account_holder_name ?? '')),
+            'bank_account_number'       => trim((string)$get_val('bank_account_number', $existing->bank_account_number ?? '')),
+            'bank_ifsc_code'            => strtoupper(trim((string)$get_val('bank_ifsc_code', $existing->bank_ifsc_code ?? ''))),
+            'bank_account_type'         => trim((string)$get_val('bank_account_type', $existing->bank_account_type ?? 'Savings')) ?: 'Savings',
+            'bank_passbook_doc'         => $bank_passbook_doc_path,
             'educational_qualifications'=> json_encode($edu_arr),
             'professional_references'   => json_encode($ref_arr),
             'family_details'            => json_encode($fam_arr),
@@ -14621,6 +14687,16 @@ class Client extends CI_Controller
         if (!empty($acc_updates)) {
             $this->db->where('user_id', $user_id)->update('tbl_account_details', $acc_updates);
         }
+
+        sync_employment_bank_to_tbl_employee_bank(
+            $user_id,
+            $save_data['bank_name'],
+            $save_data['bank_branch_name'],
+            $save_data['bank_account_holder_name'],
+            $save_data['bank_account_number'],
+            $save_data['bank_ifsc_code'],
+            $save_data['bank_account_type']
+        );
 
         $msg = ($status === 'submitted')
             ? 'Application form submitted successfully! Pending HR verification & approval.'
@@ -19930,6 +20006,499 @@ class Client extends CI_Controller
             'total_pages' => $total_pages,
             'can_edit'    => ($user_type === 1 || check_permission('civil_drawing_add_edit', $user_id)),
             'data'        => $data_output,
+        ]);
+    }
+
+    /**
+     * Mobile API: Team Attendance Sheet, Out-of-Range Approvals & Team Leave Requests
+     * Available to Team Leaders (department_head_id, team_leader=1, reporting_to/team_leader_id managers) & Admins.
+     */
+    public function get_team_attendance()
+    {
+        header('Content-Type: application/json');
+        $this->load->helper('api_helper');
+        $this->load->helper('admin_helper');
+
+        $user = validate_api_token();
+        $user_id = (!empty($user) && !empty($user->user_id)) ? (int)$user->user_id : (int)$this->input->get_post('user_id', true);
+        if ($user_id <= 0) {
+            $user_id = (int)$this->session->userdata('user_id');
+        }
+        if ($user_id <= 0) {
+            $this->output->set_status_header(401);
+            echo json_encode(['status' => false, 'message' => 'Authentication required']);
+            return;
+        }
+
+        $user_row = $this->db->select('user_id, role_id')->where('user_id', $user_id)->get('tbl_users')->row();
+        $is_admin = (!empty($user_row) && (int)$user_row->role_id === 1);
+        $is_leader = is_team_leader_user($user_id);
+
+        if (!$is_admin && !$is_leader) {
+            $this->output->set_status_header(403);
+            echo json_encode(['status' => false, 'message' => 'Access denied. Team Leader or Admin privileges required.']);
+            return;
+        }
+
+        $json = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($json)) {
+            $json = [];
+        }
+        $selected_date = trim((string)($json['date'] ?? $this->input->get_post('date', true) ?? ''));
+        if ($selected_date === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $selected_date)) {
+            $selected_date = date('Y-m-d');
+        }
+        $selected_dept_id = (int)($json['department_id'] ?? $this->input->get_post('department_id', true) ?? 0);
+
+        $available_departments = $is_admin
+            ? $this->db->order_by('deptname', 'ASC')->get('tbl_departments')->result()
+            : get_team_leader_departments($user_id);
+
+        $dept_list = [];
+        foreach ($available_departments as $d) {
+            $dept_list[] = [
+                'departments_id' => (int)$d->departments_id,
+                'deptname'       => (string)$d->deptname,
+            ];
+        }
+
+        $team_members = [];
+        if ($is_admin) {
+            $this->db->select('u.user_id, u.username, u.email, ad.fullname, ad.employment_id, ad.emp_code, ad.avatar, ad.mobile, des.designations, dep.deptname, dep.departments_id');
+            $this->db->from('tbl_users u');
+            $this->db->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'left');
+            $this->db->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left');
+            $this->db->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left');
+            if ($selected_dept_id > 0) {
+                $this->db->where('dep.departments_id', $selected_dept_id);
+            }
+            $this->db->where('u.activated', 1);
+            $this->db->where('u.banned', 0);
+            $this->db->where('u.role_id !=', 2);
+            $this->db->order_by('ad.fullname', 'ASC');
+            $team_members = $this->db->get()->result();
+        } else {
+            $scoped_ids = get_team_leader_member_ids($user_id, $selected_dept_id > 0 ? $selected_dept_id : null, false);
+            if (!empty($scoped_ids)) {
+                $this->db->select('u.user_id, u.username, u.email, ad.fullname, ad.employment_id, ad.emp_code, ad.avatar, ad.mobile, des.designations, dep.deptname, dep.departments_id');
+                $this->db->from('tbl_users u');
+                $this->db->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'left');
+                $this->db->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left');
+                $this->db->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left');
+                $this->db->where_in('u.user_id', $scoped_ids);
+                $this->db->where('u.activated', 1);
+                $this->db->where('u.banned', 0);
+                $this->db->order_by('ad.fullname', 'ASC');
+                $team_members = $this->db->get()->result();
+            }
+        }
+
+        $team_user_ids = [];
+        foreach ($team_members as $tm) {
+            $team_user_ids[] = (int)$tm->user_id;
+        }
+
+        $summary = [
+            'total_members'  => count($team_members),
+            'present'        => 0,
+            'pending'        => 0,
+            'absent'         => 0,
+            'leave'          => 0,
+            'pending_leaves' => 0,
+        ];
+        $attendance_data   = [];
+        $pending_approvals = [];
+        $team_leaves       = [];
+
+        $resolve_media_url = function ($raw_path) {
+            $raw = trim((string)$raw_path);
+            if ($raw === '') {
+                return null;
+            }
+            if (strpos($raw, 'data:image') === 0 || strpos($raw, 'http://') === 0 || strpos($raw, 'https://') === 0) {
+                return $raw;
+            }
+            return base_url(ltrim($raw, '/'));
+        };
+
+        if (!empty($team_user_ids)) {
+            $atts = $this->db->where_in('user_id', $team_user_ids)->where('date_in', $selected_date)->get('tbl_attendance')->result();
+            $att_by_user = [];
+            foreach ($atts as $at) {
+                $att_by_user[(int)$at->user_id] = $at;
+            }
+
+            $leaves_today = $this->db->where_in('user_id', $team_user_ids)
+                ->where('application_status', 2)
+                ->where('leave_start_date <=', $selected_date)
+                ->where('leave_end_date >=', $selected_date)
+                ->get('tbl_leave_application')
+                ->result();
+            $leave_by_user = [];
+            foreach ($leaves_today as $lv) {
+                $leave_by_user[(int)$lv->user_id] = $lv;
+            }
+
+            $face_log_by_user = [];
+            if ($this->db->table_exists('tbl_attendance_face_logs')) {
+                $flogs = $this->db->where_in('user_id', $team_user_ids)
+                    ->like('punch_time', $selected_date)
+                    ->order_by('log_id', 'DESC')
+                    ->get('tbl_attendance_face_logs')
+                    ->result();
+                foreach ($flogs as $fl) {
+                    $fuid = (int)$fl->user_id;
+                    if (!isset($face_log_by_user[$fuid])) {
+                        $face_log_by_user[$fuid] = $fl;
+                    }
+                }
+            }
+
+            foreach ($team_members as $m) {
+                $uid = (int)$m->user_id;
+                $at  = $att_by_user[$uid] ?? null;
+                $lv  = $leave_by_user[$uid] ?? null;
+                $fl  = $face_log_by_user[$uid] ?? null;
+
+                $total_seconds = 0;
+                $in_time       = null;
+                $out_time      = null;
+                $clock_first   = null;
+
+                if (!empty($at)) {
+                    $clocks = $this->db->where('attendance_id', (int)$at->attendance_id)->order_by('clock_id', 'ASC')->get('tbl_clock')->result();
+                    if (!empty($clocks)) {
+                        $clock_first = reset($clocks);
+                        $last_c      = end($clocks);
+                        $in_time     = !empty($clock_first->clockin_time) ? $clock_first->clockin_time : null;
+                        $out_time    = !empty($last_c->clockout_time) && $last_c->clockout_time !== '00:00:00' ? $last_c->clockout_time : null;
+                        foreach ($clocks as $c) {
+                            if (!empty($c->clockin_time) && !empty($c->clockout_time) && $c->clockout_time !== '00:00:00') {
+                                $total_seconds += max(0, strtotime($c->clockout_time) - strtotime($c->clockin_time));
+                            } elseif (!empty($c->clockin_time) && (empty($c->clockout_time) || $c->clockout_time === '00:00:00') && $selected_date === date('Y-m-d')) {
+                                $total_seconds += max(0, time() - strtotime($c->clockin_time));
+                            }
+                        }
+                    }
+                }
+
+                $status       = 'absent';
+                $status_code  = 0;
+                $status_label = 'Absent';
+                if (!empty($lv)) {
+                    $status       = 'leave';
+                    $status_code  = 3;
+                    $status_label = 'On Leave';
+                    $summary['leave']++;
+                } elseif (!empty($at)) {
+                    if ((int)$at->attendance_status === 1) {
+                        $status       = 'present';
+                        $status_code  = 1;
+                        $status_label = 'Present';
+                        $summary['present']++;
+                    } elseif ((int)$at->attendance_status === 2) {
+                        $status       = 'pending';
+                        $status_code  = 2;
+                        $status_label = 'Pending Approval (Out of Range)';
+                        $summary['pending']++;
+                    } else {
+                        $status       = 'absent';
+                        $status_code  = 0;
+                        $status_label = 'Absent / Rejected';
+                        $summary['absent']++;
+                    }
+                } else {
+                    $summary['absent']++;
+                }
+
+                $hours         = (int)floor($total_seconds / 3600);
+                $minutes       = (int)floor(($total_seconds % 3600) / 60);
+                $work_duration = ($hours > 0 || $minutes > 0) ? "{$hours}h {$minutes}m" : '-';
+                $lat           = !empty($fl->lat) ? (string)$fl->lat : (!empty($clock_first->latitude) ? (string)$clock_first->latitude : '');
+                $lng           = !empty($fl->lng) ? (string)$fl->lng : (!empty($clock_first->longitude) ? (string)$clock_first->longitude : '');
+                $dist          = (!empty($fl->distance_from_office) && floatval($fl->distance_from_office) < 999000) ? round(floatval($fl->distance_from_office)) . 'm' : '';
+                $raw_photo     = !empty($fl->photo_path) ? $fl->photo_path : (!empty($fl->photo_thumbnail) ? $fl->photo_thumbnail : '');
+
+                $attendance_data[] = [
+                    'user_id'       => $uid,
+                    'attendance_id' => !empty($at) ? (int)$at->attendance_id : null,
+                    'fullname'      => (string)($m->fullname ?: $m->username),
+                    'emp_code'      => (string)($m->emp_code ?: ($m->employment_id ?: $m->username)),
+                    'deptname'      => (string)($m->deptname ?: '-'),
+                    'designations'  => (string)($m->designations ?: ''),
+                    'avatar'        => $resolve_media_url($m->avatar ?? ''),
+                    'photo'         => $resolve_media_url($raw_photo),
+                    'status'        => $status,
+                    'status_code'   => $status_code,
+                    'status_label'  => $status_label,
+                    'clockin_time'  => $in_time ? date('h:i A', strtotime($in_time)) : '-',
+                    'clockout_time' => $out_time ? date('h:i A', strtotime($out_time)) : ($in_time ? 'Working' : '-'),
+                    'work_duration' => $work_duration,
+                    'lat'           => $lat,
+                    'lng'           => $lng,
+                    'address'       => (string)(!empty($fl->address) ? $fl->address : (!empty($clock_first->location) ? $clock_first->location : '')),
+                    'distance'      => $dist,
+                    'maps_url'      => ($lat !== '' && $lng !== '') ? 'https://www.google.com/maps?q=' . urlencode($lat . ',' . $lng) : '',
+                    'is_inside_geo' => isset($fl->is_inside_geofence) ? (int)$fl->is_inside_geofence : null,
+                    'can_approve'   => ($status_code === 2 && !empty($at) && $uid !== $user_id),
+                ];
+            }
+
+            // Pending out-of-range attendance approvals across all dates for this team
+            $pend_rows = $this->db->select('a.*, ad.fullname, ad.employment_id, ad.emp_code, ad.avatar, des.designations, dep.deptname')
+                ->from('tbl_attendance a')
+                ->join('tbl_account_details ad', 'ad.user_id = a.user_id', 'left')
+                ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left')
+                ->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left')
+                ->where('a.attendance_status', 2)
+                ->where_in('a.user_id', $team_user_ids)
+                ->order_by('a.date_in', 'DESC')
+                ->limit(100)
+                ->get()
+                ->result();
+
+            foreach ($pend_rows as $p) {
+                $clock    = $this->db->where('attendance_id', (int)$p->attendance_id)->order_by('clock_id', 'ASC')->get('tbl_clock')->row();
+                $face_log = $this->db->table_exists('tbl_attendance_face_logs')
+                    ? $this->db->where('attendance_id', (int)$p->attendance_id)->order_by('log_id', 'DESC')->get('tbl_attendance_face_logs')->row()
+                    : null;
+                $lat  = (!empty($clock->latitude)) ? (string)$clock->latitude : (!empty($face_log->lat) ? (string)$face_log->lat : '');
+                $lng  = (!empty($clock->longitude)) ? (string)$clock->longitude : (!empty($face_log->lng) ? (string)$face_log->lng : '');
+                $loc  = (!empty($clock->location)) ? (string)$clock->location : (!empty($face_log->address) ? (string)$face_log->address : '');
+                $dist = (!empty($face_log->distance_from_office) && floatval($face_log->distance_from_office) < 999000) ? round(floatval($face_log->distance_from_office)) . 'm' : '';
+                $p_raw = (!empty($face_log->photo_path)) ? $face_log->photo_path : (!empty($face_log->photo_thumbnail) ? $face_log->photo_thumbnail : '');
+
+                $pending_approvals[] = [
+                    'attendance_id' => (int)$p->attendance_id,
+                    'user_id'       => (int)$p->user_id,
+                    'fullname'      => (string)($p->fullname ?: 'Employee #' . $p->user_id),
+                    'emp_code'      => (string)($p->emp_code ?: ($p->employment_id ?: '')),
+                    'deptname'      => (string)($p->deptname ?: '-'),
+                    'designations'  => (string)($p->designations ?: ''),
+                    'avatar'        => $resolve_media_url($p->avatar ?? ''),
+                    'photo'         => $resolve_media_url($p_raw),
+                    'date'          => (string)$p->date_in,
+                    'clockin'       => (!empty($clock->clockin_time)) ? date('h:i A', strtotime($clock->clockin_time)) : '-',
+                    'clockout'      => (!empty($clock->clockout_time) && $clock->clockout_time !== '00:00:00') ? date('h:i A', strtotime($clock->clockout_time)) : '-',
+                    'lat'           => $lat,
+                    'lng'           => $lng,
+                    'location'      => $loc,
+                    'distance'      => $dist,
+                    'maps_url'      => ($lat !== '' && $lng !== '') ? 'https://www.google.com/maps?q=' . urlencode($lat . ',' . $lng) : '',
+                    'comments'      => !empty($clock->comments) ? (string)$clock->comments : '',
+                ];
+            }
+
+            // Team leave requests (Pending first, then recent)
+            $leave_rows = $this->db->select('la.*, ad.fullname, ad.employment_id, ad.emp_code, ad.avatar, des.designations, dep.deptname, lc.leave_category, ap_ad.fullname AS approved_by_name')
+                ->from('tbl_leave_application la')
+                ->join('tbl_account_details ad', 'ad.user_id = la.user_id', 'left')
+                ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left')
+                ->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left')
+                ->join('tbl_leave_category lc', 'lc.leave_category_id = la.leave_category_id', 'left')
+                ->join('tbl_account_details ap_ad', 'ap_ad.user_id = la.approve_by', 'left')
+                ->where_in('la.user_id', $team_user_ids)
+                ->order_by('FIELD(la.application_status, 1, 2, 3), la.leave_application_id DESC', '', false)
+                ->limit(150)
+                ->get()
+                ->result();
+
+            foreach ($leave_rows as $lr) {
+                $astat = (int)$lr->application_status;
+                if ($astat === 1) {
+                    $summary['pending_leaves']++;
+                }
+                $stext = ($astat === 2) ? 'Approved' : (($astat === 3) ? 'Rejected' : 'Pending');
+                $end_d = (!empty($lr->leave_end_date) && $lr->leave_end_date !== '0000-00-00') ? $lr->leave_end_date : $lr->leave_start_date;
+                $days_cnt = 1;
+                if ($lr->leave_type === 'multiple_days' && !empty($lr->leave_start_date) && !empty($end_d)) {
+                    $days_cnt = max(1, (int)floor((strtotime($end_d) - strtotime($lr->leave_start_date)) / 86400) + 1);
+                }
+                $dur_lbl = ($lr->leave_type === 'hours' && !empty($lr->hours))
+                    ? ($lr->hours . ' hr(s)')
+                    : ($days_cnt . ' day(s)');
+
+                $team_leaves[] = [
+                    'leave_application_id' => (int)$lr->leave_application_id,
+                    'user_id'              => (int)$lr->user_id,
+                    'fullname'             => (string)($lr->fullname ?: 'Employee #' . $lr->user_id),
+                    'emp_code'             => (string)($lr->emp_code ?: ($lr->employment_id ?: '')),
+                    'deptname'             => (string)($lr->deptname ?: '-'),
+                    'designations'         => (string)($lr->designations ?: ''),
+                    'avatar'               => $resolve_media_url($lr->avatar ?? ''),
+                    'leave_category_id'    => (int)$lr->leave_category_id,
+                    'category_name'        => (string)($lr->leave_category ?: 'Leave'),
+                    'leave_type'           => (string)$lr->leave_type,
+                    'leave_start_date'     => (string)$lr->leave_start_date,
+                    'leave_end_date'       => (string)$end_d,
+                    'hours'                => $lr->hours ? (string)$lr->hours : '',
+                    'duration_label'       => $dur_lbl,
+                    'reason'               => (string)($lr->reason ?? ''),
+                    'application_status'   => $astat,
+                    'status_text'          => $stext,
+                    'comments'             => (string)($lr->comments ?? ''),
+                    'approved_by_name'     => (string)($lr->approved_by_name ?? ''),
+                    'application_date'     => (string)($lr->application_date ?? ''),
+                    'can_act'              => ((int)$lr->user_id !== $user_id),
+                ];
+            }
+        }
+
+        echo json_encode([
+            'status'                => true,
+            'selected_date'         => $selected_date,
+            'selected_dept_id'      => $selected_dept_id,
+            'is_admin'              => $is_admin,
+            'available_departments' => $dept_list,
+            'summary'               => $summary,
+            'attendance_data'       => $attendance_data,
+            'pending_approvals'     => $pending_approvals,
+            'team_leaves'           => $team_leaves,
+        ]);
+    }
+
+    /**
+     * Mobile API: Approve or Reject Out-of-Range Team Attendance Punch
+     */
+    public function team_attendance_action()
+    {
+        header('Content-Type: application/json');
+        $this->load->helper('api_helper');
+        $this->load->helper('admin_helper');
+
+        $user = validate_api_token();
+        $user_id = (!empty($user) && !empty($user->user_id)) ? (int)$user->user_id : (int)$this->input->post('user_id', true);
+        if ($user_id <= 0) {
+            $user_id = (int)$this->session->userdata('user_id');
+        }
+        if ($user_id <= 0) {
+            $this->output->set_status_header(401);
+            echo json_encode(['status' => false, 'message' => 'Authentication required']);
+            return;
+        }
+
+        $json = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($json)) {
+            $json = [];
+        }
+        $attendance_id = (int)($json['attendance_id'] ?? $this->input->post('attendance_id', true));
+        $action_raw    = strtolower(trim((string)($json['action'] ?? $json['status'] ?? $this->input->post('action', true) ?? $this->input->post('status', true) ?? '')));
+
+        if ($attendance_id <= 0) {
+            echo json_encode(['status' => false, 'message' => 'Invalid attendance ID.']);
+            return;
+        }
+        $att = $this->db->where('attendance_id', $attendance_id)->get('tbl_attendance')->row();
+        if (empty($att)) {
+            echo json_encode(['status' => false, 'message' => 'Attendance record not found.']);
+            return;
+        }
+        if ((int)$att->user_id === $user_id || !can_leader_manage_employee($user_id, (int)$att->user_id)) {
+            $this->output->set_status_header(403);
+            echo json_encode(['status' => false, 'message' => 'Unauthorized action. Only Admin or assigned Team Leader can manage this attendance.']);
+            return;
+        }
+
+        $new_status = null;
+        if (in_array($action_raw, ['approve', 'approved', 'present', '1'], true)) {
+            $new_status = 1;
+        } elseif (in_array($action_raw, ['reject', 'rejected', 'absent', '0'], true)) {
+            $new_status = 0;
+        }
+        if ($new_status === null) {
+            echo json_encode(['status' => false, 'message' => 'Invalid action specified.']);
+            return;
+        }
+
+        $this->db->where('attendance_id', $attendance_id)->update('tbl_attendance', [
+            'attendance_status' => $new_status,
+        ]);
+
+        $emp_acc  = $this->db->where('user_id', (int)$att->user_id)->get('tbl_account_details')->row();
+        $emp_name = !empty($emp_acc->fullname) ? $emp_acc->fullname : 'Employee';
+        $act_acc  = $this->db->where('user_id', $user_id)->get('tbl_account_details')->row();
+        $act_name = !empty($act_acc->fullname) ? $act_acc->fullname : 'Team Leader';
+        $msg_txt  = 'Attendance on ' . $att->date_in . ' marked ' . ($new_status === 1 ? 'Approved (Present)' : 'Rejected (Absent)') . ' by ' . $act_name;
+
+        add_notification([
+            'to_user_id'   => (int)$att->user_id,
+            'from_user_id' => $user_id,
+            'description'  => $msg_txt,
+            'icon'         => ($new_status === 1 ? 'check-circle' : 'times-circle'),
+            'link'         => 'admin/attendance/my_attendance',
+            'value'        => $msg_txt,
+        ]);
+        show_notification([(int)$att->user_id]);
+
+        $emp_user = $this->db->select('fcm_token, device_type')->where('user_id', (int)$att->user_id)->get('tbl_users')->row();
+        if (!empty($emp_user->fcm_token)) {
+            $this->load->library('notification_lib');
+            try {
+                $this->notification_lib->send_app_notification_target(
+                    'Attendance ' . ($new_status === 1 ? 'Approved' : 'Rejected'),
+                    $msg_txt,
+                    null,
+                    $emp_user->fcm_token,
+                    $emp_user->device_type ?? null,
+                    ['type' => 'attendance_status', 'section' => 'myAttendance', 'attendance_id' => (string)$attendance_id]
+                );
+            } catch (\Throwable $e) {
+            }
+        }
+
+        echo json_encode([
+            'status'            => true,
+            'attendance_status' => $new_status,
+            'message'           => 'Attendance for ' . $emp_name . ' (' . $att->date_in . ') has been ' . ($new_status === 1 ? 'APPROVED (Present)' : 'REJECTED (Absent)') . '.',
+        ]);
+    }
+
+    /**
+     * Mobile API: Approve or Reject Team Member Leave Application
+     */
+    public function team_leave_action()
+    {
+        header('Content-Type: application/json');
+        $this->load->helper('api_helper');
+        $this->load->helper('admin_helper');
+
+        $user = validate_api_token();
+        $user_id = (!empty($user) && !empty($user->user_id)) ? (int)$user->user_id : (int)$this->input->post('user_id', true);
+        if ($user_id <= 0) {
+            $user_id = (int)$this->session->userdata('user_id');
+        }
+        if ($user_id <= 0) {
+            $this->output->set_status_header(401);
+            echo json_encode(['status' => false, 'message' => 'Authentication required']);
+            return;
+        }
+
+        $json = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($json)) {
+            $json = [];
+        }
+        $leave_id   = (int)($json['leave_application_id'] ?? $this->input->post('leave_application_id', true));
+        $action_raw = strtolower(trim((string)($json['action'] ?? $json['status'] ?? $this->input->post('action', true) ?? $this->input->post('status', true) ?? '')));
+        $comment    = trim((string)($json['comment'] ?? $this->input->post('comment', true) ?? ''));
+
+        $target_status = 0;
+        if (in_array($action_raw, ['approve', 'approved', 'accept', '2'], true)) {
+            $target_status = 2;
+        } elseif (in_array($action_raw, ['reject', 'rejected', '3'], true)) {
+            $target_status = 3;
+        } elseif (in_array($action_raw, ['pending', '1'], true)) {
+            $target_status = 1;
+        }
+
+        $res = validate_and_apply_leave_status_change($leave_id, $target_status, $user_id, $comment);
+        if (empty($res['ok']) && (!empty($res['http_code']) && (int)$res['http_code'] === 403 || stripos((string)($res['message'] ?? ''), 'Permission denied') !== false || stripos((string)($res['message'] ?? ''), 'cannot approve or reject your own') !== false)) {
+            $this->output->set_status_header(403);
+        }
+        echo json_encode([
+            'status'             => !empty($res['ok']),
+            'application_status' => $res['application_status'] ?? null,
+            'status_text'        => $res['status_text'] ?? '',
+            'message'            => $res['message'] ?? 'Unable to update leave status.',
         ]);
     }
 

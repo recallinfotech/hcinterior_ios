@@ -23,7 +23,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
     </div>
 
     <div class="panel-body" style="padding: 25px;">
-        <form action="<?= base_url('admin/employment_applications/save') ?>" method="post" enctype="multipart/form-data" class="form-horizontal">
+        <form id="employmentAppForm" action="<?= base_url('admin/employment_applications/save') ?>" method="post" enctype="multipart/form-data" class="form-horizontal">
             <input type="hidden" name="user_id" value="<?= $user_id ?>">
 
             <!-- SECTION 1: PERSONAL & KYC -->
@@ -384,37 +384,66 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                 <table class="table table-bordered" id="eduTable" style="font-size: 12px;">
                     <thead style="background: #f1f5f9;">
                         <tr>
-                            <th>School, College, University or Institution</th>
-                            <th style="width: 100px;">From</th>
-                            <th style="width: 100px;">To</th>
+                            <th style="width: 150px;">Qualification</th>
+                            <th>School, College, University or Institution <span class="text-danger">*</span></th>
+                            <th style="width: 95px;">From <span class="text-danger">*</span></th>
+                            <th style="width: 95px;">To <span class="text-danger">*</span></th>
                             <th style="width: 110px;">Div / Grade</th>
-                            <th style="width: 90px;">% Age</th>
+                            <th style="width: 100px;">% Age / CGPA <span class="text-danger">*</span></th>
                             <th>Subjects</th>
-                            <th style="width: 40px;"></th>
+                            <th style="width: 85px; text-align: center;">Action</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php if (!empty($edu_list)): foreach ($edu_list as $ei => $edu): ?>
-                        <tr>
-                            <td><input type="text" name="edu_institution[]" class="form-control input-sm" value="<?= html_escape($edu['institution'] ?? '') ?>" placeholder="Institution name"></td>
-                            <td><input type="text" name="edu_from[]" class="form-control input-sm" value="<?= html_escape($edu['from_year'] ?? '') ?>" placeholder="YYYY"></td>
-                            <td><input type="text" name="edu_to[]" class="form-control input-sm" value="<?= html_escape($edu['to_year'] ?? '') ?>" placeholder="YYYY"></td>
-                            <td><input type="text" name="edu_div[]" class="form-control input-sm" value="<?= html_escape($edu['div_grade'] ?? '') ?>" placeholder="1st / A"></td>
-                            <td><input type="text" name="edu_percentage[]" class="form-control input-sm" value="<?= html_escape($edu['percentage'] ?? '') ?>" placeholder="75%"></td>
-                            <td><input type="text" name="edu_subjects[]" class="form-control input-sm" value="<?= html_escape($edu['subjects'] ?? '') ?>" placeholder="PCM, Interior, etc."></td>
-                            <td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest('tr').remove();"><i class="fa fa-trash"></i></button></td>
+                        <?php
+                        $norm_edu_list = function_exists('normalize_employment_education_rows')
+                            ? normalize_employment_education_rows($edu_list ?? [])
+                            : ($edu_list ?? []);
+                        foreach ($norm_edu_list as $ei => $edu):
+                            $lvl = (string)($edu['level'] ?? '');
+                            $is_mandatory_edu = !empty($edu['is_mandatory']) || in_array(strtolower($lvl), ['10th', '12th'], true);
+                            $mand_label = ($ei === 0 || strtolower($lvl) === '10th') ? '10th' : ((($ei === 1 || strtolower($lvl) === '12th') && $is_mandatory_edu) ? '12th' : $lvl);
+                        ?>
+                        <tr class="<?= $is_mandatory_edu ? 'edu-mandatory-row' : '' ?>" <?= $is_mandatory_edu ? 'style="background: #fffbeb;"' : '' ?>>
+                            <td style="vertical-align: middle;">
+                                <?php if ($is_mandatory_edu): ?>
+                                    <span class="label label-warning" style="font-size: 11px; padding: 4px 8px; display: inline-block; background: #d97706;">
+                                        <?= html_escape($mand_label) ?> (Mandatory) *
+                                    </span>
+                                    <input type="hidden" name="edu_level[]" value="<?= html_escape($mand_label) ?>">
+                                <?php else: ?>
+                                    <input type="text" name="edu_level[]" class="form-control input-sm" value="<?= html_escape($lvl) ?>" placeholder="e.g. Graduation / PG">
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <input type="text" name="edu_institution[]" class="form-control input-sm<?= $is_mandatory_edu ? ' edu-req-field' : '' ?>" value="<?= html_escape($edu['institution'] ?? '') ?>" placeholder="<?= $is_mandatory_edu ? html_escape($mand_label) . ' School / Board Name *' : 'Institution / University name' ?>" <?= $is_mandatory_edu ? 'required' : '' ?>>
+                            </td>
+                            <td>
+                                <input type="text" name="edu_from[]" class="form-control input-sm<?= $is_mandatory_edu ? ' edu-req-field' : '' ?>" value="<?= html_escape($edu['from_year'] ?? '') ?>" placeholder="YYYY" <?= $is_mandatory_edu ? 'required' : '' ?>>
+                            </td>
+                            <td>
+                                <input type="text" name="edu_to[]" class="form-control input-sm<?= $is_mandatory_edu ? ' edu-req-field' : '' ?>" value="<?= html_escape($edu['to_year'] ?? '') ?>" placeholder="YYYY" <?= $is_mandatory_edu ? 'required' : '' ?>>
+                            </td>
+                            <td>
+                                <input type="text" name="edu_div[]" class="form-control input-sm" value="<?= html_escape($edu['div_grade'] ?? '') ?>" placeholder="1st / A">
+                            </td>
+                            <td>
+                                <input type="text" name="edu_percentage[]" class="form-control input-sm<?= $is_mandatory_edu ? ' edu-req-field' : '' ?>" value="<?= html_escape($edu['percentage'] ?? '') ?>" placeholder="<?= $is_mandatory_edu ? 'e.g. 78% *' : '75%' ?>" <?= $is_mandatory_edu ? 'required' : '' ?>>
+                            </td>
+                            <td>
+                                <input type="text" name="edu_subjects[]" class="form-control input-sm" value="<?= html_escape($edu['subjects'] ?? '') ?>" placeholder="<?= $is_mandatory_edu ? ($mand_label === '10th' ? 'All Subjects' : 'PCM / Commerce / Arts') : 'Specialization / Subjects' ?>">
+                            </td>
+                            <td class="text-center" style="vertical-align: middle;">
+                                <?php if ($is_mandatory_edu): ?>
+                                    <span class="text-muted" style="font-size: 11px; font-weight: 600;" title="Mandatory qualification cannot be deleted">
+                                        <i class="fa fa-lock text-warning"></i> Fixed
+                                    </span>
+                                <?php else: ?>
+                                    <button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest('tr').remove();" title="Remove Row"><i class="fa fa-trash"></i></button>
+                                <?php endif; ?>
+                            </td>
                         </tr>
-                        <?php endforeach; else: ?>
-                        <tr>
-                            <td><input type="text" name="edu_institution[]" class="form-control input-sm" placeholder="e.g. Delhi University"></td>
-                            <td><input type="text" name="edu_from[]" class="form-control input-sm" placeholder="2018"></td>
-                            <td><input type="text" name="edu_to[]" class="form-control input-sm" placeholder="2021"></td>
-                            <td><input type="text" name="edu_div[]" class="form-control input-sm" placeholder="1st"></td>
-                            <td><input type="text" name="edu_percentage[]" class="form-control input-sm" placeholder="78%"></td>
-                            <td><input type="text" name="edu_subjects[]" class="form-control input-sm" placeholder="Interior Design"></td>
-                            <td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest('tr').remove();"><i class="fa fa-trash"></i></button></td>
-                        </tr>
-                        <?php endif; ?>
+                        <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
@@ -529,9 +558,86 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
 
             <hr style="border-top: 1px dashed #cbd5e1; margin: 20px 0;">
 
-            <!-- SECTION 8: DOCUMENTS & VERIFICATION STATUS -->
+            <!-- SECTION 8: BANK ACCOUNT DETAILS -->
+            <?php
+            $bk = $bank_details ?? [
+                'bank_name'                => $form_info->bank_name ?? '',
+                'bank_branch_name'         => $form_info->bank_branch_name ?? '',
+                'bank_account_holder_name' => $form_info->bank_account_holder_name ?? $name,
+                'bank_account_number'      => $form_info->bank_account_number ?? '',
+                'bank_ifsc_code'           => $form_info->bank_ifsc_code ?? '',
+                'bank_account_type'        => $form_info->bank_account_type ?? 'Savings',
+                'bank_passbook_doc'        => $form_info->bank_passbook_doc ?? '',
+            ];
+            ?>
             <h4 style="font-weight: 800; text-transform: uppercase; font-size: 13px; color: #0f172a; border-left: 4px solid #f59e0b; padding-left: 10px; margin-bottom: 20px;">
-                8. Upload Documents & Verification Status
+                8. Bank Account Details (For Salary Credit)
+            </h4>
+            <div style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 15px; background: #f8fafc; margin-bottom: 15px;">
+                <div class="row">
+                    <div class="col-md-4 col-sm-6">
+                        <div class="form-group">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Account Holder Name</label>
+                            <div class="col-sm-12">
+                                <input type="text" name="bank_account_holder_name" class="form-control" value="<?= html_escape($bk['bank_account_holder_name'] ?? '') ?>" placeholder="As per bank passbook">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4 col-sm-6">
+                        <div class="form-group">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Bank Name</label>
+                            <div class="col-sm-12">
+                                <input type="text" name="bank_name" class="form-control" value="<?= html_escape($bk['bank_name'] ?? '') ?>" placeholder="e.g. HDFC Bank, SBI, ICICI">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4 col-sm-6">
+                        <div class="form-group">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Branch Name</label>
+                            <div class="col-sm-12">
+                                <input type="text" name="bank_branch_name" class="form-control" value="<?= html_escape($bk['bank_branch_name'] ?? '') ?>" placeholder="e.g. Sector 63 Noida">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-4 col-sm-6">
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Account Number</label>
+                            <div class="col-sm-12">
+                                <input type="text" name="bank_account_number" class="form-control" value="<?= html_escape($bk['bank_account_number'] ?? '') ?>" placeholder="Bank Account Number">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4 col-sm-6">
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">IFSC Code</label>
+                            <div class="col-sm-12">
+                                <input type="text" name="bank_ifsc_code" class="form-control" maxlength="15" value="<?= html_escape($bk['bank_ifsc_code'] ?? '') ?>" placeholder="e.g. HDFC0001234" style="text-transform: uppercase;">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4 col-sm-6">
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Account Type</label>
+                            <div class="col-sm-12">
+                                <select name="bank_account_type" class="form-control">
+                                    <?php $bat = strtolower(trim((string)($bk['bank_account_type'] ?? 'Savings'))); ?>
+                                    <option value="Savings" <?= ($bat === 'savings' || $bat === '') ? 'selected' : '' ?>>Savings</option>
+                                    <option value="Current" <?= ($bat === 'current' || $bat === 'checking') ? 'selected' : '' ?>>Current</option>
+                                    <option value="Salary" <?= ($bat === 'salary') ? 'selected' : '' ?>>Salary</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <hr style="border-top: 1px dashed #cbd5e1; margin: 20px 0;">
+
+            <!-- SECTION 9: DOCUMENTS & VERIFICATION STATUS -->
+            <h4 style="font-weight: 800; text-transform: uppercase; font-size: 13px; color: #0f172a; border-left: 4px solid #f59e0b; padding-left: 10px; margin-bottom: 20px;">
+                9. Upload Documents & Verification Status
             </h4>
             <div class="row">
                 <div class="col-md-4 col-sm-6" style="margin-bottom: 12px;">
@@ -585,6 +691,17 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                             <input type="file" name="signature_doc" accept="image/*">
                             <?php if (!empty($form_info->signature_doc)): ?>
                                 <div style="margin-top: 5px;"><a href="<?= base_url($form_info->signature_doc) ?>" target="_blank" class="text-primary" style="font-size: 11px;"><i class="fa fa-pencil"></i> View Signature</a></div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4 col-sm-6" style="margin-bottom: 12px;">
+                    <div class="form-group">
+                        <label class="col-sm-12 control-label" style="text-align: left; font-weight: 600;">Cancelled Cheque / Bank Passbook</label>
+                        <div class="col-sm-12">
+                            <input type="file" name="bank_passbook_doc" accept="image/*,application/pdf">
+                            <?php if (!empty($form_info->bank_passbook_doc)): ?>
+                                <div style="margin-top: 5px;"><a href="<?= base_url($form_info->bank_passbook_doc) ?>" target="_blank" class="text-primary" style="font-size: 11px;"><i class="fa fa-university"></i> View Bank Document</a></div>
                             <?php endif; ?>
                         </div>
                     </div>
@@ -671,13 +788,14 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
 <script>
 function addEduRow() {
     var row = '<tr>' +
-        '<td><input type="text" name="edu_institution[]" class="form-control input-sm" placeholder="Institution"></td>' +
+        '<td><input type="text" name="edu_level[]" class="form-control input-sm" value="" placeholder="e.g. Graduation / Diploma / PG"></td>' +
+        '<td><input type="text" name="edu_institution[]" class="form-control input-sm" placeholder="Institution / University name"></td>' +
         '<td><input type="text" name="edu_from[]" class="form-control input-sm" placeholder="YYYY"></td>' +
         '<td><input type="text" name="edu_to[]" class="form-control input-sm" placeholder="YYYY"></td>' +
         '<td><input type="text" name="edu_div[]" class="form-control input-sm" placeholder="1st"></td>' +
         '<td><input type="text" name="edu_percentage[]" class="form-control input-sm" placeholder="70%"></td>' +
         '<td><input type="text" name="edu_subjects[]" class="form-control input-sm" placeholder="Subjects"></td>' +
-        '<td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest(\'tr\').remove();"><i class="fa fa-trash"></i></button></td>' +
+        '<td class="text-center"><button type="button" class="btn btn-xs btn-danger" onclick="$(this).closest(\'tr\').remove();" title="Remove Row"><i class="fa fa-trash"></i></button></td>' +
         '</tr>';
     $('#eduTable tbody').append(row);
 }
@@ -793,6 +911,20 @@ document.addEventListener('DOMContentLoaded', function() {
     if (expSelect) {
         syncFresherFields();
         expSelect.addEventListener('change', syncFresherFields);
+    }
+
+    var statusSelect = document.querySelector('select[name="status"]');
+    var eduReqFields = document.querySelectorAll('.edu-req-field');
+    function syncMandatoryEduRequired() {
+        var stVal = statusSelect ? statusSelect.value : 'approved';
+        var shouldReq = (stVal !== 'draft' && stVal !== 'rejected');
+        eduReqFields.forEach(function(inp) {
+            inp.required = shouldReq;
+        });
+    }
+    if (statusSelect) {
+        syncMandatoryEduRequired();
+        statusSelect.addEventListener('change', syncMandatoryEduRequired);
     }
 });
 </script>

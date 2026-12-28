@@ -65,6 +65,8 @@ if ($display_boq_amount <= 0 && !empty($all_payments)) {
 }
 $pending_balance = max(0, $display_boq_amount - $total_advance_collected);
 $advance_percentage = ($display_boq_amount > 0) ? min(100, round(($total_advance_collected / $display_boq_amount) * 100, 1)) : 0;
+$lead_display_name = !empty($leads_details->contact_name) ? $leads_details->contact_name : (!empty($leads_details->lead_name) ? $leads_details->lead_name : 'Lead #' . $leads_id);
+$lead_email_addr = trim((string)($leads_details->email ?? ''));
 ?>
 
 <!-- KPI / Metric Cards -->
@@ -146,6 +148,42 @@ $advance_percentage = ($display_boq_amount > 0) ? min(100, round(($total_advance
     </div>
 </div>
 
+<?php if (!empty($all_payments)) { ?>
+    <!-- Invoice PDF & Receipt Email Section -->
+    <div class="panel panel-default" style="border: 1px solid #cbd5e1; border-left: 4px solid #1d4ed8; border-radius: 6px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div class="panel-body" style="padding: 14px 18px;">
+            <div class="row" style="display: flex; align-items: center; flex-wrap: wrap;">
+                <div class="col-md-7 col-sm-12">
+                    <div style="font-size: 14px; font-weight: 700; color: #0f172a;">
+                        <i class="fa fa-file-pdf-o text-danger" style="margin-right: 6px;"></i>
+                        Lead Payment Invoice &amp; Receipt Actions
+                    </div>
+                    <div style="font-size: 12px; color: #475569; margin-top: 3px;">
+                        Invoice Ref: <strong>HCIP/INV/LD-<?= intval($leads_id) ?></strong>
+                        &nbsp;|&nbsp; Client: <strong><?= htmlspecialchars($lead_display_name) ?></strong>
+                        &nbsp;|&nbsp; Email:
+                        <strong><?= !empty($lead_email_addr) ? htmlspecialchars($lead_email_addr) : '<span class="text-danger">Not set on lead</span>' ?></strong>
+                    </div>
+                </div>
+                <div class="col-md-5 col-sm-12 text-right" style="margin-top: 6px;">
+                    <a href="<?= base_url('admin/lead_payments/lead_invoice_pdf/' . $leads_id) ?>" target="_blank" class="btn btn-sm btn-danger" style="font-weight: 600;">
+                        <i class="fa fa-file-pdf-o"></i> View Invoice PDF
+                    </a>
+                    <button type="button"
+                        class="btn btn-sm btn-primary btn-send-receipt-email"
+                        data-lead-id="<?= intval($leads_id) ?>"
+                        data-email="<?= htmlspecialchars($lead_email_addr) ?>"
+                        data-name="<?= htmlspecialchars($lead_display_name) ?>"
+                        data-amount="₹ <?= number_format($total_advance_collected, 2) ?>"
+                        style="margin-left: 6px; font-weight: 600;">
+                        <i class="fa fa-envelope"></i> Send Receipt Email
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+<?php } ?>
+
 <div class="nav-tabs-custom">
     <!-- Tabs within a box -->
     <ul class="nav nav-tabs">
@@ -186,9 +224,7 @@ $advance_percentage = ($display_boq_amount > 0) ? min(100, round(($total_advance
                             <th>Notes</th>
                             <th>Status</th>
                             <th>Recorded By & On</th>
-                            <?php if (!$is_dm_manager && ($can_record_payment || $can_delete_payment)) { ?>
-                                <th class="col-options no-sort text-right"><?= lang('action') ?></th>
-                            <?php } ?>
+                            <th class="col-options no-sort text-right"><?= lang('action') ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -272,27 +308,38 @@ $advance_percentage = ($display_boq_amount > 0) ? min(100, round(($total_advance
                                             <i class="fa fa-clock-o"></i> <?= !empty($v_payment->createdate) ? date('d M Y, h:i A', strtotime($v_payment->createdate)) : '-' ?>
                                         </small>
                                     </td>
-                                    <?php if (!$is_dm_manager && ($can_record_payment || $can_delete_payment)) { ?>
-                                        <td class="text-right" style="white-space: nowrap;">
-                                            <?php if ($can_record_payment) { ?>
-                                                <a href="<?= base_url('admin/leads/leads_details/' . $leads_id . '/payment/' . $v_payment->id) ?>" class="btn btn-xs btn-primary" title="Edit">
-                                                    <i class="fa fa-pencil"></i>
-                                                </a>
-                                            <?php } ?>
-                                            <?php if ($can_delete_payment) { ?>
-                                                <?php echo ajax_anchor(
-                                                    base_url("admin/leads/delete_lead_payment/" . $leads_id . '/' . $v_payment->id),
-                                                    "<i class='btn btn-xs btn-danger fa fa-trash-o'></i>",
-                                                    array("class" => "", "title" => lang('delete'), "data-fade-out-on-success" => "#leads_payment_" . $v_payment->id)
-                                                ); ?>
-                                            <?php } ?>
-                                        </td>
-                                    <?php } ?>
+                                    <td class="text-right" style="white-space: nowrap;">
+                                        <a href="<?= base_url('admin/lead_payments/invoice_pdf/' . $v_payment->id) ?>" target="_blank" class="btn btn-xs btn-danger" title="View Simple Invoice PDF">
+                                            <i class="fa fa-file-pdf-o"></i> Invoice PDF
+                                        </a>
+                                        <button type="button"
+                                            class="btn btn-xs btn-info btn-send-receipt-email"
+                                            data-payment-id="<?= $v_payment->id ?>"
+                                            data-lead-id="<?= intval($leads_id) ?>"
+                                            data-email="<?= htmlspecialchars($lead_email_addr) ?>"
+                                            data-name="<?= htmlspecialchars($lead_display_name) ?>"
+                                            data-amount="₹ <?= number_format($v_payment->advance_payment, 2) ?>"
+                                            title="Email Payment Receipt PDF">
+                                            <i class="fa fa-envelope"></i> Email
+                                        </button>
+                                        <?php if (!$is_dm_manager && $can_record_payment) { ?>
+                                            <a href="<?= base_url('admin/leads/leads_details/' . $leads_id . '/payment/' . $v_payment->id) ?>" class="btn btn-xs btn-primary" title="Edit">
+                                                <i class="fa fa-pencil"></i>
+                                            </a>
+                                        <?php } ?>
+                                        <?php if (!$is_dm_manager && $can_delete_payment) { ?>
+                                            <?php echo ajax_anchor(
+                                                base_url("admin/leads/delete_lead_payment/" . $leads_id . '/' . $v_payment->id),
+                                                "<i class='btn btn-xs btn-danger fa fa-trash-o'></i>",
+                                                array("class" => "", "title" => lang('delete'), "data-fade-out-on-success" => "#leads_payment_" . $v_payment->id)
+                                            ); ?>
+                                        <?php } ?>
+                                    </td>
                                 </tr>
                         <?php }
                         } else { ?>
                             <tr>
-                                <td colspan="<?= (!$is_dm_manager && ($can_record_payment || $can_delete_payment)) ? 12 : 11 ?>" class="text-center text-muted" style="padding: 30px;">
+                                <td colspan="12" class="text-center text-muted" style="padding: 30px;">
                                     <i class="fa fa-info-circle fa-2x"></i><br>
                                     No payment records found for this lead.
                                     <?php if ($can_record_payment) { ?>
@@ -505,4 +552,6 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 </script>
+
+<?php $this->load->view('admin/lead_payments/_send_receipt_email_modal'); ?>
 

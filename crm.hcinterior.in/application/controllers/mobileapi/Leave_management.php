@@ -562,57 +562,8 @@ class Leave_Management extends Admin_Controller
                 $this->application_model->_primary_key = "activities_id";
                 $this->application_model->save($activities);
 
-                // send email to departments head
-                if ($appl_info->application_status == 1) {
-                    // get departments head user id
-                    if (!empty($profile_info->designations_id)) {
-                        $designation_info = $this->application_model->check_by(array('designations_id' => $profile_info->designations_id), 'tbl_designations');
-                        if (!empty($designation_info)) {
-                            // get departments head by departments id
-                            $dept_head = $this->application_model->check_by(array('departments_id' => $designation_info->departments_id), 'tbl_departments');
-                            if (!empty($dept_head->department_head_id)) {
-                                $leave_email = config_item('leave_email');
-                                if (!empty($leave_email) && $leave_email == 1) {
-                                    $email_template = email_templates(array('email_group' => 'leave_request_email'), $dept_head->department_head_id, true);
-                                    $user_info = $this->application_model->check_by(array('user_id' => $dept_head->department_head_id), 'tbl_users');
-                                    if (!empty($user_info)) {
-                                        $message = $email_template->template_body;
-                                        $subject = $email_template->subject;
-                                        $username = str_replace("{NAME}", $profile_info->fullname, $message);
-                                        $Link = str_replace("{APPLICATION_LINK}", base_url() . 'admin/leave_management/index/view_details/' . $id, $username);
-                                        $message = str_replace("{SITE_NAME}", config_item('company_name'), $Link);
-                                        $data['message'] = $message;
-                                        $message = $this->load->view('email_template', $data, TRUE);
-
-                                        $params['subject'] = $subject;
-                                        $params['message'] = $message;
-                                        $params['resourceed_file'] = '';
-                                        $params['recipient'] = $user_info->email;
-                                        $this->application_model->send_email($params);
-                                    }
-                                }
-                                $notifyUser = array($dept_head->department_head_id);
-                                if (!empty($notifyUser)) {
-                                    foreach ($notifyUser as $v_user) {
-                                        if (!empty($v_user)) {
-                                            if ($v_user != $this->session->userdata('user_id')) {
-                                                add_notification(array(
-                                                    'to_user_id' => $v_user,
-                                                    'description' => 'not_leave_request',
-                                                    'icon' => 'clock-o',
-                                                    'link' => 'admin/leave_management/index/view_details/' . $id,
-                                                    'value' => lang('by') . ' ' . $profile_info->fullname,
-                                                ));
-                                            }
-                                        }
-                                    }
-                                }
-                                if (!empty($notifyUser)) {
-                                    show_notification($notifyUser);
-                                }
-                            }
-                        }
-                    }
+                if ((int)$appl_info->application_status === 1 && function_exists('notify_leave_request_to_team_leaders')) {
+                    notify_leave_request_to_team_leaders($id, $this->session->userdata('user_id'));
                 }
 
 
@@ -885,52 +836,18 @@ class Leave_Management extends Admin_Controller
 
     function send_application_status_by_email($appl_info, $approve = null)
     {
-        $leave_email = config_item('leave_email');
-        $user_info = $this->application_model->check_by(array('user_id' => $appl_info->user_id), 'tbl_users');
-        if (!empty($leave_email) && $leave_email == 1) {
-            if (!empty($approve)) {
-                $email_template = email_templates(array('email_group' => 'leave_approve_email'), $appl_info->user_id, true);
-                $description = 'not_leave_request_approve';
-            } else {
-                $email_template = email_templates(array('email_group' => 'leave_reject_email'), $appl_info->user_id, true);
-                $description = 'not_leave_request_reject';
-            }
-            $message = $email_template->template_body;
-            $subject = $email_template->subject;
-            $startDate = str_replace("{START_DATE}", $appl_info->leave_start_date, $message);
-            $endDate = str_replace("{END_DATE}", $appl_info->leave_end_date, $startDate);
-            $message = str_replace("{SITE_NAME}", config_item('company_name'), $endDate);
-            $data['message'] = $message;
-            $message = $this->load->view('email_template', $data, TRUE);
-
-            $params['subject'] = $subject;
-            $params['message'] = $message;
-            $params['resourceed_file'] = '';
-            $params['recipient'] = $user_info->email;
-
-            $this->application_model->send_email($params);
-        } else {
+        if (empty($appl_info) || empty($appl_info->leave_application_id)) {
             return true;
         }
-        $notifyUser = array($appl_info->user_id);
-        if (!empty($notifyUser)) {
-            foreach ($notifyUser as $v_user) {
-                if (!empty($v_user)) {
-                    if ($v_user != $this->session->userdata('user_id')) {
-                        add_notification(array(
-                            'to_user_id' => $v_user,
-                            'description' => $description,
-                            'icon' => 'clock-o',
-                            'link' => 'admin/leave_management/index/view_details/' . $appl_info->leave_application_id,
-                            'value' => lang('by') . ' ' . $this->session->userdata('name'),
-                        ));
-                    }
-                }
-            }
+        if (function_exists('notify_leave_status_to_employee')) {
+            notify_leave_status_to_employee(
+                $appl_info->leave_application_id,
+                !empty($approve) ? 2 : 3,
+                $this->session->userdata('user_id'),
+                $appl_info->comments ?? ''
+            );
         }
-        if (!empty($notifyUser)) {
-            show_notification($notifyUser);
-        }
+        return true;
     }
 
     public function download_files($id, $key)

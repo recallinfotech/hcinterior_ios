@@ -292,6 +292,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
         <table class="table table-bordered" style="font-size: 12px; margin-bottom: 0;">
             <thead style="background: #f1f5f9;">
                 <tr>
+                    <th style="width: 110px;">Qualification</th>
                     <th>School / College / University</th>
                     <th style="width: 120px;">Period</th>
                     <th style="width: 90px;">Div / Grade</th>
@@ -303,7 +304,8 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
             <tbody>
                 <?php if (!empty($edu_list)): foreach ($edu_list as $edu): ?>
                 <tr>
-                    <td><strong><?= html_escape($edu['institution'] ?? '') ?></strong></td>
+                    <td><span class="label label-<?= !empty($edu['is_mandatory']) ? 'warning' : 'default' ?>" style="<?= !empty($edu['is_mandatory']) ? 'background:#d97706;' : '' ?>"><?= html_escape($edu['level'] ?? 'Other') ?></span></td>
+                    <td><strong><?= !empty($edu['institution']) ? html_escape($edu['institution']) : '<span class="text-muted">Not filled</span>' ?></strong></td>
                     <td><?= html_escape($edu['from_year'] ?? '') ?> - <?= html_escape($edu['to_year'] ?? '') ?></td>
                     <td><?= html_escape($edu['div_grade'] ?? '') ?></td>
                     <td><?= html_escape($edu['percentage'] ?? '') ?></td>
@@ -312,7 +314,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                 </tr>
                 <?php endforeach; else: ?>
                 <tr>
-                    <td colspan="6" class="text-center text-muted pv-sm">No educational details recorded.</td>
+                    <td colspan="7" class="text-center text-muted pv-sm">No educational details recorded.</td>
                 </tr>
                 <?php endif; ?>
             </tbody>
@@ -395,13 +397,52 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
         </table>
     </div>
 
+    <!-- Bank Account Details -->
+    <?php
+    $bk = $bank_details ?? [
+        'bank_name'                => $form_info->bank_name ?? '',
+        'bank_branch_name'         => $form_info->bank_branch_name ?? '',
+        'bank_account_holder_name' => $form_info->bank_account_holder_name ?? '',
+        'bank_account_number'      => $form_info->bank_account_number ?? '',
+        'bank_ifsc_code'           => $form_info->bank_ifsc_code ?? '',
+        'bank_account_type'        => $form_info->bank_account_type ?? 'Savings',
+    ];
+    ?>
+    <div style="margin-bottom: 20px;">
+        <div style="font-weight: 800; text-transform: uppercase; font-size: 13px; margin-bottom: 8px; color: #0f172a; border-left: 4px solid #f59e0b; padding-left: 8px;">
+            Bank Account Details (For Salary Credit)
+        </div>
+        <table class="table table-bordered" style="font-size: 12px; margin-bottom: 0;">
+            <tbody>
+                <tr>
+                    <td style="width: 18%; background: #f8fafc; font-weight: 700;">Account Holder</td>
+                    <td style="width: 32%;"><?= !empty($bk['bank_account_holder_name']) ? html_escape($bk['bank_account_holder_name']) : '<span class="text-muted">Not Provided</span>' ?></td>
+                    <td style="width: 18%; background: #f8fafc; font-weight: 700;">Bank Name</td>
+                    <td style="width: 32%;"><?= !empty($bk['bank_name']) ? html_escape($bk['bank_name']) : '<span class="text-muted">Not Provided</span>' ?></td>
+                </tr>
+                <tr>
+                    <td style="background: #f8fafc; font-weight: 700;">Account Number</td>
+                    <td><strong><?= !empty($bk['bank_account_number']) ? html_escape($bk['bank_account_number']) : '<span class="text-muted font-normal">Not Provided</span>' ?></strong></td>
+                    <td style="background: #f8fafc; font-weight: 700;">IFSC Code</td>
+                    <td><strong style="color: #0284c7;"><?= !empty($bk['bank_ifsc_code']) ? html_escape($bk['bank_ifsc_code']) : '<span class="text-muted font-normal">Not Provided</span>' ?></strong></td>
+                </tr>
+                <tr>
+                    <td style="background: #f8fafc; font-weight: 700;">Branch Name</td>
+                    <td><?= !empty($bk['bank_branch_name']) ? html_escape($bk['bank_branch_name']) : 'N/A' ?></td>
+                    <td style="background: #f8fafc; font-weight: 700;">Account Type</td>
+                    <td><?= !empty($bk['bank_account_type']) ? html_escape($bk['bank_account_type']) : 'Savings' ?></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
     <!-- Uploaded Documents Preview Section -->
     <div style="margin-bottom: 25px;">
         <div style="font-weight: 800; text-transform: uppercase; font-size: 13px; margin-bottom: 10px; color: #0f172a; border-left: 4px solid #f59e0b; padding-left: 8px;">
             Uploaded KYC & Identity Documents
         </div>
         <div class="row">
-            <div class="col-xs-3">
+            <div class="col-xs-4" style="margin-bottom: 10px;">
                 <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; text-align: center; background: #f8fafc;">
                     <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">Aadhaar Card</div>
                     <?php if (!empty($form_info->aadhaar_card_doc)): ?>
@@ -413,7 +454,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                     <?php endif; ?>
                 </div>
             </div>
-            <div class="col-xs-3">
+            <div class="col-xs-4" style="margin-bottom: 10px;">
                 <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; text-align: center; background: #f8fafc;">
                     <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">PAN Card</div>
                     <?php if (!empty($form_info->pan_card_doc)): ?>
@@ -425,7 +466,7 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                     <?php endif; ?>
                 </div>
             </div>
-            <div class="col-xs-3">
+            <div class="col-xs-4" style="margin-bottom: 10px;">
                 <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; text-align: center; background: #f8fafc;">
                     <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">Driving License</div>
                     <?php if (!empty($form_info->driving_license_doc)): ?>
@@ -437,7 +478,19 @@ $photo_url = !empty($form_info->photograph) ? base_url($form_info->photograph) :
                     <?php endif; ?>
                 </div>
             </div>
-            <div class="col-xs-3">
+            <div class="col-xs-6">
+                <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; text-align: center; background: #f8fafc;">
+                    <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">Cancelled Cheque / Bank Passbook</div>
+                    <?php if (!empty($form_info->bank_passbook_doc)): ?>
+                        <a href="<?= base_url($form_info->bank_passbook_doc) ?>" target="_blank" class="btn btn-xs btn-primary">
+                            <i class="fa fa-external-link"></i> View Bank Document
+                        </a>
+                    <?php else: ?>
+                        <span class="text-muted" style="font-size: 11px;">Not Uploaded</span>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="col-xs-6">
                 <div style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; text-align: center; background: #f8fafc;">
                     <div style="font-weight: 700; font-size: 12px; margin-bottom: 6px;">Applicant Signature</div>
                     <?php if (!empty($form_info->signature_doc)): ?>

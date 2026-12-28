@@ -107,354 +107,338 @@ if (!empty($client_details->boq_edit_toggled_at)) {
                 Modular Drawing is marked as <strong>Final Design</strong>. BOQ modifications are currently restricted to Admin only — use <strong>Allow BOQ Edit (Unlock Team)</strong> above when needed.
             </div>
         <?php } ?>
-        <div class="table-responsive">
-            <table class="table table-striped " id="datatable_action" cellspacing="0" width="100%">
-                <thead>
-                <tr>
-                    <th><?= lang('proposal') ?> #</th>
-                    <th><?= lang('proposal_date') ?></th>
-                    <th><?= lang('phone') ?></th>
-     <?php if($user_type == 1 ||  check_permission('boq_with_price_view') || $show_action){ ?>
-                    <th><?= lang('G Total') ?></th> 
-                    <?php if($user_type == 1){ ?>
-                    <th><?= lang('Site Handling') ?></th>
+        <?php
+        $lead = $this->db
+            ->select('permission')
+            ->where('leads_id', $client_details->leads_id)
+            ->get('tbl_leads')
+            ->row();
+
+        $show_action = false;
+        if (!empty($lead) && !empty($lead->permission)) {
+            $perm = json_decode($lead->permission, true);
+            if (isset($perm[$user_id])) {
+                $show_action = true;
+            }
+        }
+        $can_view_price = ($user_type == 1 || check_permission('boq_with_price_view') || $show_action);
+
+        $lead_id = !empty($client_details->leads_id) ? (int)$client_details->leads_id : 0;
+        $client_id = !empty($client_details->client_id) ? (int)$client_details->client_id : 0;
+        $conv_proposal_id = !empty($client_details->proposal_id) ? (int)$client_details->proposal_id : 0;
+
+        $all_proposals_info = [];
+        if (!empty($lead_id) || !empty($client_id)) {
+            $this->db->from('proposals');
+            $this->db->group_start();
+            if (!empty($lead_id)) {
+                $this->db->where('lead_id', $lead_id);
+            }
+            if (!empty($client_id)) {
+                if (!empty($lead_id)) {
+                    $this->db->or_where('client_id', $client_id);
+                } else {
+                    $this->db->where('client_id', $client_id);
+                }
+            }
+            $this->db->group_end();
+
+            if ($conv_proposal_id > 0) {
+                $this->db->group_start()
+                    ->where('id >=', $conv_proposal_id)
+                    ->or_where('client_id', $client_id)
+                ->group_end();
+            }
+
+            $this->db->order_by('id', 'DESC');
+            $all_proposals_info = $this->db->get()->result();
+        }
+
+        $all_prop_ids = array_map(function ($p) { return (int)$p->id; }, $all_proposals_info);
+        $boq_meta_map = function_exists('get_proposals_boq_summary_meta') ? get_proposals_boq_summary_meta($all_prop_ids) : [];
+
+        $render_boq_discount = function ($bucket) use ($can_view_price) {
+            if (empty($bucket) || empty($bucket['present'])) {
+                return '<span class="text-muted">-</span>';
+            }
+            $pct = (float)($bucket['effective_pct'] ?? 0);
+            $badge_cls = ($pct > 0) ? 'label-success' : 'label-default';
+            $out = '<span class="label ' . $badge_cls . ' boq-pill">' . html_escape($bucket['pct_display']) . '</span>';
+            if (!empty($bucket['floor_pcts']) && count($bucket['floor_pcts']) > 1) {
+                $out .= '<div class="boq-subtext">(' . html_escape(implode(' / ', $bucket['floor_pcts'])) . ')</div>';
+            }
+            if ($can_view_price && !empty($bucket['discount_amount']) && $bucket['discount_amount'] > 0) {
+                $out .= '<div class="boq-subtext boq-discount-amt">-&#8377;&nbsp;' . number_format((float)$bucket['discount_amount'], 2) . '</div>';
+            }
+            return $out;
+        };
+
+        $render_session_badge = function ($sess_code) {
+            $s_info = function_exists('get_pricing_session_info')
+                ? get_pricing_session_info($sess_code)
+                : ['label' => (!empty($sess_code) ? 'Session ' . $sess_code : 'Default / Base Price'), 'badge_class' => 'label-default', 'code' => (string)$sess_code];
+            $out = '<span class="label ' . html_escape($s_info['badge_class']) . ' boq-pill">' . html_escape($s_info['label']) . '</span>';
+            if (empty($s_info['is_legacy']) && !empty($s_info['code'])) {
+                $out .= '<div class="boq-subtext">Code: ' . html_escape($s_info['code']) . '</div>';
+            }
+            return $out;
+        };
+
+        $render_proposal_row = function ($v_proposals) use (
+            $boq_meta_map,
+            $can_view_price,
+            $user_type,
+            $show_action,
+            $is_boq_locked,
+            $client_details,
+            $render_boq_discount,
+            $render_session_badge
+        ) {
+            $p_meta = $boq_meta_map[(int)$v_proposals->id] ?? ['modular' => [], 'civil' => []];
+            if ($v_proposals->status == 'pending') {
+                $label = "info";
+            } elseif ($v_proposals->status == 'accepted') {
+                $label = "success";
+            } else {
+                $label = "danger";
+            }
+            $display_date = (!empty($v_proposals->updated_at) && $v_proposals->updated_at != '0000-00-00 00:00:00')
+                ? $v_proposals->updated_at
+                : $v_proposals->proposal_date;
+            $date_str = !empty($display_date) ? date('d-m-Y', strtotime($display_date)) : '-';
+            ?>
+            <tr>
+                <td class="boq-ref-col">
+                    <div class="boq-ref-no"><?= html_escape($v_proposals->ref_no) ?></div>
+                    <div class="boq-meta-line">
+                        <span><i class="fa fa-calendar"></i> <?= html_escape($date_str) ?></span>
+                        <?php if (!empty($v_proposals->phone)): ?>
+                            <span>&bull; <i class="fa fa-phone"></i> <?= html_escape($v_proposals->phone) ?></span>
+                        <?php endif; ?>
+                    </div>
+                </td>
+
+                <?php if ($can_view_price) { ?>
+                    <td class="text-right boq-num-col"><?= number_format((float)$v_proposals->grand_total, 2) ?></td>
+                    <?php if ($user_type == 1) { ?>
+                        <td class="text-right boq-num-col"><?= number_format((float)$v_proposals->siteHandling, 2) ?></td>
                     <?php } ?>
-                    <th><?= lang('To Be Paid') ?></th>
+                    <td class="text-right boq-num-col" style="font-weight:700; color:#0f172a;"><?= number_format((float)$v_proposals->totalToBePaid, 2) ?></td>
+                <?php } ?>
+
+                <td class="text-center boq-disc-col"><?= $render_boq_discount($p_meta['modular']) ?></td>
+                <td class="text-center boq-disc-col"><?= $render_boq_discount($p_meta['civil']) ?></td>
+                <td class="boq-sess-col"><?= $render_session_badge($v_proposals->session ?? null) ?></td>
+
+                <td class="text-center">
+                    <span class="label label-<?= $label ?> boq-pill"><?= lang($v_proposals->status) ?></span>
+                </td>
+
+                <td class="text-right hidden_print boq-actions-col">
+                    <div class="boq-actions-wrap">
+                        <?php if (!$is_boq_locked && ($user_type == 1 || check_permission('boq_with_price_edit'))) { ?>
+                            <a href="javascript:void(0)"
+                               class="btn btn-xs btn-primary open-session-modal"
+                               data-id="<?= (int)$v_proposals->id ?>"
+                               data-client="<?= (int)$client_details->client_id ?>"
+                               data-session="<?= html_escape($v_proposals->session ?? '') ?>"
+                               title="Edit BOQ">
+                                <i class="fa fa-pencil"></i>
+                            </a>
+                        <?php } ?>
+
+                        <?php if ($can_view_price) { ?>
+                            <a href="<?= base_url('admin/proposals/pdf/generate_pdf/' . (int)$v_proposals->id . '/' . (int)$client_details->client_id) ?>"
+                               class="btn btn-xs btn-danger"
+                               title="Download PDF (With Price)"
+                               target="_blank">
+                                <i class="fa fa-file-pdf-o"></i>
+                            </a>
+
+                            <a href="<?= base_url('admin/proposals/view/proposal/' . (int)$v_proposals->id) ?>"
+                               class="btn btn-xs btn-info"
+                               title="View Proposal"
+                               target="_blank">
+                                <i class="fa fa-eye"></i>
+                            </a>
+
+                            <?php if (!$is_boq_locked) { ?>
+                                <?= btn_delete('admin/proposals/delete/delete_proposals/' . (int)$v_proposals->id) ?>
+                            <?php } ?>
+
+                            <?php if (!$is_boq_locked && !empty($v_proposals->exclusive_product)) { ?>
+                                <a href="#"
+                                   class="btn btn-xs btn-warning open-exclusive-modal"
+                                   data-proposal-id="<?= (int)$v_proposals->id ?>"
+                                   data-toggle="modal"
+                                   data-target="#exclusive_product"
+                                   title="Edit Exclusion Products">
+                                    <i class="fa fa-edit"></i>
+                                </a>
+                            <?php } ?>
+                        <?php } ?>
+
+                        <?php if (check_permission('boq_without_price_view_pdf')) { ?>
+                            <a href="<?= base_url('admin/proposals/operation_pdf/generate_pdf/' . (int)$v_proposals->id . '/' . (int)$client_details->client_id) ?>"
+                               class="btn btn-xs btn-warning"
+                               title="Download PDF (Without Price)"
+                               target="_blank">
+                                <i class="fa fa-file-pdf-o"></i>
+                            </a>
+                        <?php } ?>
+                    </div>
+                </td>
+            </tr>
+            <?php
+        };
+
+        $render_table_header = function () use ($can_view_price, $user_type) {
+            ?>
+            <thead>
+            <tr>
+                <th><?= lang('proposal') ?> # &amp; Info</th>
+                <?php if ($can_view_price) { ?>
+                    <th class="text-right"><?= lang('G Total') ?></th>
+                    <?php if ($user_type == 1) { ?>
+                        <th class="text-right">Site Hdlg</th>
                     <?php } ?>
-                    <th><?= lang('status') ?></th>
-                     <th class="col-sm-3 hidden_print"><?= lang('action') ?></th>
-                    <!-- <?php if (!empty($edited) || !empty($deleted)) { ?>
-                        <th class="col-sm-3 hidden_print"><?= lang('action') ?></th>
-                    <?php } ?> -->
-                </tr>
-                </thead>
+                    <th class="text-right"><?= lang('To Be Paid') ?></th>
+                <?php } ?>
+                <th class="text-center">Modular Disc.</th>
+                <th class="text-center">Civil Disc.</th>
+                <th>Session Price</th>
+                <th class="text-center"><?= lang('status') ?></th>
+                <th class="text-right hidden_print"><?= lang('action') ?></th>
+            </tr>
+            </thead>
+            <?php
+        };
+
+        $latest_proposal = null;
+        $other_proposals = [];
+        if (!empty($all_proposals_info)) {
+            $latest_proposal = $all_proposals_info[0];
+            $other_proposals = array_slice($all_proposals_info, 1);
+        }
+        ?>
+
+        <style>
+            .boq-table-scroll {
+                width: 100%;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+            .boq-list-table {
+                width: 100%;
+                margin-bottom: 0;
+                font-size: 12.5px;
+            }
+            .boq-list-table > thead > tr > th {
+                background: #f8fafc;
+                color: #475569;
+                font-size: 11px;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.3px;
+                white-space: nowrap;
+                padding: 10px 8px;
+                border-bottom: 2px solid #e2e8f0;
+                vertical-align: middle;
+            }
+            .boq-list-table > tbody > tr > td {
+                padding: 10px 8px;
+                vertical-align: middle;
+            }
+            .boq-ref-col {
+                min-width: 165px;
+            }
+            .boq-ref-no {
+                font-weight: 700;
+                color: #0f172a;
+                word-break: break-word;
+                line-height: 1.3;
+            }
+            .boq-meta-line {
+                font-size: 11px;
+                color: #64748b;
+                margin-top: 3px;
+                white-space: nowrap;
+            }
+            .boq-num-col {
+                white-space: nowrap;
+                font-variant-numeric: tabular-nums;
+            }
+            .boq-disc-col, .boq-sess-col {
+                white-space: nowrap;
+            }
+            .boq-pill {
+                font-size: 11px;
+                padding: 3px 7px;
+                display: inline-block;
+                white-space: nowrap;
+            }
+            .boq-subtext {
+                font-size: 10.5px;
+                color: #64748b;
+                margin-top: 3px;
+                white-space: nowrap;
+            }
+            .boq-discount-amt {
+                color: #059669;
+                font-weight: 600;
+            }
+            .boq-actions-col {
+                white-space: nowrap;
+            }
+            .boq-actions-wrap {
+                display: inline-flex;
+                align-items: center;
+                justify-content: flex-end;
+                flex-wrap: nowrap;
+                gap: 4px;
+            }
+            .boq-actions-wrap .btn {
+                margin: 0 !important;
+            }
+        </style>
+
+        <div class="boq-table-scroll">
+            <table class="table table-striped table-hover boq-list-table" id="boq_latest_table" cellspacing="0">
+                <?php $render_table_header(); ?>
                 <tbody>
-                <?php
-
-
-$lead = $this->db
-    ->select('permission')
-    ->where('leads_id', $client_details->leads_id)
-    ->get('tbl_leads')
-    ->row();
-
-$show_action = false;
-
-if (!empty($lead) && !empty($lead->permission)) {
-    $perm = json_decode($lead->permission, true);
-
-    if (isset($perm[$user_id])) {
-        $show_action = true;
-    }
-}
-                 
- $lead_id = !empty($client_details->leads_id) ? (int)$client_details->leads_id : 0;
- $client_id = !empty($client_details->client_id) ? (int)$client_details->client_id : 0;
- $conv_proposal_id = !empty($client_details->proposal_id) ? (int)$client_details->proposal_id : 0;
-
- $all_proposals_info = [];
- if (!empty($lead_id) || !empty($client_id)) {
-     $this->db->from('proposals');
-     $this->db->group_start();
-     if (!empty($lead_id)) {
-         $this->db->where('lead_id', $lead_id);
-     }
-     if (!empty($client_id)) {
-         if (!empty($lead_id)) {
-             $this->db->or_where('client_id', $client_id);
-         } else {
-             $this->db->where('client_id', $client_id);
-         }
-     }
-     $this->db->group_end();
-
-     if ($conv_proposal_id > 0) {
-         $this->db->group_start()
-             ->where('id >=', $conv_proposal_id)
-             ->or_where('client_id', $client_id)
-         ->group_end();
-     }
-
-     $this->db->order_by('id', 'DESC');
-     $all_proposals_info = $this->db->get()->result();
- }
-
-
-$latest_proposal = null;
-$other_proposals = [];
-
-if (!empty($all_proposals_info)) {
-    $latest_proposal = $all_proposals_info[0]; // first = latest
-    $other_proposals = array_slice($all_proposals_info, 1);
-}
-                
-            if (!empty($latest_proposal)) { 
-    $v_proposals = $latest_proposal;
-
-    if ($v_proposals->status == 'pending') {
-        $label = "info";
-    } elseif ($v_proposals->status == 'accepted') {
-        $label = "success";
-    } else {
-        $label = "danger";
-    }
-?>
-<tr>
-    <td><?= $v_proposals->ref_no ?></td>
-    <td><?php 
-        $display_date = (!empty($v_proposals->updated_at) && $v_proposals->updated_at != '0000-00-00 00:00:00') 
-            ? $v_proposals->updated_at 
-            : $v_proposals->proposal_date;
-        echo !empty($display_date) ? date('d-m-Y', strtotime($display_date)) : '-';
-    ?></td>
-    <td><?= $v_proposals->phone ?></td>
-
-     <?php if($user_type == 1 ||  check_permission('boq_with_price_view') || $show_action){ ?>
-
-        <td><?= number_format($v_proposals->grand_total, 2) ?></td>
-        <?php if($user_type == 1){ ?>
-        <td><?= $v_proposals->siteHandling ?></td>
-        <?php } ?>
-        <td><?= number_format($v_proposals->totalToBePaid, 2) ?></td>
-    <?php } ?>
-
-    <td><span class="label label-<?= $label ?>"><?= lang($v_proposals->status) ?></span></td>
-
-    <td>
-
-      <?php if (!$is_boq_locked && ($user_type == 1 || check_permission('boq_with_price_edit'))) { ?>
-
-          <a href="javascript:void(0)" 
-   class="btn btn-xs btn-primary open-session-modal"
-   data-id="<?= $v_proposals->id ?>"
-   data-client="<?= $client_details->client_id ?>">
-   <i class="fa fa-pencil"></i>
-</a>
-<?php } ?>
-
-
-
-         <?php if($user_type == 1 ||  check_permission('boq_with_price_view') || $show_action){ ?>
-
-
-          <!--<?= btn_edit('admin/proposals/createnewproposal/edit_proposals/'.$v_proposals->id.'/'.$client_details->client_id) ?> -->
-    
- 
- <a href="<?= base_url('admin/proposals/pdf/generate_pdf/' . $v_proposals->id . '/' . $client_details->client_id) ?>"
-           class="btn btn-xs btn-danger"
-           title="Download PDF"
-           target="_blank">
-            <i class="fa fa-file-pdf-o"></i>
- </a>
- 
- <a href="<?= base_url('admin/proposals/view/proposal/' . $v_proposals->id) ?>"
-    class="btn btn-xs btn-info"
-    title="View Proposal"
-    target="_blank">
-     <i class="fa fa-eye"></i>
- </a>
-
- <?php if (!$is_boq_locked) { ?>
- <?= btn_delete('admin/proposals/delete/delete_proposals/' . $v_proposals->id) ?>
- <?php } ?>
-<?php  if (!$is_boq_locked && $v_proposals->exclusive_product) { ?>
-                <a href="#" 
-    class="btn btn-xs btn-warning open-exclusive-modal" 
-    data-proposal-id="<?php echo $v_proposals->id;?>" 
-    data-toggle="modal" 
-    data-target="#exclusive_product">
-    <i class="fa fa-edit"></i>
-</a>
-<?php } } 
-
-  if($user_type == 1 ||  check_permission('boq_with_price_view')){?>
-   <a href="<?= base_url('admin/proposals/pdf/generate_pdf/' . $v_proposals->id . '/' . $client_details->client_id) ?>"
-           class="btn btn-xs btn-danger"
-           title="Download PDF"
-           target="_blank">
-            <i class="fa fa-file-pdf-o"></i>
- </a>
- <?php } ?>
- 
-
-<?php  if(check_permission('boq_without_price_view_pdf')) { ?>
-
-     
-        <a href="<?= base_url('admin/proposals/operation_pdf/generate_pdf/' . $v_proposals->id . '/' . $client_details->client_id) ?>"
-           class="btn btn-xs btn-danger"
-           title="Download PDF"
-           target="_blank">
-            <i class="fa fa-file-pdf-o"></i>
-        </a>
- 
-        <?php } ?>  
-        
-        
-    </td>
-</tr>
-<?php } ?>
-
+                <?php if (!empty($latest_proposal)) {
+                    $render_proposal_row($latest_proposal);
+                } else { ?>
+                    <tr>
+                        <td colspan="<?= $can_view_price ? ($user_type == 1 ? 9 : 8) : 6 ?>" class="text-center text-muted" style="padding: 20px;">
+                            No BOQ / quotations found for this client.
+                        </td>
+                    </tr>
+                <?php } ?>
                 </tbody>
             </table>
         </div>
-
-
 
         <?php 
         $can_view_old_boq = ($user_type == 1 || check_permission('old_boq'));
         if ($can_view_old_boq && !empty($other_proposals)) { 
         ?>
-        <br><br>
-
-          <a href="#demo" class="btn btn-info" data-toggle="collapse">See Old BOQ</a>
-
-          <div id="demo" class="collapse">
-            <div class="table-responsive">
-            <table class="table table-striped " id="datatable_action_old" cellspacing="0" width="100%">
-                <thead>
-                <tr>
-                    <th><?= lang('proposal') ?> #</th>
-                    <th><?= lang('proposal_date') ?></th>
-                    <th><?= lang('phone') ?></th>
-     <?php if($user_type == 1 ||  check_permission('boq_with_price_view') || $show_action){ ?>
-                    <th><?= lang('G Total') ?></th> 
-                    <?php if($user_type == 1){ ?>
-                    <th><?= lang('Site Handling') ?></th>
-                    <?php } ?>
-                    <th><?= lang('To Be Paid') ?></th>
-                    <?php } ?>
-                    <th><?= lang('status') ?></th>
-                     <th class="col-sm-3 hidden_print"><?= lang('action') ?></th>
-                    <!-- <?php if (!empty($edited) || !empty($deleted)) { ?>
-                        <th class="col-sm-3 hidden_print"><?= lang('action') ?></th>
-                    <?php } ?> -->
-                </tr>
-                </thead>
-                <tbody>
-                <?php
-                 
-                if (!empty($other_proposals)) {
-                    foreach ($other_proposals as $v_proposals) {
-                        $can_edit = $this->client_model->can_action('proposals', 'edit', array('id' => $v_proposals->id));
-                        $can_delete = $this->client_model->can_action('proposals', 'delete', array('id' => $v_proposals->id));
-                        
-                        if ($v_proposals->status == 'pending') {
-                            $label = "info";
-                        } elseif ($v_proposals->status == 'accepted') {
-                            $label = "success";
-                        } else {
-                            $label = "danger";
-                        }
-                        ?>
-                        <tr>
-                            <td>
-                                <a class="text-info"
-                                   ><?= $v_proposals->ref_no ?></a>
-                          
-                            </td>
-                            <td><?php 
-                                $old_display_date = (!empty($v_proposals->updated_at) && $v_proposals->updated_at != '0000-00-00 00:00:00') 
-                                    ? $v_proposals->updated_at 
-                                    : $v_proposals->proposal_date;
-                                echo !empty($old_display_date) ? date('d-m-Y', strtotime($old_display_date)) : '-';
-                            ?></td>
-                           
-                            <td><?= $v_proposals->phone ?>  </td>
-                           <?php if($user_type == 1 ||  check_permission('boq_with_price_view') || $show_action){ ?>
-                            <td><?= number_format($v_proposals->grand_total, 2) ?>  </td>
-                            <?php if($user_type == 1){ ?>
-                            <td><?= $v_proposals->siteHandling ?>  </td>
-                            <?php } ?>
-                            <td><?= number_format($v_proposals->totalToBePaid, 2) ?>   </td>
-                            <?php } ?>
-                            </td>
-                            <?php ?>
-                            <td><span class="label label-<?= $label ?>"><?= lang($v_proposals->status) ?></span>
-                            </td>
-                          
-                                 <td>
- 
-
-                                   <?php // if($user_type == 1  || $can_edit_designer){ ?>
-                                   <?php if (!$is_boq_locked && ($user_type == 1 || check_permission('boq_with_price_edit'))) { ?>
-
-
-                                  <a href="javascript:void(0)" 
-                              class="btn btn-xs btn-primary open-session-modal"
-                              data-id="<?= $v_proposals->id ?>"
-                              data-client="<?= $client_details->client_id ?>">
-                              <i class="fa fa-pencil"></i>
-                            </a>
-                            <?php } ?>
-
-
- 
-
-         <?php if($user_type == 1 || check_permission('boq_with_price_view') || $show_action){ ?>
-
-
-       <!--   <?= btn_edit('admin/proposals/createnewproposal/edit_proposals/'.$v_proposals->id.'/'.$client_details->client_id) ?> -->
-    
- <a href="<?= base_url('admin/proposals/pdf/generate_pdf/' . $v_proposals->id . '/' . $client_details->client_id) ?>"
-           class="btn btn-xs btn-danger"
-           title="Download PDF"
-           target="_blank">
-            <i class="fa fa-file-pdf-o"></i>
- </a>
- 
- <a href="<?= base_url('admin/proposals/view/proposal/' . $v_proposals->id) ?>"
-    class="btn btn-xs btn-info"
-    title="View Proposal"
-    target="_blank">
-     <i class="fa fa-eye"></i>
- </a>
-
- <?php if (!$is_boq_locked) { ?>
- <?= btn_delete('admin/proposals/delete/delete_proposals/' . $v_proposals->id) ?>
- <?php } ?>
-<?php  if (!$is_boq_locked && $v_proposals->exclusive_product) { ?>
-                <a href="#" 
-    class="btn btn-xs btn-warning open-exclusive-modal" 
-    data-proposal-id="<?php echo $v_proposals->id;?>" 
-    data-toggle="modal" 
-    data-target="#exclusive_product">
-    <i class="fa fa-edit"></i>
-</a>
-<?php } }
-
-
-
-    if(check_permission('boq_with_price_view')) { ?>
-   <a href="<?= base_url('admin/proposals/pdf/generate_pdf/' . $v_proposals->id . '/' . $client_details->client_id) ?>"
-           class="btn btn-xs btn-danger"
-           title="Download PDF"
-           target="_blank">
-            <i class="fa fa-file-pdf-o"></i>
- </a>
- <?php } ?>
- 
-
-<?php  if(check_permission('boq_without_price_view_pdf')) { ?>
-
-     
-        <a href="<?= base_url('admin/proposals/operation_pdf/generate_pdf/' . $v_proposals->id . '/' . $client_details->client_id) ?>"
-           class="btn btn-xs btn-danger"
-           title="Download PDF"
-           target="_blank">
-            <i class="fa fa-file-pdf-o"></i>
+        <br>
+        <a href="#demo" class="btn btn-sm btn-info" data-toggle="collapse">
+            <i class="fa fa-history"></i> See Old BOQ (<?= count($other_proposals) ?>)
         </a>
- 
-        <?php } ?>                     
-    </td>
-                          
-                        </tr>
-                        <?php
-                    }
-                }
-                ?>
-                </tbody>
-            </table>
-        </div>
+
+        <div id="demo" class="collapse" style="margin-top: 12px;">
+            <div class="boq-table-scroll">
+                <table class="table table-striped table-hover boq-list-table" id="boq_old_table" cellspacing="0">
+                    <?php $render_table_header(); ?>
+                    <tbody>
+                    <?php foreach ($other_proposals as $v_proposals) {
+                        $render_proposal_row($v_proposals);
+                    } ?>
+                    </tbody>
+                </table>
+            </div>
         </div>
         <?php } ?>
 
@@ -587,6 +571,10 @@ let selectedClientId = '';
 $(document).on('click', '.open-session-modal', function () {
     selectedProposalId = $(this).data('id');
     selectedClientId = $(this).data('client');
+    var boqSess = String($(this).data('session') || '');
+    if (boqSess && $('input[name="session_year"][value="' + boqSess + '"]').length) {
+        $('input[name="session_year"][value="' + boqSess + '"]').prop('checked', true);
+    }
 
     $('#sessionModal').modal('show');
 });

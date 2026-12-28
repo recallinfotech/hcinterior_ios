@@ -2,12 +2,14 @@
 <?= message_box('error'); ?>
 
 <?php
-$user_type     = (int)$this->session->userdata('user_type');
-$filters       = $filters ?? [];
-$active_tab    = $filters['tab'] ?? 'user';
-if (!in_array($active_tab, ['user', 'team', 'clients'], true)) {
+$user_type       = (int)$this->session->userdata('user_type');
+$access_ctx      = $access_ctx ?? [];
+$filters         = $filters ?? [];
+$active_tab      = $filters['tab'] ?? 'user';
+if (!in_array($active_tab, ['user', 'team', 'region', 'clients'], true)) {
     $active_tab = 'user';
 }
+$regions_summary = $regions_summary ?? [];
 
 $kpi           = $kpi ?? [
     'total_clients'    => 0,
@@ -38,13 +40,15 @@ $pagination    = $pagination ?? [
 ];
 
 $export_params = array_filter([
-    'tab'       => $active_tab !== 'user' ? $active_tab : '',
-    'search'    => $filters['search'] ?? '',
-    'team'      => $filters['team'] ?? '',
-    'user_key'  => $filters['user_key'] ?? '',
-    'region'    => $filters['region'] ?? '',
-    'from_date' => $filters['from_date'] ?? '',
-    'to_date'   => $filters['to_date'] ?? '',
+    'tab'          => $active_tab !== 'user' ? $active_tab : '',
+    'search'       => $filters['search'] ?? '',
+    'team'         => $filters['team'] ?? '',
+    'user_key'     => $filters['user_key'] ?? '',
+    'region'       => $filters['region'] ?? '',
+    'dept_head_id' => !empty($filters['dept_head_id']) ? (int)$filters['dept_head_id'] : '',
+    'rm_id'        => !empty($filters['rm_id']) ? (int)$filters['rm_id'] : '',
+    'from_date'    => $filters['from_date'] ?? '',
+    'to_date'      => $filters['to_date'] ?? '',
 ], function ($v) {
     return $v !== '' && $v !== null;
 });
@@ -52,15 +56,17 @@ $export_qs = !empty($export_params) ? ('?' . http_build_query($export_params)) :
 
 $build_conv_url = function (array $overrides = []) use ($filters, $pagination) {
     $params = [
-        'tab'       => $filters['tab'] ?? 'user',
-        'search'    => $filters['search'] ?? '',
-        'team'      => $filters['team'] ?? '',
-        'user_key'  => $filters['user_key'] ?? '',
-        'region'    => $filters['region'] ?? '',
-        'from_date' => $filters['from_date'] ?? '',
-        'to_date'   => $filters['to_date'] ?? '',
-        'per_page'  => $pagination['per_page'],
-        'page'      => $pagination['current_page'],
+        'tab'          => $filters['tab'] ?? 'user',
+        'search'       => $filters['search'] ?? '',
+        'team'         => $filters['team'] ?? '',
+        'user_key'     => $filters['user_key'] ?? '',
+        'region'       => $filters['region'] ?? '',
+        'dept_head_id' => !empty($filters['dept_head_id']) ? (int)$filters['dept_head_id'] : '',
+        'rm_id'        => !empty($filters['rm_id']) ? (int)$filters['rm_id'] : '',
+        'from_date'    => $filters['from_date'] ?? '',
+        'to_date'      => $filters['to_date'] ?? '',
+        'per_page'     => $pagination['per_page'],
+        'page'         => $pagination['current_page'],
     ];
     foreach ($overrides as $k => $v) {
         $params[$k] = $v;
@@ -232,13 +238,28 @@ $build_conv_url = function (array $overrides = []) use ($filters, $pagination) {
     <div class="col-sm-12">
         <div class="nav-tabs-custom">
             <!-- REPORTS SECTION NAVIGATION TABS -->
+            <?php
+            $can_tab_conv = function_exists('can_access_report_item') ? can_access_report_item('client_conversion') : true;
+            $can_tab_trc  = function_exists('can_access_report_item') ? can_access_report_item('team_region_conversion') : true;
+            $can_tab_boq  = function_exists('can_access_report_item') ? can_access_report_item('boq_comparison') : ($user_type === 1);
+            $is_pure_dept_head = !empty($is_pure_dept_head);
+            ?>
             <ul class="nav nav-tabs">
-                <li class="active">
-                    <a href="<?= base_url('admin/report/client_conversion') ?>">
-                        <i class="fa fa-exchange"></i> Client Conversion Report
-                    </a>
-                </li>
-                <?php if ($user_type === 1): ?>
+                <?php if ($can_tab_conv): ?>
+                    <li class="active">
+                        <a href="<?= base_url('admin/report/client_conversion') ?>">
+                            <i class="fa fa-exchange"></i> Client Conversion Report
+                        </a>
+                    </li>
+                <?php endif; ?>
+                <?php if ($can_tab_trc): ?>
+                    <li>
+                        <a href="<?= base_url('admin/report/team_region_conversion') ?>">
+                            <i class="fa fa-sitemap"></i> Team &amp; Region Conversion
+                        </a>
+                    </li>
+                <?php endif; ?>
+                <?php if ($can_tab_boq): ?>
                     <li>
                         <a href="<?= base_url('admin/report/boq_comparison') ?>">
                             <i class="fa fa-line-chart"></i> BOQ Comparison
@@ -248,6 +269,15 @@ $build_conv_url = function (array $overrides = []) use ($filters, $pagination) {
             </ul>
 
             <div class="tab-content bg-white" style="padding: 18px 20px;">
+                <?php if (($access_ctx['scope_mode'] ?? '') === 'scoped'): ?>
+                    <div class="alert alert-info" style="margin-bottom:14px; border-left:4px solid #2563eb;">
+                        <i class="fa fa-shield"></i>
+                        <strong>Scoped View Active:</strong> <?= $access_ctx['scope_label'] ?>
+                        <?php if (!empty($access_ctx['rm_needs_region_setup'])): ?>
+                            &mdash; <span class="text-danger">No User Region is configured on your profile yet; showing managed team conversions until Admin assigns your Region.</span>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
                 <!-- HEADER & EXPORTS -->
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
                     <div>
@@ -331,9 +361,11 @@ $build_conv_url = function (array $overrides = []) use ($filters, $pagination) {
                             <div class="col-md-2 col-sm-6 mb-sm">
                                 <label>Team / Department</label>
                                 <select name="team" class="form-control input-sm">
-                                    <option value="">All Teams</option>
+                                    <?php if (!$is_pure_dept_head || count($teams_list) > 1): ?>
+                                        <option value="">All Teams</option>
+                                    <?php endif; ?>
                                     <?php foreach ($teams_list as $tOpt): ?>
-                                        <option value="<?= html_escape($tOpt) ?>" <?= (($filters['team'] ?? '') === $tOpt) ? 'selected' : '' ?>>
+                                        <option value="<?= html_escape($tOpt) ?>" <?= (($filters['team'] ?? '') === $tOpt || ($is_pure_dept_head && count($teams_list) === 1)) ? 'selected' : '' ?>>
                                             <?= html_escape($tOpt) ?>
                                         </option>
                                     <?php endforeach; ?>
@@ -392,6 +424,12 @@ $build_conv_url = function (array $overrides = []) use ($filters, $pagination) {
                         <i class="fa fa-users"></i> Team Wise Summary
                         <span class="cnt-pill"><?= count($teams_summary) ?></span>
                     </button>
+                    <?php if (!$is_pure_dept_head): ?>
+                        <button type="button" class="conv-subtab-btn <?= ($active_tab === 'region') ? 'is-active' : '' ?>" data-tab="region" role="tab">
+                            <i class="fa fa-map-marker"></i> Region Wise Summary
+                            <span class="cnt-pill"><?= count($regions_summary) ?></span>
+                        </button>
+                    <?php endif; ?>
                     <button type="button" class="conv-subtab-btn <?= ($active_tab === 'clients') ? 'is-active' : '' ?>" data-tab="clients" role="tab">
                         <i class="fa fa-list-alt"></i> Converted Client List
                         <span class="cnt-pill"><?= count($client_rows) ?></span>
@@ -658,6 +696,130 @@ $build_conv_url = function (array $overrides = []) use ($filters, $pagination) {
                         </table>
                     </div>
                 </div>
+
+                <?php if (!$is_pure_dept_head): ?>
+                <!-- TAB 2B: REGION WISE CONVERSION REPORT -->
+                <div class="conv-pane <?= ($active_tab === 'region') ? 'is-active' : '' ?>" id="conv_pane_region">
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover">
+                            <thead style="background:#f8fafc;">
+                                <tr>
+                                    <th style="width:45px;" class="text-center">#</th>
+                                    <th>Region / Area</th>
+                                    <th>Regional Manager(s)</th>
+                                    <th class="text-center">Teams</th>
+                                    <th class="text-center">Converters</th>
+                                    <th class="text-center">Clients Converted</th>
+                                    <th style="width:130px;">Region Share</th>
+                                    <th class="text-right">Closed BOQ Value</th>
+                                    <th class="text-right">Avg Deal Value</th>
+                                    <th class="text-right">Advance Received</th>
+                                    <th style="width:135px;" class="text-center">Breakdown</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (!empty($regions_summary)): ?>
+                                    <?php foreach ($regions_summary as $rIdx => $ra): ?>
+                                        <?php $rRowId = 'r_det_' . $rIdx; ?>
+                                        <tr>
+                                            <td class="text-center"><strong><?= $rIdx + 1 ?></strong></td>
+                                            <td><strong style="color:#0f172a;"><i class="fa fa-map-marker text-primary"></i> <?= html_escape($ra->region_name) ?></strong></td>
+                                            <td><span style="font-size:12px; color:#334155;"><?= html_escape($ra->regional_managers) ?></span></td>
+                                            <td class="text-center"><span class="badge" style="background:#64748b;"><?= (int)$ra->active_teams ?></span></td>
+                                            <td class="text-center"><span class="badge" style="background:#475569;"><?= (int)$ra->active_users ?></span></td>
+                                            <td class="text-center">
+                                                <span class="badge" style="background:#0f172a; font-size:13px; padding:5px 10px;">
+                                                    <?= (int)$ra->clients_converted ?>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <div style="font-size:11.5px; font-weight:700; color:#1e293b;">
+                                                    <?= number_format((float)$ra->share_pct, 1) ?>%
+                                                </div>
+                                                <div class="conv-bar-track">
+                                                    <div class="conv-bar-fill" style="background:#0284c7; width:<?= min(100, max(2, round((float)$ra->share_pct, 1))) ?>%;"></div>
+                                                </div>
+                                            </td>
+                                            <td class="text-right" style="font-weight:700; color:#0f172a;">
+                                                &#8377; <?= number_format((float)$ra->total_closed_boq, 2) ?>
+                                            </td>
+                                            <td class="text-right" style="color:#475569;">
+                                                &#8377; <?= number_format((float)$ra->avg_boq, 2) ?>
+                                            </td>
+                                            <td class="text-right" style="color:#15803d; font-weight:600;">
+                                                &#8377; <?= number_format((float)$ra->total_advance, 2) ?>
+                                            </td>
+                                            <td class="text-center">
+                                                <button type="button" class="btn btn-xs btn-info conv-toggle-detail" data-target="#<?= $rRowId ?>">
+                                                    <i class="fa fa-sitemap"></i> Teams (<?= (int)$ra->active_teams ?>)
+                                                </button>
+                                            </td>
+                                        </tr>
+                                        <tr class="conv-detail-row" id="<?= $rRowId ?>">
+                                            <td colspan="11" style="padding:12px 16px;">
+                                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                                                    <strong style="font-size:12.5px; color:#0f172a;">
+                                                        <i class="fa fa-map-marker text-primary"></i> Team Breakdown in <?= html_escape($ra->region_name) ?>
+                                                    </strong>
+                                                    <?php if ($ra->region_name !== 'Unassigned / Other'): ?>
+                                                        <a href="<?= html_escape($build_conv_url(['tab' => 'clients', 'region' => $ra->region_name, 'page' => 1])) ?>" class="btn btn-xs btn-default">
+                                                            View Region Clients (<?= (int)$ra->clients_converted ?>) <i class="fa fa-arrow-right"></i>
+                                                        </a>
+                                                    <?php endif; ?>
+                                                </div>
+                                                <table class="table table-condensed table-bordered" style="background:#ffffff; margin-bottom:0; font-size:12px;">
+                                                    <thead>
+                                                        <tr style="background:#f1f5f9;">
+                                                            <th style="width:45px;">#</th>
+                                                            <th>Team / Department</th>
+                                                            <th>Department Head</th>
+                                                            <th class="text-center">Clients Converted</th>
+                                                            <th class="text-right">Region Share %</th>
+                                                            <th class="text-right">Closed BOQ</th>
+                                                            <th class="text-right">Advance</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        <?php foreach ($ra->teams as $rtIdx => $rt): ?>
+                                                            <?php $rShare = $ra->clients_converted > 0 ? ($rt['count'] / $ra->clients_converted) * 100.0 : 0.0; ?>
+                                                            <tr>
+                                                                <td><?= $rtIdx + 1 ?></td>
+                                                                <td><strong><?= html_escape($rt['team_name']) ?></strong></td>
+                                                                <td><?= html_escape($rt['dept_head_name'] ?: '-') ?></td>
+                                                                <td class="text-center"><span class="badge" style="background:#0284c7;"><?= (int)$rt['count'] ?></span></td>
+                                                                <td class="text-right"><?= number_format($rShare, 1) ?>%</td>
+                                                                <td class="text-right">&#8377; <?= number_format((float)$rt['closed_boq'], 2) ?></td>
+                                                                <td class="text-right">&#8377; <?= number_format((float)$rt['advance'], 2) ?></td>
+                                                            </tr>
+                                                        <?php endforeach; ?>
+                                                    </tbody>
+                                                </table>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <tr>
+                                        <td colspan="11" class="text-center text-muted" style="padding:24px;">No region conversion records match the current filters.</td>
+                                    </tr>
+                                <?php endif; ?>
+                            </tbody>
+                            <?php if (!empty($regions_summary)): ?>
+                                <tfoot>
+                                    <tr style="background:#f8fafc; font-weight:800;">
+                                        <td colspan="5" class="text-right">GRAND TOTAL (<?= count($regions_summary) ?> Regions):</td>
+                                        <td class="text-center"><?= number_format((int)$kpi['total_clients']) ?></td>
+                                        <td>100.0%</td>
+                                        <td class="text-right">&#8377; <?= number_format((float)$kpi['total_closed_boq'], 2) ?></td>
+                                        <td class="text-right">&#8377; <?= number_format((float)$kpi['avg_deal_boq'], 2) ?></td>
+                                        <td class="text-right" style="color:#15803d;">&#8377; <?= number_format((float)$kpi['total_advance'], 2) ?></td>
+                                        <td></td>
+                                    </tr>
+                                </tfoot>
+                            <?php endif; ?>
+                        </table>
+                    </div>
+                </div>
+                <?php endif; ?>
 
                 <!-- TAB 3: PAGINATED CONVERTED CLIENT LIST -->
                 <div class="conv-pane <?= ($active_tab === 'clients') ? 'is-active' : '' ?>" id="conv_pane_clients">

@@ -257,6 +257,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       });
 
       showToast(res.message || 'Leave request submitted successfully!');
+      if (!res.status) {
+        return;
+      }
       setLeaveReason('');
       setLeaveSubTab('history');
       // Refresh past leaves

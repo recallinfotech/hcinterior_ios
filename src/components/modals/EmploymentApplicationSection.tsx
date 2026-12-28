@@ -23,6 +23,7 @@ import {
   FileText,
   Eye,
   Check,
+  Landmark,
 } from 'lucide-react';
 import { UserData } from '../../services/authApi';
 import {
@@ -43,7 +44,7 @@ interface EmploymentApplicationSectionProps {
   onStatusUpdated?: (status: string) => void;
 }
 
-type TabType = 'personal' | 'experience' | 'education' | 'family' | 'documents';
+type TabType = 'personal' | 'bank' | 'experience' | 'education' | 'family' | 'documents';
 
 export const EmploymentApplicationSection: React.FC<EmploymentApplicationSectionProps> = ({
   userData,
@@ -96,6 +97,13 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
     previously_applied: '',
     declaration_date: new Date().toISOString().split('T')[0],
     declaration_place: '',
+    bank_name: '',
+    bank_branch_name: '',
+    bank_account_holder_name: userData?.fullname || '',
+    bank_account_number: '',
+    bank_ifsc_code: '',
+    bank_account_type: 'Savings',
+    bank_passbook_doc: '',
     status: 'draft',
     educational_qualifications: [],
     professional_references: [
@@ -105,8 +113,10 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
     work_experience: [],
   });
 
-  const [educationList, setEducationList] = useState<EducationRow[]>([
+  const makeDefaultMandatoryEducation = (): EducationRow[] => [
     {
+      level: '10th',
+      is_mandatory: true,
       school_college: '',
       from_period: '',
       to_period: '',
@@ -114,7 +124,66 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
       percentage: '',
       subjects: '',
     },
-  ]);
+    {
+      level: '12th',
+      is_mandatory: true,
+      school_college: '',
+      from_period: '',
+      to_period: '',
+      division_grade: '',
+      percentage: '',
+      subjects: '',
+    },
+  ];
+
+  const normalizeEduRows = (rawEdu: any[]): EducationRow[] => {
+    const mapOne = (e: any, lvl: string, mand: boolean): EducationRow => ({
+      level: lvl,
+      is_mandatory: mand,
+      school_college: String(e?.school_college ?? e?.institution ?? ''),
+      from_period: String(e?.from_period ?? e?.from_year ?? ''),
+      to_period: String(e?.to_period ?? e?.to_year ?? ''),
+      division_grade: String(e?.division_grade ?? e?.div_grade ?? ''),
+      percentage: String(e?.percentage ?? ''),
+      subjects: String(e?.subjects ?? ''),
+    });
+
+    let row10: EducationRow = makeDefaultMandatoryEducation()[0];
+    let row12: EducationRow = makeDefaultMandatoryEducation()[1];
+    let has10 = false;
+    let has12 = false;
+    const extras: EducationRow[] = [];
+
+    for (const e of rawEdu) {
+      if (!e || typeof e !== 'object') continue;
+      const rawLvl = String(e.level ?? e.qualification ?? '').trim();
+      const normLvl = rawLvl.toLowerCase().replace(/\s+/g, '');
+      if (!has10 && ['10th', '10', 'ssc', 'matric', 'class10', 'class10th', 'highschool'].includes(normLvl)) {
+        row10 = mapOne(e, '10th', true);
+        has10 = true;
+        continue;
+      }
+      if (!has12 && ['12th', '12', 'hsc', 'intermediate', 'class12', 'class12th', 'seniorsecondary'].includes(normLvl)) {
+        row12 = mapOne(e, '12th', true);
+        has12 = true;
+        continue;
+      }
+      const hasAny =
+        String(e.school_college ?? e.institution ?? '').trim() !== '' ||
+        String(e.from_period ?? e.from_year ?? '').trim() !== '' ||
+        String(e.to_period ?? e.to_year ?? '').trim() !== '' ||
+        String(e.division_grade ?? e.div_grade ?? '').trim() !== '' ||
+        String(e.percentage ?? '').trim() !== '' ||
+        String(e.subjects ?? '').trim() !== '';
+      if (hasAny || rawLvl !== '') {
+        extras.push(mapOne(e, rawLvl || 'Other / Higher', false));
+      }
+    }
+
+    return [row10, row12, ...extras];
+  };
+
+  const [educationList, setEducationList] = useState<EducationRow[]>(makeDefaultMandatoryEducation);
 
   const [experienceList, setExperienceList] = useState<ExperienceRow[]>([]);
 
@@ -165,6 +234,8 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
             gender: normGender,
             maratial_status: normMarital,
             employment_id: d.employment_id || userData?.employment_id || prev.employment_id,
+            bank_account_holder_name: d.bank_account_holder_name || d.fullname || userData?.fullname || prev.bank_account_holder_name || '',
+            bank_account_type: d.bank_account_type || prev.bank_account_type || 'Savings',
             declaration_place: resolvedPlace,
           }));
 
@@ -194,20 +265,9 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
             return [];
           };
 
-          // Education
+          // Education (always ensure 10th & 12th mandatory rows first)
           const rawEdu = parseArray(d.educational_qualifications);
-          if (rawEdu.length > 0) {
-            setEducationList(
-              rawEdu.map((e: any) => ({
-                school_college: e.school_college ?? e.institution ?? '',
-                from_period: e.from_period ?? e.from_year ?? '',
-                to_period: e.to_period ?? e.to_year ?? '',
-                division_grade: e.division_grade ?? e.div_grade ?? '',
-                percentage: e.percentage ?? '',
-                subjects: e.subjects ?? '',
-              }))
-            );
-          }
+          setEducationList(normalizeEduRows(rawEdu));
 
           // Experience
           const rawExp = parseArray(d.work_experience);
@@ -314,7 +374,7 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
 
   // File Upload Helper
   const handleFileUpload = (
-    field: 'photograph' | 'aadhaar_card_doc' | 'pan_card_doc' | 'driving_license_doc' | 'signature_doc',
+    field: 'photograph' | 'aadhaar_card_doc' | 'pan_card_doc' | 'driving_license_doc' | 'signature_doc' | 'bank_passbook_doc',
     file: File
   ) => {
     const reader = new FileReader();
@@ -339,7 +399,23 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
 
     if (action === 'submit') {
       if (!formData.aadhaar_no && !formData.pan_no) {
+        setActiveTab('personal');
         showToast('Please provide Aadhaar Number or PAN Number.');
+        return;
+      }
+      const row10 = educationList[0];
+      const row12 = educationList[1];
+      const isFilledEdu = (row?: EducationRow) =>
+        Boolean(
+          row &&
+            row.school_college.trim() !== '' &&
+            row.from_period.trim() !== '' &&
+            row.to_period.trim() !== '' &&
+            (row.percentage.trim() !== '' || row.division_grade.trim() !== '')
+        );
+      if (!isFilledEdu(row10) || !isFilledEdu(row12)) {
+        setActiveTab('education');
+        showToast('10th and 12th qualifications (School/Board, From, To, % Age/Grade) are mandatory.');
         return;
       }
     }
@@ -487,6 +563,17 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
         >
           <User className="w-3.5 h-3.5" />
           <span>Personal</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('bank')}
+          className={`flex-1 py-1.5 px-2 rounded-lg font-bold flex items-center justify-center space-x-1 whitespace-nowrap transition-colors cursor-pointer ${
+            activeTab === 'bank' ? 'bg-amber-500 text-zinc-950 shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          <Landmark className="w-3.5 h-3.5" />
+          <span>Bank</span>
         </button>
 
         <button
@@ -875,6 +962,135 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
       )}
 
       {/* ========================================================= */}
+      {/* TAB 2: BANK ACCOUNT DETAILS                               */}
+      {/* ========================================================= */}
+      {activeTab === 'bank' && (
+        <div className="space-y-3.5 bg-zinc-900/60 border border-zinc-800/80 p-3.5 rounded-2xl">
+          <div className="flex items-center space-x-2">
+            <Landmark className="w-4 h-4 text-amber-400" />
+            <div>
+              <h4 className="text-xs font-bold text-white">Bank Account Details</h4>
+              <p className="text-[10px] text-zinc-400">Used for salary credit and payroll processing</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5">
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">Account Holder Name</label>
+              <input
+                type="text"
+                disabled={isFormLocked}
+                value={formData.bank_account_holder_name || ''}
+                onChange={(e) => setFormData({ ...formData, bank_account_holder_name: e.target.value })}
+                placeholder="Name as per bank passbook"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">Bank Name</label>
+              <input
+                type="text"
+                disabled={isFormLocked}
+                value={formData.bank_name || ''}
+                onChange={(e) => setFormData({ ...formData, bank_name: e.target.value })}
+                placeholder="e.g. HDFC Bank, SBI"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">Branch Name</label>
+              <input
+                type="text"
+                disabled={isFormLocked}
+                value={formData.bank_branch_name || ''}
+                onChange={(e) => setFormData({ ...formData, bank_branch_name: e.target.value })}
+                placeholder="e.g. Sector 63 Noida"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">Account Number</label>
+              <input
+                type="text"
+                disabled={isFormLocked}
+                value={formData.bank_account_number || ''}
+                onChange={(e) => setFormData({ ...formData, bank_account_number: e.target.value })}
+                placeholder="Bank Account No."
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-semibold text-zinc-400">IFSC Code</label>
+              <input
+                type="text"
+                disabled={isFormLocked}
+                maxLength={15}
+                value={formData.bank_ifsc_code || ''}
+                onChange={(e) => setFormData({ ...formData, bank_ifsc_code: e.target.value.toUpperCase() })}
+                placeholder="e.g. HDFC0001234"
+                className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-600 focus:border-amber-400 focus:outline-none font-mono uppercase"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] font-semibold text-zinc-400">Account Type</label>
+            <select
+              disabled={isFormLocked}
+              value={formData.bank_account_type || 'Savings'}
+              onChange={(e) => setFormData({ ...formData, bank_account_type: e.target.value })}
+              className="w-full mt-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+            >
+              <option value="Savings">Savings</option>
+              <option value="Current">Current</option>
+              <option value="Salary">Salary</option>
+            </select>
+          </div>
+
+          <div className="p-3 bg-zinc-950/80 rounded-xl border border-zinc-800 flex flex-col items-center justify-center text-center space-y-2">
+            <span className="text-[10px] font-bold text-zinc-300">Cancelled Cheque / Bank Passbook</span>
+            {formData.bank_passbook_doc || formData.bank_passbook_url ? (
+              <div className="flex flex-col items-center gap-1">
+                <div className="text-[10px] text-emerald-400 font-semibold flex items-center space-x-1">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Attached</span>
+                </div>
+                {(formData.bank_passbook_url || formData.bank_passbook_doc || '').startsWith('http') && (
+                  <a
+                    href={formData.bank_passbook_url || formData.bank_passbook_doc}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[9px] text-sky-400 underline flex items-center gap-1"
+                  >
+                    <Eye className="w-3 h-3" /> View Current Bank Document
+                  </a>
+                )}
+              </div>
+            ) : (
+              <span className="text-[10px] text-zinc-500">Not uploaded</span>
+            )}
+            {!isFormLocked && (
+              <label className="text-[9px] px-2.5 py-1 bg-sky-500/20 text-sky-300 border border-sky-500/40 rounded-lg cursor-pointer hover:bg-sky-500/30 transition-colors">
+                Attach Cheque / Passbook
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="hidden"
+                  onChange={(e) => e.target.files?.[0] && handleFileUpload('bank_passbook_doc', e.target.files[0])}
+                />
+              </label>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
       {/* TAB 2: WORK EXPERIENCE & COMPENSATION                    */}
       {/* ========================================================= */}
       {activeTab === 'experience' && (
@@ -1116,9 +1332,9 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
             <div>
               <h4 className="text-xs font-bold text-white flex items-center space-x-1.5">
                 <GraduationCap className="w-4 h-4 text-amber-400" />
-                <span>Qualifications (School, College, Degree)</span>
+                <span>Qualifications (10th & 12th Mandatory)</span>
               </h4>
-              <p className="text-[10px] text-zinc-400">List all your educational degrees or certifications</p>
+              <p className="text-[10px] text-zinc-400">10th and 12th are mandatory; add additional rows below if needed</p>
             </div>
             {!isFormLocked && (
               <button
@@ -1127,6 +1343,8 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                   setEducationList([
                     ...educationList,
                     {
+                      level: '',
+                      is_mandatory: false,
                       school_college: '',
                       from_period: '',
                       to_period: '',
@@ -1139,109 +1357,161 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                 className="text-[10px] px-2 py-1 bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded-lg flex items-center space-x-1 cursor-pointer hover:bg-amber-500/30"
               >
                 <Plus className="w-3 h-3" />
-                <span>Add Record</span>
+                <span>Add Row</span>
               </button>
             )}
           </div>
 
           <div className="space-y-3">
-            {educationList.map((edu, idx) => (
-              <div key={idx} className="p-3 bg-zinc-950/80 rounded-xl border border-zinc-800 space-y-2 relative">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-amber-400">Qualification #{idx + 1}</span>
-                  {!isFormLocked && educationList.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setEducationList(educationList.filter((_, i) => i !== idx))}
-                      className="text-rose-400 hover:text-rose-300 p-0.5"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+            {educationList.map((edu, idx) => {
+              const isMandatory = idx < 2 || Boolean(edu.is_mandatory);
+              const mandTitle = idx === 0 ? '10th' : idx === 1 ? '12th' : (edu.level || `Qualification #${idx + 1}`);
+              return (
+                <div
+                  key={idx}
+                  className={`p-3 rounded-xl border space-y-2 relative ${
+                    isMandatory ? 'bg-amber-950/15 border-amber-500/40' : 'bg-zinc-950/80 border-zinc-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    {isMandatory ? (
+                      <span className="text-[10px] font-bold text-amber-400 flex items-center space-x-1">
+                        <span>{mandTitle} (Mandatory) *</span>
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold text-zinc-300">
+                        Additional Qualification #{idx - 1}
+                      </span>
+                    )}
+                    {isMandatory ? (
+                      <span className="text-[9px] font-semibold text-amber-300/90 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-full flex items-center space-x-1">
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>Required</span>
+                      </span>
+                    ) : (
+                      !isFormLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setEducationList(educationList.filter((_, i) => i !== idx))}
+                          className="text-rose-400 hover:text-rose-300 p-0.5 cursor-pointer"
+                          title="Delete Row"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  {!isMandatory && (
+                    <div>
+                      <input
+                        type="text"
+                        disabled={isFormLocked}
+                        value={edu.level || ''}
+                        onChange={(e) => {
+                          const updated = [...educationList];
+                          updated[idx].level = e.target.value;
+                          setEducationList(updated);
+                        }}
+                        placeholder="Qualification (e.g. Graduation / Diploma / PG)"
+                        className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
+                      />
+                    </div>
                   )}
-                </div>
 
-                <div>
-                  <input
-                    type="text"
-                    disabled={isFormLocked}
-                    value={edu.school_college}
-                    onChange={(e) => {
-                      const updated = [...educationList];
-                      updated[idx].school_college = e.target.value;
-                      setEducationList(updated);
-                    }}
-                    placeholder="School / College / University or Institution"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
-                  />
-                </div>
+                  <div>
+                    <input
+                      type="text"
+                      disabled={isFormLocked}
+                      value={edu.school_college}
+                      onChange={(e) => {
+                        const updated = [...educationList];
+                        updated[idx].school_college = e.target.value;
+                        setEducationList(updated);
+                      }}
+                      placeholder={
+                        isMandatory
+                          ? `${mandTitle} School / Board Name *`
+                          : 'School / College / University or Institution'
+                      }
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
+                    />
+                  </div>
 
-                <div className="grid grid-cols-4 gap-1.5">
-                  <input
-                    type="text"
-                    disabled={isFormLocked}
-                    value={edu.from_period}
-                    onChange={(e) => {
-                      const updated = [...educationList];
-                      updated[idx].from_period = e.target.value;
-                      setEducationList(updated);
-                    }}
-                    placeholder="From Yr"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    disabled={isFormLocked}
-                    value={edu.to_period}
-                    onChange={(e) => {
-                      const updated = [...educationList];
-                      updated[idx].to_period = e.target.value;
-                      setEducationList(updated);
-                    }}
-                    placeholder="To Yr"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    disabled={isFormLocked}
-                    value={edu.division_grade}
-                    onChange={(e) => {
-                      const updated = [...educationList];
-                      updated[idx].division_grade = e.target.value;
-                      setEducationList(updated);
-                    }}
-                    placeholder="Div / Grade"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    disabled={isFormLocked}
-                    value={edu.percentage}
-                    onChange={(e) => {
-                      const updated = [...educationList];
-                      updated[idx].percentage = e.target.value;
-                      setEducationList(updated);
-                    }}
-                    placeholder="% Age"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
-                  />
-                </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    <input
+                      type="text"
+                      disabled={isFormLocked}
+                      value={edu.from_period}
+                      onChange={(e) => {
+                        const updated = [...educationList];
+                        updated[idx].from_period = e.target.value;
+                        setEducationList(updated);
+                      }}
+                      placeholder={isMandatory ? 'From Yr *' : 'From Yr'}
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      disabled={isFormLocked}
+                      value={edu.to_period}
+                      onChange={(e) => {
+                        const updated = [...educationList];
+                        updated[idx].to_period = e.target.value;
+                        setEducationList(updated);
+                      }}
+                      placeholder={isMandatory ? 'To Yr *' : 'To Yr'}
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      disabled={isFormLocked}
+                      value={edu.division_grade}
+                      onChange={(e) => {
+                        const updated = [...educationList];
+                        updated[idx].division_grade = e.target.value;
+                        setEducationList(updated);
+                      }}
+                      placeholder="Div / Grade"
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      disabled={isFormLocked}
+                      value={edu.percentage}
+                      onChange={(e) => {
+                        const updated = [...educationList];
+                        updated[idx].percentage = e.target.value;
+                        setEducationList(updated);
+                      }}
+                      placeholder={isMandatory ? '% Age *' : '% Age'}
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
+                    />
+                  </div>
 
-                <div>
-                  <input
-                    type="text"
-                    disabled={isFormLocked}
-                    value={edu.subjects}
-                    onChange={(e) => {
-                      const updated = [...educationList];
-                      updated[idx].subjects = e.target.value;
-                      setEducationList(updated);
-                    }}
-                    placeholder="Subjects / Major"
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
-                  />
+                  <div>
+                    <input
+                      type="text"
+                      disabled={isFormLocked}
+                      value={edu.subjects}
+                      onChange={(e) => {
+                        const updated = [...educationList];
+                        updated[idx].subjects = e.target.value;
+                        setEducationList(updated);
+                      }}
+                      placeholder={
+                        idx === 0
+                          ? 'Subjects (e.g. All Subjects)'
+                          : idx === 1
+                            ? 'Stream / Subjects (e.g. PCM, Commerce, Arts)'
+                            : 'Subjects / Major'
+                      }
+                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-600 focus:outline-none"
+                    />
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -1544,7 +1814,7 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
             </div>
 
             {/* 5. Driving License */}
-            <div className="col-span-2 p-3 bg-zinc-950/80 rounded-xl border border-zinc-800 flex flex-col items-center justify-center text-center space-y-2">
+            <div className="p-3 bg-zinc-950/80 rounded-xl border border-zinc-800 flex flex-col items-center justify-center text-center space-y-2">
               <span className="text-[10px] font-bold text-zinc-300">Driving License</span>
               {formData.driving_license_doc || formData.driving_license_url ? (
                 <div className="flex flex-col items-center gap-1">
@@ -1574,6 +1844,42 @@ export const EmploymentApplicationSection: React.FC<EmploymentApplicationSection
                     accept="image/*,application/pdf"
                     className="hidden"
                     onChange={(e) => e.target.files?.[0] && handleFileUpload('driving_license_doc', e.target.files[0])}
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* 6. Cancelled Cheque / Bank Passbook */}
+            <div className="p-3 bg-zinc-950/80 rounded-xl border border-zinc-800 flex flex-col items-center justify-center text-center space-y-2">
+              <span className="text-[10px] font-bold text-zinc-300">Cancelled Cheque / Passbook</span>
+              {formData.bank_passbook_doc || formData.bank_passbook_url ? (
+                <div className="flex flex-col items-center gap-1">
+                  <div className="text-[10px] text-emerald-400 font-semibold flex items-center space-x-1">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Attached</span>
+                  </div>
+                  {(formData.bank_passbook_url || formData.bank_passbook_doc || '').startsWith('http') && (
+                    <a
+                      href={formData.bank_passbook_url || formData.bank_passbook_doc}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[9px] text-sky-400 underline flex items-center gap-1"
+                    >
+                      <Eye className="w-3 h-3" /> View Bank Document
+                    </a>
+                  )}
+                </div>
+              ) : (
+                <span className="text-[10px] text-zinc-500">Not uploaded</span>
+              )}
+              {!isFormLocked && (
+                <label className="text-[9px] px-2.5 py-1 bg-sky-500/20 text-sky-300 border border-sky-500/40 rounded-lg cursor-pointer hover:bg-sky-500/30 transition-colors">
+                  Attach Bank Doc
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="hidden"
+                    onChange={(e) => e.target.files?.[0] && handleFileUpload('bank_passbook_doc', e.target.files[0])}
                   />
                 </label>
               )}

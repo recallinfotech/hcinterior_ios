@@ -883,59 +883,79 @@ class Report extends Admin_Controller
     }
 
     /**
-     * Require Admin access for Admin-only Reports (e.g., BOQ Comparison).
+     * Require Admin OR explicit BOQ Comparison Report permission (User/Designation Role or Operation Permission).
      */
     private function _require_admin_only_report()
     {
-        if ((int)$this->session->userdata('user_type') !== 1) {
-            set_message('error', 'Access Denied: Only Admin can view this report.');
-            redirect('admin/dashboard');
-            return false;
+        if (function_exists('can_access_report_item') && can_access_report_item('boq_comparison')) {
+            return true;
         }
-        return true;
+        if ((int)$this->session->userdata('user_type') === 1) {
+            return true;
+        }
+        set_message('error', 'Access Denied: You do not have permission to view BOQ Comparison Report.');
+        redirect('admin/dashboard');
+        return false;
     }
 
     /**
-     * Require Admin or report_client_conversion permission.
+     * Require Admin, Department Head, Regional Manager, or explicit Conversion Report permission.
+     * Returns resolved access context array or false on denial.
      */
-    private function _require_conversion_report_access()
+    private function _require_conversion_report_access($report_key = 'client_conversion')
     {
-        $user_type = (int)$this->session->userdata('user_type');
-        $this->load->helper('permission_helper');
-        if ($user_type !== 1 && !(function_exists('check_permission') && check_permission('report_client_conversion'))) {
-            set_message('error', 'Access Denied: You do not have permission to view Client Conversion Report.');
-            redirect('admin/dashboard');
-            return false;
+        if (function_exists('get_conversion_report_access_context')) {
+            $ctx = get_conversion_report_access_context(null, $report_key);
+            if (!empty($ctx['can_access'])) {
+                return $ctx;
+            }
+        } else {
+            $user_type = (int)$this->session->userdata('user_type');
+            $this->load->helper('permission_helper');
+            $perm_key = ($report_key === 'team_region_conversion') ? 'report_team_region_conversion' : 'report_client_conversion';
+            if ($user_type === 1 || (function_exists('check_permission') && check_permission($perm_key))) {
+                return ['can_access' => true, 'scope_mode' => ($user_type === 1 ? 'admin' : 'permitted_all')];
+            }
         }
-        return true;
+        set_message('error', 'Access Denied: You do not have permission to view this Report.');
+        redirect('admin/dashboard');
+        return false;
     }
 
     /**
-     * Collect normalized GET filters for Client Conversion Report.
+     * Collect normalized GET filters for Client Conversion & Team/Region Conversion Reports.
      */
-    private function _get_client_conversion_filters()
+    private function _get_client_conversion_filters($default_tab = 'user')
     {
+        $tab_raw = trim((string)($this->input->get('tab', true) ?? ''));
         return [
-            'tab'       => trim((string)($this->input->get('tab', true) ?? 'user')),
-            'search'    => trim((string)($this->input->get('search', true) ?? '')),
-            'team'      => trim((string)($this->input->get('team', true) ?? '')),
-            'user_key'  => trim((string)($this->input->get('user_key', true) ?? '')),
-            'region'    => trim((string)($this->input->get('region', true) ?? '')),
-            'from_date' => trim((string)($this->input->get('from_date', true) ?? '')),
-            'to_date'   => trim((string)($this->input->get('to_date', true) ?? '')),
+            'tab'          => $tab_raw !== '' ? $tab_raw : $default_tab,
+            'search'       => trim((string)($this->input->get('search', true) ?? '')),
+            'team'         => trim((string)($this->input->get('team', true) ?? '')),
+            'user_key'     => trim((string)($this->input->get('user_key', true) ?? '')),
+            'region'       => trim((string)($this->input->get('region', true) ?? '')),
+            'dept_head_id' => (int)($this->input->get('dept_head_id', true) ?? 0),
+            'rm_id'        => (int)($this->input->get('rm_id', true) ?? 0),
+            'from_date'    => trim((string)($this->input->get('from_date', true) ?? '')),
+            'to_date'      => trim((string)($this->input->get('to_date', true) ?? '')),
         ];
     }
 
     /**
-     * Client Conversion Report (User-Wise, Team-Wise, and Client-Wise Breakdown).
+     * Shared view data builder for client_conversion & team_region_conversion.
      */
-    public function client_conversion()
+    private function _build_conversion_view_data($title, $default_tab, array $access_ctx)
     {
-        if (!$this->_require_conversion_report_access()) {
-            return;
+        $is_pure_dept_head = (
+            !empty($access_ctx['is_dept_head']) &&
+            empty($access_ctx['is_regional_manager']) &&
+            empty($access_ctx['is_admin'])
+        );
+        $filters = $this->_get_client_conversion_filters($default_tab);
+        if ($is_pure_dept_head && $filters['tab'] === 'region') {
+            $filters['tab'] = ($default_tab === 'user') ? 'user' : 'team';
         }
-
-        $report = $this->report_model->get_client_conversion_report($this->_get_client_conversion_filters());
+        $report  = $this->report_model->get_client_conversion_report($filters, $access_ctx);
 
         $allowed_per_page = [25, 50, 100, 500];
         $per_page = (int)($this->input->get('per_page', true) ?? 25);
@@ -943,49 +963,109 @@ class Report extends Admin_Controller
             $per_page = 25;
         }
 
-        $all_clients  = $report['client_rows'];
-        $total_rows   = count($all_clients);
-        $total_pages  = max(1, (int)ceil($total_rows / $per_page));
-        $page         = (int)($this->input->get('page', true) ?? 1);
-        $current_page = max(1, min($page, $total_pages));
-        $offset       = ($current_page - 1) * $per_page;
+        $all_clients   = $report['client_rows'];
+        $total_rows    = count($all_clients);
+        $total_pages   = max(1, (int)ceil($total_rows / $per_page));
+        $page          = (int)($this->input->get('page', true) ?? 1);
+        $current_page  = max(1, min($page, $total_pages));
+        $offset        = ($current_page - 1) * $per_page;
         $paged_clients = array_slice($all_clients, $offset, $per_page);
 
-        $data['title']         = 'Client Conversion Report';
-        $data['filters']       = $report['filters'];
-        $data['teams_list']    = $report['teams_list'];
-        $data['users_options'] = $report['users_options'];
-        $data['regions_list']  = $report['regions_list'];
-        $data['users_summary'] = $report['users_summary'];
-        $data['teams_summary'] = $report['teams_summary'];
-        $data['client_rows']   = $all_clients;
-        $data['paged_clients'] = $paged_clients;
-        $data['filter_desc']   = $report['filter_desc'];
-        $data['kpi']           = $report['kpi'];
-        $data['pagination']    = [
-            'current_page' => $current_page,
-            'per_page'     => $per_page,
-            'total_rows'   => $total_rows,
-            'total_pages'  => $total_pages,
-            'offset'       => $offset,
-            'from_record'  => $total_rows > 0 ? ($offset + 1) : 0,
-            'to_record'    => $total_rows > 0 ? min($offset + count($paged_clients), $total_rows) : 0,
+        return [
+            'title'                     => $title,
+            'access_ctx'                => $access_ctx,
+            'is_pure_dept_head'         => $is_pure_dept_head,
+            'filters'                   => $report['filters'],
+            'teams_list'                => $report['teams_list'],
+            'users_options'             => $report['users_options'],
+            'regions_list'              => $report['regions_list'],
+            'dept_heads_options'        => $report['dept_heads_options'] ?? [],
+            'regional_managers_options' => $report['regional_managers_options'] ?? [],
+            'users_summary'             => $report['users_summary'],
+            'teams_summary'             => $report['teams_summary'],
+            'regions_summary'           => $report['regions_summary'] ?? [],
+            'client_rows'               => $all_clients,
+            'paged_clients'             => $paged_clients,
+            'filter_desc'               => $report['filter_desc'],
+            'kpi'                       => $report['kpi'],
+            'pagination'                => [
+                'current_page' => $current_page,
+                'per_page'     => $per_page,
+                'total_rows'   => $total_rows,
+                'total_pages'  => $total_pages,
+                'offset'       => $offset,
+                'from_record'  => $total_rows > 0 ? ($offset + 1) : 0,
+                'to_record'    => $total_rows > 0 ? min($offset + count($paged_clients), $total_rows) : 0,
+            ],
         ];
+    }
 
+    /**
+     * Client Conversion Report (User-Wise, Team-Wise, Region-Wise & Client-Wise Breakdown).
+     * Automatically scoped for Department Heads and Regional Managers.
+     */
+    public function client_conversion()
+    {
+        $access_ctx = $this->_require_conversion_report_access('client_conversion');
+        if (!$access_ctx) {
+            return;
+        }
+
+        $default_tab = (!empty($access_ctx['is_regional_manager']) && empty($access_ctx['is_admin']))
+            ? 'region'
+            : ((!empty($access_ctx['is_dept_head']) && empty($access_ctx['is_admin'])) ? 'team' : 'user');
+
+        $data = $this->_build_conversion_view_data('Client Conversion Report', $default_tab, $access_ctx);
         $data['subview'] = $this->load->view('admin/report/client_conversion_report', $data, true);
         $this->load->view('admin/_layout_main', $data);
     }
 
     /**
-     * Export Client Conversion Report (User-Wise, Team-Wise & Client Details) to Excel CSV.
+     * Department Head & Regional Manager Conversion Reports Section.
+     * Displays team conversions for Department Heads and region-wise data for Regional Managers.
      */
-    public function export_client_conversion_excel()
+    public function team_region_conversion()
     {
-        if (!$this->_require_conversion_report_access()) {
+        $access_ctx = $this->_require_conversion_report_access('team_region_conversion');
+        if (!$access_ctx) {
             return;
         }
 
-        $report = $this->report_model->get_client_conversion_report($this->_get_client_conversion_filters());
+        $default_tab = (!empty($access_ctx['is_regional_manager']) && empty($access_ctx['is_admin']))
+            ? 'region'
+            : 'team';
+
+        $data = $this->_build_conversion_view_data('Team & Region Conversion Report', $default_tab, $access_ctx);
+        $data['subview'] = $this->load->view('admin/report/team_region_conversion_report', $data, true);
+        $this->load->view('admin/_layout_main', $data);
+    }
+
+    public function export_team_region_conversion_excel()
+    {
+        return $this->export_client_conversion_excel('team_region_conversion');
+    }
+
+    public function export_team_region_conversion_pdf()
+    {
+        return $this->export_client_conversion_pdf('team_region_conversion');
+    }
+
+    /**
+     * Export Client Conversion Report (User-Wise, Team-Wise, Region-Wise & Client Details) to Excel CSV.
+     */
+    public function export_client_conversion_excel($report_key = 'client_conversion')
+    {
+        $access_ctx = $this->_require_conversion_report_access($report_key);
+        if (!$access_ctx) {
+            return;
+        }
+        $is_pure_dept_head = (
+            !empty($access_ctx['is_dept_head']) &&
+            empty($access_ctx['is_regional_manager']) &&
+            empty($access_ctx['is_admin'])
+        );
+
+        $report = $this->report_model->get_client_conversion_report($this->_get_client_conversion_filters(), $access_ctx);
         $kpi    = $report['kpi'];
 
         $filename = 'Client_Conversion_Report_' . date('Y-m-d_His') . '.csv';
@@ -997,8 +1077,8 @@ class Report extends Admin_Controller
         $out = fopen('php://output', 'w');
         fputs($out, "\xEF\xBB\xBF");
 
-        fputcsv($out, ['HC INTERIOR - CLIENT CONVERSION REPORT (USER WISE & TEAM WISE)']);
-        fputcsv($out, ['Generated On', date('d-m-Y H:i:s'), 'Filters', $report['filter_desc']]);
+        fputcsv($out, ['HC INTERIOR - CLIENT CONVERSION REPORT (USER, TEAM & REGION WISE)']);
+        fputcsv($out, ['Generated On', date('d-m-Y H:i:s'), 'Scope & Filters', $report['filter_desc']]);
         fputcsv($out, [
             'Total Converted Clients', $kpi['total_clients'],
             'Active Users', $kpi['active_users'],
@@ -1029,12 +1109,13 @@ class Report extends Admin_Controller
         fputcsv($out, []);
 
         // Section 2: Team Wise Summary
-        fputcsv($out, ['SECTION 2: TEAM WISE CONVERSION SUMMARY']);
-        fputcsv($out, ['#', 'Team / Department', 'Manager / Lead', 'Active Members', 'Clients Converted', 'Share %', 'Total Closed BOQ', 'Avg Deal Value', 'Total Advance', 'Top Performer']);
+        fputcsv($out, ['SECTION 2: TEAM / DEPARTMENT WISE CONVERSION SUMMARY']);
+        fputcsv($out, ['#', 'Team / Department', 'Department Head', 'Manager / Lead', 'Active Members', 'Clients Converted', 'Share %', 'Total Closed BOQ', 'Avg Deal Value', 'Total Advance', 'Top Performer']);
         foreach ($report['teams_summary'] as $idx => $ta) {
             fputcsv($out, [
                 $idx + 1,
                 $ta->team_name,
+                $ta->dept_head_name ?? '-',
                 $ta->manager_name,
                 $ta->active_members,
                 $ta->clients_converted,
@@ -1047,9 +1128,31 @@ class Report extends Admin_Controller
         }
         fputcsv($out, []);
 
-        // Section 3: Detailed Converted Clients
-        fputcsv($out, ['SECTION 3: CONVERTED CLIENTS DETAIL']);
-        fputcsv($out, ['#', 'Client ID', 'Client Name', 'Mobile', 'Region', 'Converted Date', 'Converted By (User)', 'Team / Department', 'Manager', 'Closed BOQ', 'Advance']);
+        if (!$is_pure_dept_head) {
+            // Section 3: Region Wise Summary
+            fputcsv($out, ['SECTION 3: REGION WISE CONVERSION SUMMARY']);
+            fputcsv($out, ['#', 'Region / Area', 'Regional Manager(s)', 'Active Teams', 'Converters', 'Clients Converted', 'Share %', 'Total Closed BOQ', 'Avg Deal Value', 'Total Advance', 'Top Team']);
+            foreach ($report['regions_summary'] ?? [] as $idx => $ra) {
+                fputcsv($out, [
+                    $idx + 1,
+                    $ra->region_name,
+                    $ra->regional_managers,
+                    $ra->active_teams,
+                    $ra->active_users,
+                    $ra->clients_converted,
+                    number_format($ra->share_pct, 2, '.', '') . '%',
+                    number_format($ra->total_closed_boq, 2, '.', ''),
+                    number_format($ra->avg_boq, 2, '.', ''),
+                    number_format($ra->total_advance, 2, '.', ''),
+                    $ra->top_team_name . ' (' . $ra->top_team_count . ')',
+                ]);
+            }
+            fputcsv($out, []);
+        }
+
+        // Section 4: Detailed Converted Clients
+        fputcsv($out, ['SECTION 4: CONVERTED CLIENTS DETAIL']);
+        fputcsv($out, ['#', 'Client ID', 'Client Name', 'Mobile', 'Region', 'Converted Date', 'Converted By (User)', 'Team / Department', 'Department Head', 'Manager', 'Closed BOQ', 'Advance']);
         foreach ($report['client_rows'] as $idx => $cr) {
             fputcsv($out, [
                 $idx + 1,
@@ -1060,6 +1163,7 @@ class Report extends Admin_Controller
                 !empty($cr->date_added) ? date('d-m-Y H:i', strtotime($cr->date_added)) : '-',
                 $cr->user_name,
                 $cr->team_name,
+                $cr->dept_head_name ?? '-',
                 $cr->manager_name,
                 number_format($cr->closed_boq, 2, '.', ''),
                 number_format($cr->advance, 2, '.', ''),
@@ -1071,15 +1175,21 @@ class Report extends Admin_Controller
     }
 
     /**
-     * Export Client Conversion Report (User Wise + Team Wise Summary) to Landscape PDF.
+     * Export Client Conversion Report (User Wise, Team Wise & Region Wise Summary) to Landscape PDF.
      */
-    public function export_client_conversion_pdf()
+    public function export_client_conversion_pdf($report_key = 'client_conversion')
     {
-        if (!$this->_require_conversion_report_access()) {
+        $access_ctx = $this->_require_conversion_report_access($report_key);
+        if (!$access_ctx) {
             return;
         }
+        $is_pure_dept_head = (
+            !empty($access_ctx['is_dept_head']) &&
+            empty($access_ctx['is_regional_manager']) &&
+            empty($access_ctx['is_admin'])
+        );
 
-        $report = $this->report_model->get_client_conversion_report($this->_get_client_conversion_filters());
+        $report = $this->report_model->get_client_conversion_report($this->_get_client_conversion_filters(), $access_ctx);
         $kpi    = $report['kpi'];
 
         $prev_error_level    = error_reporting(0);
@@ -1213,8 +1323,48 @@ class Report extends Admin_Controller
             <td></td>
         </tr>
     </tbody>
-</table>
-</body></html>';
+</table>';
+
+        if (!$is_pure_dept_head) {
+            $html .= '<div class="sec-title">3. Region Wise Conversion Summary (' . count($report['regions_summary'] ?? []) . ' Regions)</div>
+<table class="data-table">
+    <thead>
+        <tr>
+            <th style="width:4%;" class="text-center">#</th>
+            <th style="width:18%;">Region / Area</th>
+            <th style="width:24%;">Regional Manager(s)</th>
+            <th style="width:8%;" class="text-center">Teams</th>
+            <th style="width:8%;" class="text-center">Clients</th>
+            <th style="width:7%;" class="text-right">Share</th>
+            <th style="width:15%;" class="text-right">Closed BOQ</th>
+            <th style="width:16%;">Top Team</th>
+        </tr>
+    </thead>
+    <tbody>';
+
+            foreach ($report['regions_summary'] ?? [] as $idx => $ra) {
+                $html .= '<tr>
+                <td class="text-center">' . ($idx + 1) . '</td>
+                <td><strong>' . htmlspecialchars($ra->region_name, ENT_QUOTES, 'UTF-8') . '</strong></td>
+                <td>' . htmlspecialchars($ra->regional_managers, ENT_QUOTES, 'UTF-8') . '</td>
+                <td class="text-center">' . (int)$ra->active_teams . '</td>
+                <td class="text-center"><strong>' . (int)$ra->clients_converted . '</strong></td>
+                <td class="text-right">' . number_format($ra->share_pct, 1) . '%</td>
+                <td class="text-right">&#8377; ' . number_format($ra->total_closed_boq, 2) . '</td>
+                <td>' . htmlspecialchars($ra->top_team_name . ' (' . $ra->top_team_count . ')', ENT_QUOTES, 'UTF-8') . '</td>
+            </tr>';
+            }
+            $html .= '<tr class="grand-row">
+            <td colspan="4" class="text-right">TOTAL (' . count($report['regions_summary'] ?? []) . ' Regions)</td>
+            <td class="text-center">' . (int)$kpi['total_clients'] . '</td>
+            <td class="text-right">100.0%</td>
+            <td class="text-right">&#8377; ' . number_format($kpi['total_closed_boq'], 2) . '</td>
+            <td></td>
+        </tr>
+    </tbody>
+</table>';
+        }
+        $html .= '</body></html>';
 
         try {
             @ini_set('memory_limit', '512M');

@@ -346,40 +346,86 @@ class Report_Model extends MY_Model
     }
 
     /**
-     * Build User-Wise & Team-Wise Converted Clients Report dataset.
+     * Build User-Wise, Team-Wise, Region-Wise, and Client-Wise Converted Clients Report dataset.
+     * Supports Admin full view as well as strict Department Head & Regional Manager scoping.
      */
-    public function get_client_conversion_report(array $filters = [])
+    public function get_client_conversion_report(array $filters = [], array $access_scope = [])
     {
         $filters = [
-            'tab'       => trim((string)($filters['tab'] ?? 'user')),
-            'search'    => trim((string)($filters['search'] ?? '')),
-            'team'      => trim((string)($filters['team'] ?? '')),
-            'user_key'  => trim((string)($filters['user_key'] ?? '')),
-            'region'    => trim((string)($filters['region'] ?? '')),
-            'from_date' => trim((string)($filters['from_date'] ?? '')),
-            'to_date'   => trim((string)($filters['to_date'] ?? '')),
+            'tab'          => trim((string)($filters['tab'] ?? 'user')),
+            'search'       => trim((string)($filters['search'] ?? '')),
+            'team'         => trim((string)($filters['team'] ?? '')),
+            'user_key'     => trim((string)($filters['user_key'] ?? '')),
+            'region'       => trim((string)($filters['region'] ?? '')),
+            'dept_head_id' => (int)($filters['dept_head_id'] ?? 0),
+            'rm_id'        => (int)($filters['rm_id'] ?? 0),
+            'from_date'    => trim((string)($filters['from_date'] ?? '')),
+            'to_date'      => trim((string)($filters['to_date'] ?? '')),
         ];
-        if (!in_array($filters['tab'], ['user', 'team', 'clients'], true)) {
+        if (!in_array($filters['tab'], ['user', 'team', 'region', 'clients'], true)) {
             $filters['tab'] = 'user';
         }
 
+        // Fail closed when an explicit access scope is supplied without access
+        if (!empty($access_scope) && (empty($access_scope['can_access']) || ($access_scope['scope_mode'] ?? '') === 'none')) {
+            return [
+                'filters'                   => $filters,
+                'teams_list'                => [],
+                'users_options'             => [],
+                'regions_list'              => [],
+                'dept_heads_options'        => [],
+                'regional_managers_options' => [],
+                'users_summary'             => [],
+                'teams_summary'             => [],
+                'regions_summary'           => [],
+                'client_rows'               => [],
+                'filter_desc'               => 'Access Denied',
+                'kpi'                       => [
+                    'total_clients'    => 0,
+                    'total_closed_boq' => 0.0,
+                    'avg_deal_boq'     => 0.0,
+                    'total_advance'    => 0.0,
+                    'active_users'     => 0,
+                    'active_teams'     => 0,
+                    'active_regions'   => 0,
+                    'top_user_name'    => '-',
+                    'top_user_count'   => 0,
+                    'top_team_name'    => '-',
+                    'top_team_count'   => 0,
+                    'top_region_name'  => '-',
+                    'top_region_count' => 0,
+                ],
+            ];
+        }
+
         // 1. Preload all staff & departments cleanly into memory
-        $users_by_id   = [];
-        $users_by_name = [];
-        $has_associate_col = $this->db->field_exists('associate_with', 'tbl_departments');
-        $dept_select       = $has_associate_col
+        $users_by_id         = [];
+        $users_by_name       = [];
+        $has_associate_col   = $this->db->field_exists('associate_with', 'tbl_departments');
+        $dept_select         = $has_associate_col
             ? 'departments_id, deptname, department_head_id, associate_with'
             : 'departments_id, deptname, department_head_id';
-        $dept_rows         = $this->db->select($dept_select)->get('tbl_departments')->result();
-        $depts_by_id       = [];
-        $sales_teams_map   = [];
-        $team_aliases      = [];
+        $dept_rows           = $this->db->select($dept_select)->get('tbl_departments')->result();
+        $depts_by_id         = [];
+        $depts_meta_by_id    = [];
+        $depts_meta_by_name  = [];
+        $sales_teams_map     = [];
+        $team_aliases        = [];
         foreach ($dept_rows as $dr) {
             $dname = trim((string)$dr->deptname);
             if ($dname === '') {
                 continue;
             }
-            $depts_by_id[(int)$dr->departments_id] = $dname;
+            $did = (int)$dr->departments_id;
+            $depts_by_id[$did] = $dname;
+            $meta = [
+                'departments_id'     => $did,
+                'deptname'           => $dname,
+                'department_head_id' => (int)($dr->department_head_id ?? 0),
+                'associate_with'     => (int)($dr->associate_with ?? 0),
+            ];
+            $depts_meta_by_id[$did] = $meta;
+            $depts_meta_by_name[strtolower($dname)] = $meta;
             $is_sales_associated = $has_associate_col
                 ? ((int)($dr->associate_with ?? 0) === 4)
                 : (stripos($dname, 'sales') !== false);
@@ -412,12 +458,20 @@ class Report_Model extends MY_Model
         // Normalize common manager spelling variations (e.g. Amir -> Aamir, Zeeshan Khan -> Zeeshan)
         $known_manager_Aliases = [
             'amir'         => 'aamir',
+            'md aamir'     => 'aamir',
+            'md. aamir'    => 'aamir',
             'mohd aamir'   => 'aamir',
             'mohd. aamir'  => 'aamir',
             'zeeshan khan' => 'zeeshan',
             'ammar haider' => 'ammar haidar',
             'ammar'        => 'ammar haidar',
         ];
+        $dept_head_uids = [];
+        foreach ($depts_meta_by_id as $dm) {
+            if (!empty($dm['department_head_id'])) {
+                $dept_head_uids[(int)$dm['department_head_id']] = true;
+            }
+        }
         foreach ($known_manager_Aliases as $kFrom => $kTo) {
             if (!isset($team_aliases[$kFrom]) && isset($team_aliases[$kTo])) {
                 $team_aliases[$kFrom] = $team_aliases[$kTo];
@@ -456,16 +510,20 @@ class Report_Model extends MY_Model
         }
 
         // Helper closure: normalize manager/team lookup cleanly
-        $resolve_canonical_team = function ($uid, $sm_id, $sm_name) use ($users_by_id, $team_aliases) {
+        $resolve_canonical_team = function ($uid, $sm_id, $sm_name) use ($users_by_id, $team_aliases, $dept_head_uids) {
             $sm_id = (int)$sm_id;
             $sm_clean = preg_replace('/\s+/', ' ', trim((string)$sm_name));
             $sm_low = strtolower($sm_clean);
 
-            // 1. Try explicit Sales Manager ID department
+            // 1. If sales_manage_name explicitly matches a canonical Sales team alias and sales_manager_id is not a Dept Head himself, trust the explicit alias first
+            if ($sm_low !== '' && isset($team_aliases[$sm_low]) && empty($dept_head_uids[$sm_id])) {
+                return $team_aliases[$sm_low];
+            }
+            // 2. Try explicit Sales Manager ID department
             if ($sm_id > 0 && isset($users_by_id[$sm_id]) && $users_by_id[$sm_id]->deptname !== '') {
                 return $users_by_id[$sm_id]->deptname;
             }
-            // 2. Try matching Sales Manager Name against canonical department aliases
+            // 3. Try matching Sales Manager Name against canonical department aliases
             if ($sm_low !== '') {
                 if (isset($team_aliases[$sm_low])) {
                     return $team_aliases[$sm_low];
@@ -625,20 +683,118 @@ class Report_Model extends MY_Model
             ->result();
 
         // Collect all options for dropdown filters before narrowing down
-        $users_opts  = [];
-        $regions_set = [];
-        $enriched    = [];
+        $rm_registry = function_exists('get_all_regional_managers_by_region')
+            ? get_all_regional_managers_by_region()
+            : ['by_region' => [], 'by_user' => []];
+        $rm_by_region = $rm_registry['by_region'] ?? [];
+        $rm_by_user   = $rm_registry['by_user'] ?? [];
+
+        $is_scoped = (($access_scope['scope_mode'] ?? '') === 'scoped');
+        $scope_uid = (int)($access_scope['user_id'] ?? 0);
+        $scope_is_dept = !empty($access_scope['is_dept_head']);
+        $scope_is_rm   = !empty($access_scope['is_regional_manager']);
+        $scope_dept_ids = array_map('intval', (array)($access_scope['headed_dept_ids'] ?? []));
+        $scope_dept_names_low = array_map(function ($dn) {
+            return strtolower(trim((string)$dn));
+        }, (array)($access_scope['headed_dept_names'] ?? []));
+        $scope_dept_members = array_map('intval', (array)($access_scope['headed_member_ids'] ?? []));
+        $scope_rm_regions   = (array)($access_scope['assigned_regions'] ?? []);
+        $scope_rm_subs      = array_map('intval', (array)($access_scope['rm_subordinate_ids'] ?? []));
+
+        // If filtering by specific Regional Manager ID (Admin feature)
+        $filter_rm_regions = [];
+        $filter_rm_subs    = [];
+        if ($filters['rm_id'] > 0) {
+            if (isset($rm_by_user[$filters['rm_id']])) {
+                $filter_rm_regions = $rm_by_user[$filters['rm_id']]['regions'] ?? [];
+            } else {
+                $rm_acc = $this->db->select('user_region')->where('user_id', $filters['rm_id'])->get('tbl_account_details')->row();
+                if (!empty($rm_acc->user_region) && function_exists('get_user_canonical_regions')) {
+                    $filter_rm_regions = get_user_canonical_regions($rm_acc->user_region);
+                }
+            }
+            if (empty($filter_rm_regions)) {
+                $rm_sub_rows = $this->db->select('user_id')
+                    ->group_start()
+                        ->where('regional_manager_id', $filters['rm_id'])
+                        ->or_where('team_leader_id', $filters['rm_id'])
+                        ->or_where('reporting_to', $filters['rm_id'])
+                    ->group_end()
+                    ->get('tbl_account_details')
+                    ->result();
+                $filter_rm_subs = array_map(function ($sr) {
+                    return (int)$sr->user_id;
+                }, $rm_sub_rows);
+            }
+        }
+
+        // Build Department Head & Regional Manager filter dropdown options
+        $dept_heads_options = [];
+        foreach ($depts_meta_by_id as $did => $dm) {
+            $dh_id = (int)($dm['department_head_id'] ?? 0);
+            if ($dh_id <= 0) {
+                continue;
+            }
+            if ($is_scoped && $scope_is_dept && !$scope_is_rm && !in_array($did, $scope_dept_ids, true)) {
+                continue;
+            }
+            $is_sales_dept = ((int)$dm['associate_with'] === 4 || stripos($dm['deptname'], 'sales') !== false);
+            if (!$is_sales_dept && !in_array($did, $scope_dept_ids, true)) {
+                continue;
+            }
+            $dh_name = isset($users_by_id[$dh_id]) ? $users_by_id[$dh_id]->fullname : ('User #' . $dh_id);
+            if (!isset($dept_heads_options[$dh_id])) {
+                $dept_heads_options[$dh_id] = $dh_name . ' (' . $dm['deptname'] . ')';
+            } else {
+                $dept_heads_options[$dh_id] .= ', ' . $dm['deptname'];
+            }
+        }
+        asort($dept_heads_options, SORT_NATURAL | SORT_FLAG_CASE);
+
+        $regional_managers_options = [];
+        foreach ($rm_by_user as $rm_uid => $rm_info) {
+            if ($is_scoped && $scope_is_rm && $rm_uid !== $scope_uid) {
+                continue;
+            }
+            $reg_lbl = !empty($rm_info['regions']) ? implode(', ', $rm_info['regions']) : 'Managed Team';
+            $regional_managers_options[$rm_uid] = $rm_info['fullname'] . ' (' . $reg_lbl . ')';
+        }
+        asort($regional_managers_options, SORT_NATURAL | SORT_FLAG_CASE);
+
+        $users_opts        = [];
+        $scoped_teams_set  = [];
+        $scoped_regs_set   = [];
+        $enriched          = [];
 
         foreach ($raw_clients as $rc) {
             list($uid, $uname) = $resolve_user_record($rc->sales_person_name, $rc->act_user, $rc->sales_manager_id, $rc->lead_permission);
             $team_name = $resolve_canonical_team($uid, $rc->sales_manager_id, $rc->sales_manage_name);
             $user_key  = ($uid > 0) ? ('u_' . $uid) : ('n_' . md5(strtolower($uname)));
 
+            $team_low = strtolower(trim($team_name));
+            $dept_id = 0;
+            $dept_head_id = 0;
+            if (isset($depts_meta_by_name[$team_low])) {
+                $dept_id      = (int)$depts_meta_by_name[$team_low]['departments_id'];
+                $dept_head_id = (int)$depts_meta_by_name[$team_low]['department_head_id'];
+            } elseif ($uid > 0 && !empty($users_by_id[$uid]->departments_id)) {
+                $cand_did = (int)$users_by_id[$uid]->departments_id;
+                if (isset($depts_meta_by_id[$cand_did])) {
+                    $dept_id      = $cand_did;
+                    $dept_head_id = (int)$depts_meta_by_id[$cand_did]['department_head_id'];
+                }
+            }
+            $dept_head_name = ($dept_head_id > 0 && isset($users_by_id[$dept_head_id]))
+                ? $users_by_id[$dept_head_id]->fullname
+                : '-';
+
             $manager_name = '-';
             if ((int)$rc->sales_manager_id > 0 && isset($users_by_id[(int)$rc->sales_manager_id])) {
                 $manager_name = $users_by_id[(int)$rc->sales_manager_id]->fullname;
             } elseif (trim((string)$rc->sales_manage_name) !== '') {
                 $manager_name = trim((string)$rc->sales_manage_name);
+            } elseif ($dept_head_name !== '-') {
+                $manager_name = $dept_head_name;
             } elseif ($uid > 0 && !empty($users_by_id[$uid]->team_leader_id) && isset($users_by_id[(int)$users_by_id[$uid]->team_leader_id])) {
                 $manager_name = $users_by_id[(int)$users_by_id[$uid]->team_leader_id]->fullname;
             }
@@ -653,9 +809,48 @@ class Report_Model extends MY_Model
             $canon_reg = function_exists('normalize_crm_region') ? normalize_crm_region($raw_reg) : '';
             $region_val = ($canon_reg !== '') ? $canon_reg : $raw_reg;
 
-            $users_opts[$user_key] = $uname;
+            // Enforce role-based data visibility scope (Department Head & Regional Manager) BEFORE exposing dropdown options or metrics
+            if ($is_scoped) {
+                $matches_dept = false;
+                if ($scope_is_dept) {
+                    $matches_dept = (
+                        ($dept_id > 0 && in_array($dept_id, $scope_dept_ids, true)) ||
+                        in_array($team_low, $scope_dept_names_low, true)
+                    );
+                    if (!$matches_dept && $dept_id === 0 && $team_name === 'Unassigned / Other') {
+                        $matches_dept = (
+                            ((int)$rc->sales_manager_id === $scope_uid) ||
+                            ($uid > 0 && in_array($uid, $scope_dept_members, true))
+                        );
+                    }
+                }
 
-            // Apply filters
+                $matches_rm = false;
+                if ($scope_is_rm) {
+                    if (!empty($scope_rm_regions)) {
+                        $matches_rm = in_array($region_val, $scope_rm_regions, true);
+                    } else {
+                        $matches_rm = (
+                            ($uid > 0 && in_array($uid, $scope_rm_subs, true)) ||
+                            ((int)$rc->sales_manager_id === $scope_uid)
+                        );
+                    }
+                }
+
+                if (!$matches_dept && !$matches_rm) {
+                    continue;
+                }
+            }
+
+            $users_opts[$user_key] = $uname;
+            if ($team_name !== '') {
+                $scoped_teams_set[$team_name] = true;
+            }
+            if ($region_val !== '' && $region_val !== '-') {
+                $scoped_regs_set[$region_val] = true;
+            }
+
+            // Apply UI filters
             if ($filters['from_date'] !== '' && (!empty($rc->date_added) ? substr($rc->date_added, 0, 10) : '') < $filters['from_date']) {
                 continue;
             }
@@ -667,6 +862,24 @@ class Report_Model extends MY_Model
             }
             if ($filters['user_key'] !== '' && $user_key !== $filters['user_key']) {
                 continue;
+            }
+            if ($filters['dept_head_id'] > 0) {
+                $match_dh = (
+                    $dept_head_id === $filters['dept_head_id'] ||
+                    (int)$rc->sales_manager_id === $filters['dept_head_id']
+                );
+                if (!$match_dh) {
+                    continue;
+                }
+            }
+            if ($filters['rm_id'] > 0) {
+                if (!empty($filter_rm_regions)) {
+                    if (!in_array($region_val, $filter_rm_regions, true)) {
+                        continue;
+                    }
+                } elseif (!in_array($uid, $filter_rm_subs, true) && (int)$rc->sales_manager_id !== $filters['rm_id']) {
+                    continue;
+                }
             }
             if ($filters['region'] !== '') {
                 $filter_canon = function_exists('normalize_crm_region') ? normalize_crm_region($filters['region']) : $filters['region'];
@@ -682,6 +895,7 @@ class Report_Model extends MY_Model
                     $region_val . ' ' .
                     $uname . ' ' .
                     $team_name . ' ' .
+                    $dept_head_name . ' ' .
                     $manager_name
                 );
                 if (strpos($hay, strtolower($filters['search'])) === false) {
@@ -690,35 +904,64 @@ class Report_Model extends MY_Model
             }
 
             $enriched[] = (object)[
-                'client_id'    => (int)$rc->client_id,
-                'client_sr_id' => !empty($rc->client_sr_id) ? $rc->client_sr_id : ('#' . $rc->client_id),
-                'client_name'  => !empty($rc->name) ? trim((string)$rc->name) : '-',
-                'mobile'       => (string)($rc->mobile ?? ''),
-                'region'       => $region_val,
-                'date_added'   => (string)($rc->date_added ?? ''),
-                'user_key'     => $user_key,
-                'user_id'      => $uid,
-                'user_name'    => $uname,
-                'designation'  => $designation,
-                'team_name'    => $team_name,
-                'manager_name' => $manager_name,
-                'closed_boq'   => $closed_boq,
-                'advance'      => $advance,
+                'client_id'      => (int)$rc->client_id,
+                'client_sr_id'   => !empty($rc->client_sr_id) ? $rc->client_sr_id : ('#' . $rc->client_id),
+                'client_name'    => !empty($rc->name) ? trim((string)$rc->name) : '-',
+                'mobile'         => (string)($rc->mobile ?? ''),
+                'region'         => $region_val,
+                'date_added'     => (string)($rc->date_added ?? ''),
+                'user_key'       => $user_key,
+                'user_id'        => $uid,
+                'user_name'      => $uname,
+                'designation'    => $designation,
+                'departments_id' => $dept_id,
+                'dept_head_id'   => $dept_head_id,
+                'dept_head_name' => $dept_head_name,
+                'team_name'      => $team_name,
+                'manager_name'   => $manager_name,
+                'closed_boq'     => $closed_boq,
+                'advance'        => $advance,
             ];
         }
 
-        $teams_list = array_keys($sales_teams_map);
+        if ($is_scoped) {
+            if ($scope_is_dept && !$scope_is_rm) {
+                $teams_list = [];
+                foreach ($access_scope['headed_dept_names'] ?? [] as $hd_name) {
+                    if ($hd_name !== '') {
+                        $teams_list[] = $hd_name;
+                    }
+                }
+                $teams_list = array_values(array_unique($teams_list));
+            } else {
+                if ($scope_is_dept) {
+                    foreach ($access_scope['headed_dept_names'] ?? [] as $hd_name) {
+                        if ($hd_name !== '' && !($scope_is_rm && stripos($hd_name, 'admistrator sales') !== false)) {
+                            $scoped_teams_set[$hd_name] = true;
+                        }
+                    }
+                }
+                $teams_list = array_keys($scoped_teams_set);
+            }
+            $regions_list = ($scope_is_rm && !empty($scope_rm_regions))
+                ? array_values($scope_rm_regions)
+                : array_keys($scoped_regs_set);
+        } else {
+            $teams_list = array_keys($sales_teams_map);
+            $regions_list = function_exists('get_crm_canonical_regions')
+                ? get_crm_canonical_regions()
+                : ['Faridabad', 'Gurugram', 'Noida'];
+        }
         sort($teams_list, SORT_NATURAL | SORT_FLAG_CASE);
+        sort($regions_list, SORT_NATURAL | SORT_FLAG_CASE);
         asort($users_opts, SORT_NATURAL | SORT_FLAG_CASE);
-        $regions_list = function_exists('get_crm_canonical_regions')
-            ? get_crm_canonical_regions()
-            : ['Faridabad', 'Gurugram', 'Noida'];
 
         $total_clients    = count($enriched);
         $total_closed_boq = 0.0;
         $total_advance    = 0.0;
         $users_agg        = [];
         $teams_agg        = [];
+        $regions_agg      = [];
 
         foreach ($enriched as $row) {
             $total_closed_boq += $row->closed_boq;
@@ -732,6 +975,7 @@ class Report_Model extends MY_Model
                     'user_name'           => $row->user_name,
                     'designation'         => $row->designation,
                     'team_name'           => $row->team_name,
+                    'dept_head_name'      => $row->dept_head_name,
                     'manager_name'        => $row->manager_name,
                     'clients_converted'   => 0,
                     'share_pct'           => 0.0,
@@ -757,6 +1001,9 @@ class Report_Model extends MY_Model
             if (!isset($teams_agg[$row->team_name])) {
                 $teams_agg[$row->team_name] = (object)[
                     'team_name'           => $row->team_name,
+                    'departments_id'      => $row->departments_id,
+                    'dept_head_id'        => $row->dept_head_id,
+                    'dept_head_name'      => $row->dept_head_name,
                     'manager_name'        => $row->manager_name !== '-' ? $row->manager_name : '',
                     'clients_converted'   => 0,
                     'share_pct'           => 0.0,
@@ -790,6 +1037,54 @@ class Report_Model extends MY_Model
             $ta->members_map[$row->user_key]['closed_boq'] += $row->closed_boq;
             $ta->members_map[$row->user_key]['advance']    += $row->advance;
             $ta->clients[] = $row;
+
+            // Aggregate Region-Wise
+            $reg_key = ($row->region !== '' && $row->region !== '-') ? $row->region : 'Unassigned / Other';
+            if (!isset($regions_agg[$reg_key])) {
+                $rm_names_arr = $rm_by_region[$reg_key] ?? [];
+                $regions_agg[$reg_key] = (object)[
+                    'region_name'       => $reg_key,
+                    'regional_managers' => !empty($rm_names_arr) ? implode(', ', array_values($rm_names_arr)) : '-',
+                    'clients_converted' => 0,
+                    'share_pct'         => 0.0,
+                    'total_closed_boq'  => 0.0,
+                    'avg_boq'           => 0.0,
+                    'total_advance'     => 0.0,
+                    'active_teams'      => 0,
+                    'active_users'      => 0,
+                    'top_team_name'     => '-',
+                    'top_team_count'    => 0,
+                    'top_user_name'     => '-',
+                    'top_user_count'    => 0,
+                    'teams_map'         => [],
+                    'users_map'         => [],
+                    'clients'           => [],
+                ];
+            }
+            $ra = $regions_agg[$reg_key];
+            $ra->clients_converted++;
+            $ra->total_closed_boq += $row->closed_boq;
+            $ra->total_advance    += $row->advance;
+            if (!isset($ra->teams_map[$row->team_name])) {
+                $ra->teams_map[$row->team_name] = [
+                    'team_name'      => $row->team_name,
+                    'dept_head_name' => $row->dept_head_name,
+                    'count'          => 0,
+                    'closed_boq'     => 0.0,
+                    'advance'        => 0.0,
+                ];
+            }
+            $ra->teams_map[$row->team_name]['count']++;
+            $ra->teams_map[$row->team_name]['closed_boq'] += $row->closed_boq;
+            $ra->teams_map[$row->team_name]['advance']    += $row->advance;
+            if (!isset($ra->users_map[$row->user_key])) {
+                $ra->users_map[$row->user_key] = [
+                    'user_name' => $row->user_name,
+                    'count'     => 0,
+                ];
+            }
+            $ra->users_map[$row->user_key]['count']++;
+            $ra->clients[] = $row;
         }
 
         // Finalize metrics & sort Users descending by clients_converted
@@ -826,7 +1121,7 @@ class Report_Model extends MY_Model
             $ta->share_pct      = $total_clients > 0 ? ($ta->clients_converted / $total_clients) * 100.0 : 0.0;
             $ta->avg_boq        = $ta->clients_converted > 0 ? ($ta->total_closed_boq / $ta->clients_converted) : 0.0;
             if ($ta->manager_name === '') {
-                $ta->manager_name = '-';
+                $ta->manager_name = $ta->dept_head_name !== '' ? $ta->dept_head_name : '-';
             }
             unset($ta->members_map);
         }
@@ -837,9 +1132,50 @@ class Report_Model extends MY_Model
             return $b->total_closed_boq <=> $a->total_closed_boq;
         });
 
+        // Finalize metrics & sort Regions descending by clients_converted
+        $regions_summary = array_values($regions_agg);
+        foreach ($regions_summary as $ra) {
+            $r_teams = array_values($ra->teams_map);
+            usort($r_teams, function ($a, $b) {
+                if ($b['count'] !== $a['count']) {
+                    return $b['count'] <=> $a['count'];
+                }
+                return $b['closed_boq'] <=> $a['closed_boq'];
+            });
+            $r_users = array_values($ra->users_map);
+            usort($r_users, function ($a, $b) {
+                return $b['count'] <=> $a['count'];
+            });
+            $ra->teams          = $r_teams;
+            $ra->active_teams   = count($r_teams);
+            $ra->active_users   = count($r_users);
+            $ra->top_team_name  = !empty($r_teams[0]['team_name']) ? $r_teams[0]['team_name'] : '-';
+            $ra->top_team_count = !empty($r_teams[0]['count']) ? (int)$r_teams[0]['count'] : 0;
+            $ra->top_user_name  = !empty($r_users[0]['user_name']) ? $r_users[0]['user_name'] : '-';
+            $ra->top_user_count = !empty($r_users[0]['count']) ? (int)$r_users[0]['count'] : 0;
+            $ra->share_pct      = $total_clients > 0 ? ($ra->clients_converted / $total_clients) * 100.0 : 0.0;
+            $ra->avg_boq        = $ra->clients_converted > 0 ? ($ra->total_closed_boq / $ra->clients_converted) : 0.0;
+            unset($ra->teams_map, $ra->users_map);
+        }
+        usort($regions_summary, function ($a, $b) {
+            if ($b->clients_converted !== $a->clients_converted) {
+                return $b->clients_converted <=> $a->clients_converted;
+            }
+            return $b->total_closed_boq <=> $a->total_closed_boq;
+        });
+
         $desc_parts = [];
+        if ($is_scoped && !empty($access_scope['scope_label'])) {
+            $desc_parts[] = strip_tags((string)$access_scope['scope_label']);
+        }
         if ($filters['from_date'] !== '' || $filters['to_date'] !== '') {
             $desc_parts[] = 'Period: ' . ($filters['from_date'] ?: 'Start') . ' to ' . ($filters['to_date'] ?: 'Latest');
+        }
+        if ($filters['dept_head_id'] > 0 && isset($dept_heads_options[$filters['dept_head_id']])) {
+            $desc_parts[] = 'Dept Head: ' . $dept_heads_options[$filters['dept_head_id']];
+        }
+        if ($filters['rm_id'] > 0 && isset($regional_managers_options[$filters['rm_id']])) {
+            $desc_parts[] = 'Regional Manager: ' . $regional_managers_options[$filters['rm_id']];
         }
         if ($filters['team'] !== '') {
             $desc_parts[] = 'Team: ' . $filters['team'];
@@ -857,29 +1193,36 @@ class Report_Model extends MY_Model
             $desc_parts[] = 'All Converted Clients';
         }
 
-        $top_user = !empty($users_summary[0]) ? $users_summary[0] : null;
-        $top_team = !empty($teams_summary[0]) ? $teams_summary[0] : null;
+        $top_user   = !empty($users_summary[0]) ? $users_summary[0] : null;
+        $top_team   = !empty($teams_summary[0]) ? $teams_summary[0] : null;
+        $top_region = !empty($regions_summary[0]) ? $regions_summary[0] : null;
 
         return [
-            'filters'       => $filters,
-            'teams_list'    => $teams_list,
-            'users_options' => $users_opts,
-            'regions_list'  => $regions_list,
-            'users_summary' => $users_summary,
-            'teams_summary' => $teams_summary,
-            'client_rows'   => $enriched,
-            'filter_desc'   => implode(' | ', $desc_parts),
-            'kpi'           => [
+            'filters'                   => $filters,
+            'teams_list'                => $teams_list,
+            'users_options'             => $users_opts,
+            'regions_list'              => $regions_list,
+            'dept_heads_options'        => $dept_heads_options,
+            'regional_managers_options' => $regional_managers_options,
+            'users_summary'             => $users_summary,
+            'teams_summary'             => $teams_summary,
+            'regions_summary'           => $regions_summary,
+            'client_rows'               => $enriched,
+            'filter_desc'               => implode(' | ', $desc_parts),
+            'kpi'                       => [
                 'total_clients'    => $total_clients,
                 'total_closed_boq' => $total_closed_boq,
                 'avg_deal_boq'     => $total_clients > 0 ? ($total_closed_boq / $total_clients) : 0.0,
                 'total_advance'    => $total_advance,
                 'active_users'     => count($users_summary),
                 'active_teams'     => count($teams_summary),
+                'active_regions'   => count($regions_summary),
                 'top_user_name'    => $top_user ? $top_user->user_name : '-',
                 'top_user_count'   => $top_user ? (int)$top_user->clients_converted : 0,
                 'top_team_name'    => $top_team ? $top_team->team_name : '-',
                 'top_team_count'   => $top_team ? (int)$top_team->clients_converted : 0,
+                'top_region_name'  => $top_region ? $top_region->region_name : '-',
+                'top_region_count' => $top_region ? (int)$top_region->clients_converted : 0,
             ],
         ];
     }

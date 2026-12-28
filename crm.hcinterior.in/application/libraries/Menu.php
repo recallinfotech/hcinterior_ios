@@ -130,7 +130,7 @@ class Menu
             }
         }
 
-        // Ensure Lead Payments menu is present for admin and permitted users (Leads/Admin)
+        // Ensure Lead Payments menu is present for admin, sales users, and permitted users (Leads/Approvers)
         $has_lead_payments = false;
         foreach ($user_menu as $v_m) {
             if (!empty($v_m->link) && ($v_m->link === 'admin/lead_payments' || $v_m->label === 'lead_payments')) {
@@ -138,20 +138,66 @@ class Menu
                 break;
             }
         }
-        if (!$has_lead_payments && ($user_type == 1 || (function_exists('can_action') && !empty(can_action('55', 'view'))) || (function_exists('check_permission') && check_permission('lead_payment_approve_reject')))) {
+        if (!$has_lead_payments && (
+            $user_type == 1 ||
+            (function_exists('can_access_lead_payments_section') && can_access_lead_payments_section($user_id)) ||
+            (function_exists('can_action') && !empty(can_action('55', 'view'))) ||
+            (function_exists('check_permission') && check_permission('lead_payment_approve_reject'))
+        )) {
             $lp_row = $CI->db->where('link', 'admin/lead_payments')->where('status', 1)->get('tbl_menu')->row();
             if ($lp_row) {
                 $user_menu[] = $lp_row;
             }
         }
 
-        // Dedicated Reports section (Admin always sees all; permitted roles can view Client Conversion Report)
-        $can_view_conversion_report = ($user_type == 1 || (function_exists('check_permission') && check_permission('report_client_conversion')));
-        $can_view_boq_comparison    = ($user_type == 1);
-        if ($can_view_conversion_report || $can_view_boq_comparison) {
+        // Dedicated Reports section (backed by real tbl_menu rows & governed by User/Designation + Operation Permissions + Dept Head / RM access)
+        $reports_reg = function_exists('ensure_reports_permissions_registered')
+            ? ensure_reports_permissions_registered()
+            : ['parent_id' => 0, 'menu_ids' => [], 'links' => []];
+        $reports_parent_id = (int)($reports_reg['parent_id'] ?? 0);
+        $reports_links_map = (array)($reports_reg['links'] ?? [
+            'client_conversion'      => 'admin/report/client_conversion',
+            'team_region_conversion' => 'admin/report/team_region_conversion',
+            'boq_comparison'         => 'admin/report/boq_comparison',
+        ]);
+
+        if (!empty($user_menu)) {
+            $strip_links = array_values($reports_links_map);
+            foreach ($user_menu as $k => $v_m) {
+                $mid  = isset($v_m->menu_id) ? (int)$v_m->menu_id : 0;
+                $link = isset($v_m->link) ? (string)$v_m->link : '';
+                if (
+                    ($reports_parent_id > 0 && $mid === $reports_parent_id) ||
+                    in_array($link, $strip_links, true)
+                ) {
+                    unset($user_menu[$k]);
+                }
+            }
+            $user_menu = array_values($user_menu);
+        }
+
+        $conv_ctx = function_exists('get_conversion_report_access_context')
+            ? get_conversion_report_access_context($user_id, 'client_conversion')
+            : ['can_access' => ($user_type == 1), 'is_admin' => ($user_type == 1), 'is_dept_head' => false, 'is_regional_manager' => false, 'scope_mode' => ($user_type == 1 ? 'admin' : 'none')];
+        $can_view_conversion_report = function_exists('can_access_report_item')
+            ? can_access_report_item('client_conversion', $user_id)
+            : !empty($conv_ctx['can_access']);
+        $can_view_team_region_rep   = function_exists('can_access_report_item')
+            ? can_access_report_item('team_region_conversion', $user_id)
+            : !empty($conv_ctx['can_access']);
+        $can_view_boq_comparison    = function_exists('can_access_report_item')
+            ? can_access_report_item('boq_comparison', $user_id)
+            : ($user_type == 1);
+
+        if ($can_view_conversion_report || $can_view_team_region_rep || $can_view_boq_comparison) {
+            $pid_str = $reports_parent_id > 0 ? (string)$reports_parent_id : '90042';
+            $cid_conv = !empty($reports_reg['menu_ids']['client_conversion']) ? (string)$reports_reg['menu_ids']['client_conversion'] : '90043';
+            $cid_trc  = !empty($reports_reg['menu_ids']['team_region_conversion']) ? (string)$reports_reg['menu_ids']['team_region_conversion'] : '90045';
+            $cid_boq  = !empty($reports_reg['menu_ids']['boq_comparison']) ? (string)$reports_reg['menu_ids']['boq_comparison'] : '90044';
+
             $reports_items = [
                 [
-                    'menu_id' => '90042',
+                    'menu_id' => $pid_str,
                     'label'   => 'Reports',
                     'link'    => '#',
                     'icon'    => 'fa fa-bar-chart',
@@ -161,24 +207,38 @@ class Menu
                 ],
             ];
             if ($can_view_conversion_report) {
+                $conv_menu_label = (!empty($conv_ctx['is_regional_manager']) && empty($conv_ctx['is_admin']))
+                    ? 'Region Conversion Report'
+                    : ((!empty($conv_ctx['is_dept_head']) && empty($conv_ctx['is_admin'])) ? 'Team Conversion Report' : 'Client Conversion Report');
                 $reports_items[] = [
-                    'menu_id' => '90043',
-                    'label'   => 'Client Conversion Report',
+                    'menu_id' => $cid_conv,
+                    'label'   => $conv_menu_label,
                     'link'    => 'admin/report/client_conversion',
                     'icon'    => 'fa fa-exchange',
-                    'parent'  => '90042',
+                    'parent'  => $pid_str,
                     'sort'    => '1',
                     'time'    => '2026-12-26 02:30:01',
                 ];
             }
+            if ($can_view_team_region_rep) {
+                $reports_items[] = [
+                    'menu_id' => $cid_trc,
+                    'label'   => 'Team & Region Conversion',
+                    'link'    => 'admin/report/team_region_conversion',
+                    'icon'    => 'fa fa-sitemap',
+                    'parent'  => $pid_str,
+                    'sort'    => '2',
+                    'time'    => '2026-12-28 22:25:00',
+                ];
+            }
             if ($can_view_boq_comparison) {
                 $reports_items[] = [
-                    'menu_id' => '90044',
+                    'menu_id' => $cid_boq,
                     'label'   => 'BOQ Comparison',
                     'link'    => 'admin/report/boq_comparison',
                     'icon'    => 'fa fa-line-chart',
-                    'parent'  => '90042',
-                    'sort'    => '2',
+                    'parent'  => $pid_str,
+                    'sort'    => '3',
                     'time'    => '2026-12-26 02:30:02',
                 ];
             }
@@ -295,17 +355,29 @@ class Menu
     {
         $CI = &get_instance();
         $curUri = trim((string)$CI->uri->uri_string(), '/');
-        if ($id == '90042' && (
+        $reports_reg = function_exists('ensure_reports_permissions_registered')
+            ? ensure_reports_permissions_registered()
+            : ['parent_id' => 0, 'menu_ids' => []];
+        $pid = (string)($reports_reg['parent_id'] ?? '');
+        $cid_conv = (string)($reports_reg['menu_ids']['client_conversion'] ?? '');
+        $cid_trc  = (string)($reports_reg['menu_ids']['team_region_conversion'] ?? '');
+        $cid_boq  = (string)($reports_reg['menu_ids']['boq_comparison'] ?? '');
+
+        if (($id == '90042' || ($pid !== '' && (string)$id === $pid)) && (
             strpos($curUri, 'admin/report/client_conversion') === 0 ||
+            strpos($curUri, 'admin/report/team_region_conversion') === 0 ||
             strpos($curUri, 'admin/report/boq_comparison') === 0 ||
             strpos($curUri, 'admin/client/boq_comparison') === 0
         )) {
             return TRUE;
         }
-        if ($id == '90043' && strpos($curUri, 'admin/report/client_conversion') === 0) {
+        if (($id == '90043' || ($cid_conv !== '' && (string)$id === $cid_conv)) && strpos($curUri, 'admin/report/client_conversion') === 0) {
             return TRUE;
         }
-        if ($id == '90044' && (strpos($curUri, 'admin/report/boq_comparison') === 0 || strpos($curUri, 'admin/client/boq_comparison') === 0)) {
+        if (($id == '90045' || ($cid_trc !== '' && (string)$id === $cid_trc)) && strpos($curUri, 'admin/report/team_region_conversion') === 0) {
+            return TRUE;
+        }
+        if (($id == '90044' || ($cid_boq !== '' && (string)$id === $cid_boq)) && (strpos($curUri, 'admin/report/boq_comparison') === 0 || strpos($curUri, 'admin/client/boq_comparison') === 0)) {
             return TRUE;
         }
 

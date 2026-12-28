@@ -206,17 +206,33 @@ $build_boq_url = function (array $overrides = []) use ($filters, $pagination) {
 <div class="row">
     <div class="col-sm-12">
         <div class="nav-tabs-custom">
+            <?php
+            $can_tab_conv = function_exists('can_access_report_item') ? can_access_report_item('client_conversion') : ($user_type === 1);
+            $can_tab_trc  = function_exists('can_access_report_item') ? can_access_report_item('team_region_conversion') : ($user_type === 1);
+            $can_tab_boq  = function_exists('can_access_report_item') ? can_access_report_item('boq_comparison') : ($user_type === 1);
+            ?>
             <ul class="nav nav-tabs">
-                <li>
-                    <a href="<?= base_url('admin/report/client_conversion') ?>">
-                        <i class="fa fa-exchange"></i> Client Conversion Report
-                    </a>
-                </li>
-                <li class="active">
-                    <a href="<?= base_url('admin/report/boq_comparison') ?>">
-                        <i class="fa fa-line-chart"></i> BOQ Comparison
-                    </a>
-                </li>
+                <?php if ($can_tab_conv): ?>
+                    <li>
+                        <a href="<?= base_url('admin/report/client_conversion') ?>">
+                            <i class="fa fa-exchange"></i> Client Conversion Report
+                        </a>
+                    </li>
+                <?php endif; ?>
+                <?php if ($can_tab_trc): ?>
+                    <li>
+                        <a href="<?= base_url('admin/report/team_region_conversion') ?>">
+                            <i class="fa fa-sitemap"></i> Team &amp; Region Conversion
+                        </a>
+                    </li>
+                <?php endif; ?>
+                <?php if ($can_tab_boq): ?>
+                    <li class="active">
+                        <a href="<?= base_url('admin/report/boq_comparison') ?>">
+                            <i class="fa fa-line-chart"></i> BOQ Comparison
+                        </a>
+                    </li>
+                <?php endif; ?>
             </ul>
 
             <div class="tab-content bg-white" style="padding: 18px 20px;">

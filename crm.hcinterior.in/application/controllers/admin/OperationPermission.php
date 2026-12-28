@@ -68,7 +68,9 @@ class OperationPermission extends Admin_Controller
             'dispatch_item_status'          => 'Dispatch Item - Step 4: Dispatch Status (Item Received)',
             'dispatch_item_query_add'       => 'Dispatch Item - Step 5: Add / Raise Item Query',
             'dispatch_item_query_resolve'   => 'Dispatch Item - Step 6: Resolve Item Query',
-            'report_client_conversion'      => 'Reports - Client Conversion (User & Team Wise)'
+            'report_client_conversion'      => 'Reports - Client Conversion Report',
+            'report_team_region_conversion' => 'Reports - Team & Region Conversion',
+            'report_boq_comparison'         => 'Reports - BOQ Comparison'
         ];
         $seed_pc_keys = ['client_update_status', 'client_payment_plan'];
         $sync_name_keys = [
@@ -84,6 +86,9 @@ class OperationPermission extends Admin_Controller
             'dispatch_item_status',
             'dispatch_item_query_add',
             'dispatch_item_query_resolve',
+            'report_client_conversion',
+            'report_team_region_conversion',
+            'report_boq_comparison',
         ];
         $dispatch_default_slugs = [
             'bom3_dispatch_query_add'     => ['pw_supervisor', 'site_dispatcher', 'op_spm', 'sub_pc'],
@@ -396,6 +401,8 @@ class OperationPermission extends Admin_Controller
                 'icon'  => 'fa-bar-chart',
                 'keys'  => [
                     'report_client_conversion',
+                    'report_team_region_conversion',
+                    'report_boq_comparison',
                 ],
             ],
         ];

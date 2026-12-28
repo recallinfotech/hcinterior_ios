@@ -17,6 +17,9 @@ export interface UserData {
   reporting_to: string;
   regional_manager: string;
   team_leader: string;
+  is_team_leader?: boolean;
+  can_view_team_attendance?: boolean;
+  team_pending_count?: number;
   client_access?: number;
   can_view_clients?: boolean;
   bom3_permissions?: BOM3Permissions;

@@ -2911,7 +2911,7 @@ if (!empty($id)) {
             'status'       => $postData['status'],
              'siteHandling'       => $postData['siteHandling'],
             'siteHandlingAmount'       => $postData['siteHandlingAmount'],
-            'session'       => $postData['session_value'],
+            'session'       => !empty($postData['session_value']) ? $postData['session_value'] : (!empty($lastVersion['session']) ? $lastVersion['session'] : $this->get_active_session_code()),
             'client_id'       => $postData['client_id'],
             'totalToBePaid'       => $postData['totalToBePaid'],
             'created_at'   => $lastVersion['created_at'],

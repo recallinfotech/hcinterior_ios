@@ -325,7 +325,7 @@ export default function App() {
 
       // Sync Client Access, BOM 3 & Tab Operation permissions dynamically from CRM
       let allowsClients = true;
-      if (statusRes && (typeof statusRes.can_view_clients === 'boolean' || statusRes.client_access !== undefined || statusRes.bom3_permissions || statusRes.dispatch_item_permissions || statusRes.tab_permissions)) {
+      if (statusRes && (typeof statusRes.can_view_clients === 'boolean' || statusRes.client_access !== undefined || statusRes.is_team_leader !== undefined || statusRes.can_view_team_attendance !== undefined || statusRes.bom3_permissions || statusRes.dispatch_item_permissions || statusRes.tab_permissions)) {
         if (typeof statusRes.can_view_clients === 'boolean' || statusRes.client_access !== undefined) {
           allowsClients = Boolean(statusRes.can_view_clients !== false && statusRes.client_access !== 0);
         } else {
@@ -337,6 +337,9 @@ export default function App() {
             ...prev,
             can_view_clients: statusRes.can_view_clients ?? prev.can_view_clients,
             client_access: statusRes.client_access ?? prev.client_access,
+            is_team_leader: statusRes.is_team_leader ?? prev.is_team_leader,
+            can_view_team_attendance: statusRes.can_view_team_attendance ?? prev.can_view_team_attendance,
+            team_pending_count: statusRes.team_pending_count ?? prev.team_pending_count,
             bom3_permissions: statusRes.bom3_permissions ?? prev.bom3_permissions,
             dispatch_item_permissions: statusRes.dispatch_item_permissions ?? prev.dispatch_item_permissions,
             tab_permissions: statusRes.tab_permissions ?? prev.tab_permissions,
@@ -419,6 +422,9 @@ export default function App() {
               ...prev,
               can_view_clients: statusRes.can_view_clients ?? prev.can_view_clients,
               client_access: statusRes.client_access ?? prev.client_access,
+              is_team_leader: statusRes.is_team_leader ?? prev.is_team_leader,
+              can_view_team_attendance: statusRes.can_view_team_attendance ?? prev.can_view_team_attendance,
+              team_pending_count: statusRes.team_pending_count ?? prev.team_pending_count,
               bom3_permissions: statusRes.bom3_permissions ?? prev.bom3_permissions,
               dispatch_item_permissions: statusRes.dispatch_item_permissions ?? prev.dispatch_item_permissions,
               tab_permissions: statusRes.tab_permissions ?? prev.tab_permissions,
@@ -854,6 +860,12 @@ export default function App() {
   }, [clients]);
 
   const pendingNotificationRef = React.useRef<{ clientId: string; section?: string } | null>(null);
+  const [attendanceNavIntent, setAttendanceNavIntent] = useState<{
+    subTab?: 'punch' | 'leave' | 'calendar' | 'team';
+    teamTab?: 'daily' | 'pending' | 'leaves';
+    leaveTab?: 'apply' | 'history';
+    nonce: number;
+  } | null>(null);
 
   const processPendingNotification = React.useCallback((clientsList?: ClientProject[]) => {
     const pending = pendingNotificationRef.current;
@@ -987,8 +999,46 @@ export default function App() {
     // Initialize push notifications on native app startup
     initPushNotificationListeners((data) => {
       console.log('App received push notification data:', data);
-      const targetClientId = data?.client_id || data?.clientId || data?.client_sr_id;
       const targetSection = data?.section;
+      const notifType = data?.type;
+
+      if (
+        targetSection === 'teamAttendance' ||
+        notifType === 'team_leave_request' ||
+        notifType === 'team_attendance_approval'
+      ) {
+        setAttendanceNavIntent({
+          subTab: 'team',
+          teamTab: notifType === 'team_attendance_approval' || data?.sub_tab === 'pending' ? 'pending' : 'leaves',
+          nonce: Date.now(),
+        });
+        setActiveTab('attendance');
+        if (typeof window !== 'undefined') {
+          window.location.hash = '#attendance';
+        }
+        return;
+      }
+
+      if (
+        targetSection === 'myLeaves' ||
+        notifType === 'my_leave_status' ||
+        targetSection === 'myAttendance' ||
+        notifType === 'attendance_status'
+      ) {
+        const isLeaveStatus = targetSection === 'myLeaves' || notifType === 'my_leave_status';
+        setAttendanceNavIntent({
+          subTab: isLeaveStatus ? 'leave' : 'punch',
+          leaveTab: isLeaveStatus ? 'history' : undefined,
+          nonce: Date.now(),
+        });
+        setActiveTab('attendance');
+        if (typeof window !== 'undefined') {
+          window.location.hash = '#attendance';
+        }
+        return;
+      }
+
+      const targetClientId = data?.client_id || data?.clientId || data?.client_sr_id;
 
       if (targetClientId) {
         pendingNotificationRef.current = { clientId: String(targetClientId), section: targetSection };
@@ -1671,7 +1721,6 @@ export default function App() {
         onSync={handleSyncAllData}
         isSyncing={isSyncing}
         currentUser={currentUser}
-        onLogout={handleLogoutApi}
         onNotificationClick={() => {
           showToast('Push Notifications active in APK (FCM connected)');
         }}
@@ -2208,6 +2257,10 @@ export default function App() {
             userData={userData}
             authToken={authToken}
             showToast={showToast}
+            initialSubTab={attendanceNavIntent?.subTab}
+            initialTeamSection={attendanceNavIntent?.teamTab}
+            initialLeaveViewMode={attendanceNavIntent?.leaveTab}
+            navigationNonce={attendanceNavIntent?.nonce}
             onAttendanceUpdated={(details) => {
               if (details) {
                 setTodayAttendance(details);

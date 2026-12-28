@@ -3,6 +3,8 @@ $user_id = (int)$profile_info->user_id;
 $this->load->helper('api_helper');
 ensure_application_form_table();
 $form_info = $this->db->where('user_id', $user_id)->get('tbl_employee_application_form')->row();
+$bank_row = $this->db->where('user_id', $user_id)->order_by('employee_bank_id', 'ASC')->get('tbl_employee_bank')->row();
+$bank_details = resolve_employment_bank_details($form_info, $bank_row, $profile_info->fullname ?? '');
 $status = $form_info->status ?? 'not_submitted';
 
 // Parse JSON lists
@@ -155,6 +157,27 @@ $fam_list = !empty($form_info->family_details) ? json_decode($form_info->family_
             </div>
         </div>
 
+        <!-- Bank Account Details Summary -->
+        <div style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; margin-bottom: 20px; background: #f8fafc;">
+            <div style="font-weight: 700; font-size: 12px; color: #0f172a; margin-bottom: 8px;">
+                <i class="fa fa-university text-primary"></i> Bank Account Details
+            </div>
+            <div class="row" style="font-size: 12px; color: #334155;">
+                <div class="col-sm-3 col-xs-6" style="margin-bottom: 6px;">
+                    <strong>Bank Name:</strong><br><?= !empty($bank_details['bank_name']) ? html_escape($bank_details['bank_name']) : '<span class="text-muted">Not Provided</span>' ?>
+                </div>
+                <div class="col-sm-3 col-xs-6" style="margin-bottom: 6px;">
+                    <strong>Account Holder:</strong><br><?= !empty($bank_details['bank_account_holder_name']) ? html_escape($bank_details['bank_account_holder_name']) : '<span class="text-muted">Not Provided</span>' ?>
+                </div>
+                <div class="col-sm-3 col-xs-6" style="margin-bottom: 6px;">
+                    <strong>Account No:</strong><br><?= !empty($bank_details['bank_account_number']) ? html_escape($bank_details['bank_account_number']) : '<span class="text-muted">Not Provided</span>' ?>
+                </div>
+                <div class="col-sm-3 col-xs-6" style="margin-bottom: 6px;">
+                    <strong>IFSC / Type:</strong><br><?= !empty($bank_details['bank_ifsc_code']) ? html_escape($bank_details['bank_ifsc_code']) : '<span class="text-muted">Not Provided</span>' ?> (<?= html_escape($bank_details['bank_account_type'] ?? 'Savings') ?>)
+                </div>
+            </div>
+        </div>
+
         <!-- Documents quick preview -->
         <div style="font-weight: 700; font-size: 12px; color: #0f172a; margin-bottom: 8px;">Uploaded Documents:</div>
         <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px;">
@@ -178,7 +201,12 @@ $fam_list = !empty($form_info->family_details) ? json_decode($form_info->family_
                     <i class="fa fa-pencil text-warning"></i> Signature
                 </a>
             <?php endif; ?>
-            <?php if (empty($form_info->aadhaar_card_doc) && empty($form_info->pan_card_doc) && empty($form_info->driving_license_doc) && empty($form_info->signature_doc)): ?>
+            <?php if (!empty($form_info->bank_passbook_doc)): ?>
+                <a href="<?= base_url($form_info->bank_passbook_doc) ?>" target="_blank" class="btn btn-xs btn-default" style="border-radius: 4px;">
+                    <i class="fa fa-university text-primary"></i> Cancelled Cheque / Passbook
+                </a>
+            <?php endif; ?>
+            <?php if (empty($form_info->aadhaar_card_doc) && empty($form_info->pan_card_doc) && empty($form_info->driving_license_doc) && empty($form_info->signature_doc) && empty($form_info->bank_passbook_doc)): ?>
                 <span class="text-muted" style="font-size: 11px;">No documents attached yet.</span>
             <?php endif; ?>
         </div>

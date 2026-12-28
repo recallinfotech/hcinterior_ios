@@ -59,6 +59,30 @@ class Admin_Controller extends MY_Controller
             $exception_uris = array();
         }
         $exception_uris = apply_filters('more_exception_uri', $exception_uris);
+        if (
+            function_exists('can_access_lead_payments_section') &&
+            can_access_lead_payments_section($this->session->userdata('user_id')) &&
+            !empty($exception_uris)
+        ) {
+            $exception_uris = array_values(array_diff($exception_uris, array('admin/lead_payments')));
+        }
+        if (function_exists('can_access_report_item') && !empty($exception_uris)) {
+            $sess_uid = (int)$this->session->userdata('user_id');
+            $report_routes = [
+                'client_conversion'      => 'admin/report/client_conversion',
+                'team_region_conversion' => 'admin/report/team_region_conversion',
+                'boq_comparison'         => 'admin/report/boq_comparison',
+            ];
+            $allow_report_uris = [];
+            foreach ($report_routes as $rkey => $rlink) {
+                if (can_access_report_item($rkey, $sess_uid)) {
+                    $allow_report_uris[] = $rlink;
+                }
+            }
+            if (!empty($allow_report_uris)) {
+                $exception_uris = array_values(array_diff($exception_uris, $allow_report_uris));
+            }
+        }
         $user_flag = $this->session->userdata('user_flag');
         if (!empty($user_flag)) {
             // if ($user_flag != '1') {

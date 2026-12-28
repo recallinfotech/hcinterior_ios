@@ -1908,7 +1908,7 @@ function client_id()
 function is_department_head($id = null)
 {
     $CI = &get_instance();
-    if (empty($user_id)) {
+    if (empty($id)) {
         $id = $CI->session->userdata('user_id');
     }
     $department_head_id = $CI->db->where('department_head_id', $id)->get('tbl_departments')->row();
@@ -6539,5 +6539,1493 @@ if (!function_exists('get_crm_region_sql_aliases')) {
         }
         $raw = trim((string)$region);
         return $raw !== '' ? [$raw] : [];
+    }
+}
+
+if (!function_exists('get_team_leader_departments')) {
+    function get_team_leader_departments($leader_user_id)
+    {
+        $CI = &get_instance();
+        $leader_user_id = (int)$leader_user_id;
+        if ($leader_user_id <= 0) {
+            return [];
+        }
+        return $CI->db->where('department_head_id', $leader_user_id)
+            ->order_by('deptname', 'ASC')
+            ->get('tbl_departments')
+            ->result();
+    }
+}
+
+if (!function_exists('is_team_leader_user')) {
+    function is_team_leader_user($user_id)
+    {
+        $CI = &get_instance();
+        $user_id = (int)$user_id;
+        if ($user_id <= 0) {
+            return false;
+        }
+        $u = $CI->db->select('role_id')->where('user_id', $user_id)->get('tbl_users')->row();
+        if (!empty($u) && (int)$u->role_id === 1) {
+            return true;
+        }
+        if ($CI->db->where('department_head_id', $user_id)->count_all_results('tbl_departments') > 0) {
+            return true;
+        }
+        if ($CI->db->where('user_id', $user_id)->where('team_leader', '1')->count_all_results('tbl_account_details') > 0) {
+            return true;
+        }
+        if (
+            $CI->db->where('reporting_to', $user_id)
+                ->or_where('team_leader_id', $user_id)
+                ->count_all_results('tbl_account_details') > 0
+        ) {
+            return true;
+        }
+        return false;
+    }
+}
+
+if (!function_exists('get_team_leader_member_ids')) {
+    function get_team_leader_member_ids($leader_user_id, $department_id = null, $include_self = false)
+    {
+        $CI = &get_instance();
+        $leader_user_id = (int)$leader_user_id;
+        $department_id  = (int)$department_id;
+        if ($leader_user_id <= 0) {
+            return [];
+        }
+
+        $ids = [];
+        $dept_ids = [];
+        if ($department_id > 0) {
+            $dept_ids = [$department_id];
+        } else {
+            $dept_rows = $CI->db->select('departments_id')
+                ->where('department_head_id', $leader_user_id)
+                ->get('tbl_departments')
+                ->result_array();
+            $dept_ids = array_values(array_filter(array_map('intval', array_column($dept_rows, 'departments_id'))));
+        }
+
+        if (!empty($dept_ids)) {
+            $rows = $CI->db->select('u.user_id')
+                ->from('tbl_users u')
+                ->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'left')
+                ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left')
+                ->where_in('des.departments_id', $dept_ids)
+                ->where('u.activated', 1)
+                ->where('u.banned', 0)
+                ->where('u.role_id !=', 2)
+                ->get()
+                ->result_array();
+            foreach ($rows as $r) {
+                $ids[] = (int)$r['user_id'];
+            }
+        }
+
+        // Always include direct subordinates mapped via reporting_to or team_leader_id
+        $CI->db->select('u.user_id')
+            ->from('tbl_users u')
+            ->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'inner')
+            ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left')
+            ->where('u.activated', 1)
+            ->where('u.banned', 0)
+            ->where('u.role_id !=', 2)
+            ->group_start()
+                ->where('ad.reporting_to', $leader_user_id)
+                ->or_where('ad.team_leader_id', $leader_user_id)
+            ->group_end();
+        if ($department_id > 0) {
+            $CI->db->where('des.departments_id', $department_id);
+        }
+        $rep_rows = $CI->db->get()->result_array();
+        foreach ($rep_rows as $rr) {
+            $ids[] = (int)$rr['user_id'];
+        }
+
+        $ids = array_values(array_unique(array_filter($ids)));
+        if (!$include_self) {
+            $ids = array_values(array_filter($ids, function ($v) use ($leader_user_id) {
+                return (int)$v !== $leader_user_id;
+            }));
+        }
+        return $ids;
+    }
+}
+
+if (!function_exists('get_employee_team_leader_ids')) {
+    function get_employee_team_leader_ids($employee_user_id)
+    {
+        $CI = &get_instance();
+        $employee_user_id = (int)$employee_user_id;
+        if ($employee_user_id <= 0) {
+            return [];
+        }
+
+        $acc = $CI->db->where('user_id', $employee_user_id)->get('tbl_account_details')->row();
+        $candidate_ids = [];
+        if (!empty($acc)) {
+            if (!empty($acc->team_leader_id) && (int)$acc->team_leader_id > 0) {
+                $candidate_ids[] = (int)$acc->team_leader_id;
+            }
+            if (!empty($acc->reporting_to) && (int)$acc->reporting_to > 0) {
+                $candidate_ids[] = (int)$acc->reporting_to;
+            }
+            if (!empty($acc->designations_id)) {
+                $des = $CI->db->where('designations_id', (int)$acc->designations_id)->get('tbl_designations')->row();
+                if (!empty($des->departments_id)) {
+                    $dept = $CI->db->where('departments_id', (int)$des->departments_id)->get('tbl_departments')->row();
+                    if (!empty($dept->department_head_id) && (int)$dept->department_head_id > 0) {
+                        $candidate_ids[] = (int)$dept->department_head_id;
+                    }
+                }
+            }
+        }
+
+        $candidate_ids = array_values(array_unique(array_filter($candidate_ids, function ($uid) use ($employee_user_id) {
+            return (int)$uid > 0 && (int)$uid !== $employee_user_id;
+        })));
+        if (empty($candidate_ids)) {
+            return [];
+        }
+
+        $active = $CI->db->select('user_id')
+            ->from('tbl_users')
+            ->where_in('user_id', $candidate_ids)
+            ->where('activated', 1)
+            ->where('banned', 0)
+            ->get()
+            ->result_array();
+        return array_values(array_unique(array_map('intval', array_column($active, 'user_id'))));
+    }
+}
+
+if (!function_exists('can_leader_manage_employee')) {
+    function can_leader_manage_employee($leader_user_id, $target_user_id)
+    {
+        $CI = &get_instance();
+        $leader_user_id = (int)$leader_user_id;
+        $target_user_id = (int)$target_user_id;
+        if ($leader_user_id <= 0 || $target_user_id <= 0) {
+            return false;
+        }
+        $u = $CI->db->select('role_id')->where('user_id', $leader_user_id)->get('tbl_users')->row();
+        if (!empty($u) && (int)$u->role_id === 1) {
+            return true;
+        }
+        $team_ids = get_team_leader_member_ids($leader_user_id, null, false);
+        return in_array($target_user_id, $team_ids, true);
+    }
+}
+
+if (!function_exists('send_leave_html_email_safe')) {
+    function send_leave_html_email_safe($recipient_email, $subject, $body_html)
+    {
+        $CI = &get_instance();
+        $recipient_email = trim((string)$recipient_email);
+        if ($recipient_email === '' || !filter_var($recipient_email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+        if (!isset($CI->application_model)) {
+            $CI->load->model('application_model');
+        }
+        try {
+            $wrapped_msg = $CI->load->view('email_template', ['message' => $body_html], true);
+            $params = [
+                'subject'         => $subject,
+                'message'         => $wrapped_msg ?: $body_html,
+                'resourceed_file' => '',
+                'recipient'       => $recipient_email,
+            ];
+            return (bool)$CI->application_model->send_email($params);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+}
+
+if (!function_exists('notify_leave_request_to_team_leaders')) {
+    function notify_leave_request_to_team_leaders($leave_application_id, $acting_user_id = 0)
+    {
+        $CI = &get_instance();
+        $leave_application_id = (int)$leave_application_id;
+        if ($leave_application_id <= 0) {
+            return [];
+        }
+        $appl = $CI->db->where('leave_application_id', $leave_application_id)->get('tbl_leave_application')->row();
+        if (empty($appl)) {
+            return [];
+        }
+
+        $emp_id      = (int)$appl->user_id;
+        $emp_acc     = $CI->db->where('user_id', $emp_id)->get('tbl_account_details')->row();
+        $emp_name    = !empty($emp_acc->fullname) ? trim((string)$emp_acc->fullname) : ('Employee #' . $emp_id);
+        $cat         = $CI->db->where('leave_category_id', (int)$appl->leave_category_id)->get('tbl_leave_category')->row();
+        $cat_name    = !empty($cat->leave_category) ? trim((string)$cat->leave_category) : 'Leave';
+        $start_fmt   = !empty($appl->leave_start_date) ? date('d M Y', strtotime($appl->leave_start_date)) : '';
+        $end_fmt     = (!empty($appl->leave_end_date) && $appl->leave_end_date !== $appl->leave_start_date) ? date('d M Y', strtotime($appl->leave_end_date)) : '';
+        $date_label  = $end_fmt !== '' ? ($start_fmt . ' to ' . $end_fmt) : $start_fmt;
+        if ($appl->leave_type === 'hours' && !empty($appl->hours)) {
+            $date_label .= ' (' . $appl->hours . ' hrs)';
+        }
+        $reason_clean = trim((string)($appl->reason ?? ''));
+
+        $leader_ids = get_employee_team_leader_ids($emp_id);
+        if (empty($leader_ids)) {
+            return [];
+        }
+
+        $users = $CI->db->select('user_id, email, fcm_token, device_type')
+            ->from('tbl_users')
+            ->where_in('user_id', $leader_ids)
+            ->where('activated', 1)
+            ->where('banned', 0)
+            ->get()
+            ->result();
+
+        if (!isset($CI->notification_lib)) {
+            $CI->load->library('notification_lib');
+        }
+
+        $review_link_rel = 'admin/attendance/team_attendance?tab=leaves';
+        $review_url      = base_url($review_link_rel);
+        $session_uid     = (int)($CI->session->userdata('user_id') ?: 0);
+        $for_label       = ($session_uid > 0 && $session_uid !== $emp_id) ? ($emp_name . ' - ' . $cat_name) : $cat_name;
+        $notif_summary   = 'Leave Request (' . $for_label . '): ' . $date_label . ($reason_clean !== '' ? ' - ' . mb_strimwidth($reason_clean, 0, 75, '...') : '');
+        $leave_email_on  = config_item('leave_email');
+        $should_email    = ($leave_email_on === '' || $leave_email_on === null || (string)$leave_email_on === '1');
+        $notified        = [];
+
+        foreach ($users as $lu) {
+            $tl_uid = (int)$lu->user_id;
+            if ($tl_uid <= 0 || $tl_uid === (int)$acting_user_id && $tl_uid === $emp_id) {
+                continue;
+            }
+
+            // 1. CRM In-App Notification
+            add_notification([
+                'to_user_id'   => $tl_uid,
+                'from_user_id' => $emp_id,
+                'description'  => $notif_summary,
+                'icon'         => 'clock-o',
+                'link'         => $review_link_rel,
+                'value'        => $notif_summary,
+            ]);
+            show_notification([$tl_uid]);
+
+            // 2. Mobile Push Notification (Android & iOS)
+            if (!empty($lu->fcm_token)) {
+                try {
+                    $CI->notification_lib->send_app_notification_target(
+                        'Team Leave Request: ' . $emp_name,
+                        $cat_name . ' | ' . $date_label . ($reason_clean !== '' ? ' - ' . $reason_clean : ''),
+                        null,
+                        $lu->fcm_token,
+                        $lu->device_type ?? null,
+                        [
+                            'type'                 => 'team_leave_request',
+                            'section'              => 'teamAttendance',
+                            'sub_tab'              => 'leaves',
+                            'leave_application_id' => (string)$leave_application_id,
+                            'user_id'              => (string)$emp_id,
+                        ]
+                    );
+                } catch (\Throwable $e) {
+                }
+            }
+
+            // 3. Email Notification
+            if ($should_email && !empty($lu->email)) {
+                $email_tpl = email_templates(['email_group' => 'leave_request_email'], $tl_uid, true);
+                $site_name = config_item('company_name') ?: 'HC Interior';
+                $details_html = '<div style="margin:12px 0;padding:12px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;">'
+                    . '<p style="margin:4px 0;"><strong>Employee:</strong> ' . htmlspecialchars($emp_name) . '</p>'
+                    . '<p style="margin:4px 0;"><strong>Leave Type:</strong> ' . htmlspecialchars($cat_name) . '</p>'
+                    . '<p style="margin:4px 0;"><strong>Dates:</strong> ' . htmlspecialchars($date_label) . '</p>'
+                    . ($reason_clean !== '' ? '<p style="margin:4px 0;"><strong>Reason:</strong> ' . nl2br(htmlspecialchars($reason_clean)) . '</p>' : '')
+                    . '</div>';
+
+                if (!empty($email_tpl) && !empty($email_tpl->template_body)) {
+                    $subj = 'Leave Request from ' . $emp_name . ' (' . $cat_name . ' - ' . $date_label . ')';
+                    $body = str_replace(
+                        ['{NAME}', '{APPLICATION_LINK}', '{SITE_NAME}'],
+                        [htmlspecialchars($emp_name), $review_url, htmlspecialchars($site_name)],
+                        $email_tpl->template_body
+                    );
+                    $body .= $details_html;
+                } else {
+                    $subj = 'Leave Request from ' . $emp_name . ' (' . $cat_name . ')';
+                    $body = '<p>Hello,</p><p><strong>' . htmlspecialchars($emp_name) . '</strong> has submitted a leave request.</p>'
+                        . $details_html
+                        . '<p><a href="' . $review_url . '">Review &amp; Approve Leave Request</a></p>'
+                        . '<p>Regards,<br>' . htmlspecialchars($site_name) . '</p>';
+                }
+                send_leave_html_email_safe($lu->email, $subj, $body);
+            }
+
+            $notified[] = $tl_uid;
+        }
+
+        return $notified;
+    }
+}
+
+if (!function_exists('notify_leave_status_to_employee')) {
+    function notify_leave_status_to_employee($leave_application_id, $new_status, $acting_user_id = 0, $comment = '')
+    {
+        $CI = &get_instance();
+        $leave_application_id = (int)$leave_application_id;
+        $new_status           = (int)$new_status;
+        if ($leave_application_id <= 0 || !in_array($new_status, [2, 3], true)) {
+            return;
+        }
+        $appl = $CI->db->where('leave_application_id', $leave_application_id)->get('tbl_leave_application')->row();
+        if (empty($appl)) {
+            return;
+        }
+        $emp_uid = (int)$appl->user_id;
+        if ($emp_uid <= 0 || $emp_uid === (int)$acting_user_id) {
+            return;
+        }
+
+        $emp_user  = $CI->db->select('user_id, email, fcm_token, device_type')->where('user_id', $emp_uid)->get('tbl_users')->row();
+        $act_acc   = $acting_user_id > 0 ? $CI->db->where('user_id', (int)$acting_user_id)->get('tbl_account_details')->row() : null;
+        $act_name  = !empty($act_acc->fullname) ? trim((string)$act_acc->fullname) : 'Team Leader';
+        $cat       = $CI->db->where('leave_category_id', (int)$appl->leave_category_id)->get('tbl_leave_category')->row();
+        $cat_name  = !empty($cat->leave_category) ? trim((string)$cat->leave_category) : 'Leave';
+        $start_fmt = !empty($appl->leave_start_date) ? date('d M Y', strtotime($appl->leave_start_date)) : '';
+        $end_fmt   = (!empty($appl->leave_end_date) && $appl->leave_end_date !== $appl->leave_start_date) ? date('d M Y', strtotime($appl->leave_end_date)) : '';
+        $date_lbl  = $end_fmt !== '' ? ($start_fmt . ' to ' . $end_fmt) : $start_fmt;
+        $is_app    = ($new_status === 2);
+        $status_w  = $is_app ? 'Approved' : 'Rejected';
+        $cmt_clean = trim((string)$comment);
+
+        $notif_desc = 'Leave ' . $status_w . ' (' . $cat_name . ': ' . $date_lbl . ')' . ($cmt_clean !== '' ? ' - ' . $cmt_clean : '');
+        add_notification([
+            'to_user_id'   => $emp_uid,
+            'from_user_id' => (int)$acting_user_id,
+            'description'  => $notif_desc,
+            'icon'         => 'clock-o',
+            'link'         => 'admin/leave_management/my_leave',
+            'value'        => $notif_desc,
+        ]);
+        show_notification([$emp_uid]);
+
+        if (!empty($emp_user->fcm_token)) {
+            if (!isset($CI->notification_lib)) {
+                $CI->load->library('notification_lib');
+            }
+            try {
+                $CI->notification_lib->send_app_notification_target(
+                    'Leave ' . $status_w . ' by ' . $act_name,
+                    $cat_name . ' (' . $date_lbl . ') has been ' . strtolower($status_w) . ($cmt_clean !== '' ? '. Note: ' . $cmt_clean : '.'),
+                    null,
+                    $emp_user->fcm_token,
+                    $emp_user->device_type ?? null,
+                    [
+                        'type'                 => 'my_leave_status',
+                        'section'              => 'myLeaves',
+                        'sub_tab'              => 'leave',
+                        'leave_application_id' => (string)$leave_application_id,
+                    ]
+                );
+            } catch (\Throwable $e) {
+            }
+        }
+
+        $leave_email_on = config_item('leave_email');
+        if (!empty($emp_user->email) && ($leave_email_on === '' || $leave_email_on === null || (string)$leave_email_on === '1')) {
+            $tpl_group = $is_app ? 'leave_approve_email' : 'leave_reject_email';
+            $email_tpl = email_templates(['email_group' => $tpl_group], $emp_uid, true);
+            $site_name = config_item('company_name') ?: 'HC Interior';
+            $end_date_raw = !empty($appl->leave_end_date) ? $appl->leave_end_date : $appl->leave_start_date;
+            if (!empty($email_tpl) && !empty($email_tpl->template_body)) {
+                $subj = $email_tpl->subject;
+                $body = str_replace(
+                    ['{START_DATE}', '{END_DATE}', '{SITE_NAME}'],
+                    [$appl->leave_start_date, $end_date_raw, htmlspecialchars($site_name)],
+                    $email_tpl->template_body
+                );
+            } else {
+                $subj = 'Your leave request has been ' . $status_w;
+                $body = '<p>Your leave request (' . htmlspecialchars($cat_name . ': ' . $date_lbl) . ') has been <strong>' . $status_w . '</strong> by ' . htmlspecialchars($act_name) . '.</p>';
+            }
+            if ($cmt_clean !== '') {
+                $body .= '<p><strong>Remarks:</strong> ' . nl2br(htmlspecialchars($cmt_clean)) . '</p>';
+            }
+            send_leave_html_email_safe($emp_user->email, $subj, $body);
+        }
+    }
+}
+
+if (!function_exists('notify_out_of_range_attendance_to_leaders')) {
+    function notify_out_of_range_attendance_to_leaders($attendance_id, $employee_user_id, $date_in, $location = '')
+    {
+        $CI = &get_instance();
+        $attendance_id    = (int)$attendance_id;
+        $employee_user_id = (int)$employee_user_id;
+        if ($attendance_id <= 0 || $employee_user_id <= 0) {
+            return;
+        }
+        $leader_ids = get_employee_team_leader_ids($employee_user_id);
+        if (empty($leader_ids)) {
+            return;
+        }
+        $emp_acc  = $CI->db->where('user_id', $employee_user_id)->get('tbl_account_details')->row();
+        $emp_name = !empty($emp_acc->fullname) ? trim((string)$emp_acc->fullname) : ('Employee #' . $employee_user_id);
+        $msg      = 'Out-of-Range Attendance Approval Needed (' . date('d M Y', strtotime($date_in)) . ')';
+        if (trim((string)$location) !== '') {
+            $msg .= ' - ' . mb_strimwidth(trim((string)$location), 0, 60, '...');
+        }
+
+        $users = $CI->db->select('user_id, fcm_token, device_type')
+            ->from('tbl_users')
+            ->where_in('user_id', $leader_ids)
+            ->where('activated', 1)
+            ->where('banned', 0)
+            ->get()
+            ->result();
+
+        if (!isset($CI->notification_lib)) {
+            $CI->load->library('notification_lib');
+        }
+
+        foreach ($users as $lu) {
+            $tl_uid = (int)$lu->user_id;
+            if ($tl_uid <= 0) {
+                continue;
+            }
+            add_notification([
+                'to_user_id'   => $tl_uid,
+                'from_user_id' => $employee_user_id,
+                'description'  => $msg,
+                'icon'         => 'map-marker',
+                'link'         => 'admin/attendance/team_attendance?tab=pending',
+                'value'        => $msg,
+            ]);
+            show_notification([$tl_uid]);
+
+            if (!empty($lu->fcm_token)) {
+                try {
+                    $CI->notification_lib->send_app_notification_target(
+                        'Out-of-Range Punch: ' . $emp_name,
+                        $msg,
+                        null,
+                        $lu->fcm_token,
+                        $lu->device_type ?? null,
+                        [
+                            'type'          => 'team_attendance_approval',
+                            'section'       => 'teamAttendance',
+                            'sub_tab'       => 'pending',
+                            'attendance_id' => (string)$attendance_id,
+                            'user_id'       => (string)$employee_user_id,
+                        ]
+                    );
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+    }
+}
+
+if (!function_exists('validate_leave_balance_and_overlap')) {
+    function validate_leave_balance_and_overlap($user_id, $start_date, $end_date, $leave_category_id, $exclude_application_id = null)
+    {
+        $CI = &get_instance();
+        $user_id           = (int)$user_id;
+        $leave_category_id = (int)$leave_category_id;
+        if ($user_id <= 0 || $leave_category_id <= 0 || empty($start_date)) {
+            return 'All required leave fields must be filled.';
+        }
+        $end_date_eff = (!empty($end_date) && $end_date !== 'null') ? $end_date : $start_date;
+        if (strtotime($start_date) > strtotime($end_date_eff)) {
+            return 'End date cannot be earlier than start date.';
+        }
+
+        $total_leave = $CI->db->where('leave_category_id', $leave_category_id)->get('tbl_leave_category')->row();
+        if (empty($total_leave)) {
+            return 'Invalid leave category selected.';
+        }
+
+        if (!isset($CI->application_model)) {
+            $CI->load->model('application_model');
+        }
+
+        $office_hours = (float)(config_item('office_hours') ?: 8);
+        $leave_total  = floatval($total_leave->leave_quota);
+
+        if ($CI->db->table_exists('tbl_user_leave_credits')) {
+            $cr_q = $CI->db->select_sum('credits')
+                ->where('user_id', $user_id)
+                ->group_start()
+                    ->where('leave_category_id', $leave_category_id)
+                    ->or_where('leave_type', strtoupper(trim($total_leave->leave_category)))
+                ->group_end();
+            $user_cr = $cr_q->get('tbl_user_leave_credits')->row();
+
+            $cr_cnt = $CI->db->where('user_id', $user_id)
+                ->group_start()
+                    ->where('leave_category_id', $leave_category_id)
+                    ->or_where('leave_type', strtoupper(trim($total_leave->leave_category)))
+                ->group_end()
+                ->count_all_results('tbl_user_leave_credits');
+            if ($cr_cnt > 0 && !empty($user_cr) && $user_cr->credits !== null) {
+                $leave_total = floatval($user_cr->credits);
+            }
+        }
+
+        // Check date conflicts against non-rejected leaves
+        $CI->db->where('user_id', $user_id)->where('application_status !=', 3);
+        if (!empty($exclude_application_id)) {
+            $CI->db->where('leave_application_id !=', (int)$exclude_application_id);
+        }
+        $existing_leaves = $CI->db->get('tbl_leave_application')->result();
+        $req_dates       = $CI->application_model->GetDays($start_date, $end_date_eff);
+        foreach ($existing_leaves as $lv) {
+            $lv_end   = !empty($lv->leave_end_date) ? $lv->leave_end_date : $lv->leave_start_date;
+            $lv_dates = $CI->application_model->GetDays($lv->leave_start_date, $lv_end);
+            foreach ($req_dates as $rd) {
+                if (in_array($rd, $lv_dates, true)) {
+                    return 'Leave date conflict detected on ' . $rd . '.';
+                }
+            }
+        }
+
+        // Quota balance check (respecting accrued credits/category quota when positive)
+        if ($leave_total > 0) {
+            $taken_rows = $CI->db->where([
+                'user_id'            => $user_id,
+                'leave_category_id'  => $leave_category_id,
+                'application_status' => 2,
+            ])->where('YEAR(leave_start_date)', date('Y', strtotime($start_date)))->get('tbl_leave_application')->result();
+
+            $total_taken = 0.0;
+            if (!empty($taken_rows) && function_exists('calculate_taken_leave')) {
+                $res_t = calculate_taken_leave($taken_rows);
+                $total_taken = floatval($res_t['total_taken'] ?? 0) + floatval($res_t['total_hourly'] ?? 0);
+            }
+            $requested_days = max(1, count($req_dates));
+            if (($total_taken + $requested_days) > $leave_total) {
+                $left = max(0, $leave_total - $total_taken);
+                return 'Leave limit exceeded for ' . $total_leave->leave_category . ' (Remaining: ' . round($left, 2) . ' day(s)).';
+            }
+        }
+
+        return null;
+    }
+}
+
+if (!function_exists('validate_and_apply_leave_status_change')) {
+    function validate_and_apply_leave_status_change($leave_application_id, $target_status, $actor_user_id, $comment = '')
+    {
+        $CI = &get_instance();
+        $leave_application_id = (int)$leave_application_id;
+        $target_status        = (int)$target_status;
+        $actor_user_id        = (int)$actor_user_id;
+
+        if ($leave_application_id <= 0 || !in_array($target_status, [1, 2, 3], true)) {
+            return ['ok' => false, 'message' => 'Invalid leave application or target status.'];
+        }
+        $appl = $CI->db->where('leave_application_id', $leave_application_id)->get('tbl_leave_application')->row();
+        if (empty($appl)) {
+            return ['ok' => false, 'message' => 'Leave application not found.'];
+        }
+        if ((int)$appl->user_id === $actor_user_id) {
+            return ['ok' => false, 'http_code' => 403, 'message' => 'You cannot approve or reject your own leave application.'];
+        }
+        if (!can_leader_manage_employee($actor_user_id, (int)$appl->user_id)) {
+            return ['ok' => false, 'http_code' => 403, 'message' => 'Permission denied. Only Admin or assigned Team Leader can manage this leave.'];
+        }
+
+        if (!isset($CI->application_model)) {
+            $CI->load->model('application_model');
+        }
+
+        if ($target_status === 2) {
+            $err = validate_leave_balance_and_overlap(
+                $appl->user_id,
+                $appl->leave_start_date,
+                $appl->leave_end_date,
+                $appl->leave_category_id,
+                $leave_application_id
+            );
+            if (!empty($err)) {
+                return ['ok' => false, 'message' => $err];
+            }
+        }
+
+        // Clean prior attendance leave markers if changing away from approved or re-applying approved
+        if ((int)$appl->application_status === 2) {
+            $CI->db->where('leave_application_id', $leave_application_id)->delete('tbl_attendance');
+        }
+
+        $conflict_dates = [];
+        if ($target_status === 2) {
+            $start_d = $appl->leave_start_date;
+            $end_d   = !empty($appl->leave_end_date) ? $appl->leave_end_date : $start_d;
+            $dates   = $CI->application_model->GetDays($start_d, $end_d);
+            foreach ($dates as $d) {
+                $existing_att = $CI->db->where('user_id', (int)$appl->user_id)->where('date_in', $d)->get('tbl_attendance')->row();
+                if (!empty($existing_att) && !empty($existing_att->leave_application_id)) {
+                    $conflict_dates[] = $d;
+                    continue;
+                }
+                $att_row = [
+                    'user_id'              => (int)$appl->user_id,
+                    'date_in'              => $d,
+                    'date_out'             => $d,
+                    'attendance_status'    => '3',
+                    'leave_application_id' => $leave_application_id,
+                ];
+                if (!empty($existing_att) && (string)$existing_att->attendance_status === '0') {
+                    $CI->db->where('attendance_id', (int)$existing_att->attendance_id)->update('tbl_attendance', $att_row);
+                } elseif (empty($existing_att)) {
+                    $CI->db->insert('tbl_attendance', $att_row);
+                }
+            }
+        }
+
+        $CI->db->where('leave_application_id', $leave_application_id)->update('tbl_leave_application', [
+            'application_status' => $target_status,
+            'comments'           => trim((string)$comment),
+            'approve_by'         => $actor_user_id,
+        ]);
+
+        // Log activity cleanly
+        $status_label = ($target_status === 2) ? 'Accepted' : (($target_status === 3) ? 'Rejected' : 'Pending');
+        $end_for_log  = !empty($appl->leave_end_date) ? $appl->leave_end_date : $appl->leave_start_date;
+        $CI->db->insert('tbl_activities', [
+            'user'            => $actor_user_id,
+            'module'          => 'leave_management',
+            'module_field_id' => $leave_application_id,
+            'activity'        => 'activity_leave_change',
+            'icon'            => 'fa-ticket',
+            'value1'          => $status_label,
+            'value2'          => $appl->leave_start_date . ' TO ' . $end_for_log,
+        ]);
+
+        if ($target_status === 2 || $target_status === 3) {
+            notify_leave_status_to_employee($leave_application_id, $target_status, $actor_user_id, $comment);
+        }
+
+        $emp_acc  = $CI->db->where('user_id', (int)$appl->user_id)->get('tbl_account_details')->row();
+        $emp_name = !empty($emp_acc->fullname) ? trim((string)$emp_acc->fullname) : ('Employee #' . $appl->user_id);
+
+        return [
+            'ok'                 => true,
+            'application_status' => $target_status,
+            'status_text'        => ($target_status === 2) ? 'Approved' : (($target_status === 3) ? 'Rejected' : 'Pending'),
+            'warnings'           => $conflict_dates,
+            'message'            => 'Leave application for ' . $emp_name . ' has been ' . ($target_status === 2 ? 'Approved' : ($target_status === 3 ? 'Rejected' : 'updated to Pending')) . '.',
+        ];
+    }
+}
+
+
+if (!function_exists('get_user_canonical_regions')) {
+    /**
+     * Parse and normalize comma-separated user_region values for a staff account.
+     *
+     * @param string $raw_user_region
+     * @return array
+     */
+    function get_user_canonical_regions($raw_user_region)
+    {
+        $parts = array_filter(array_map('trim', explode(',', (string)$raw_user_region)));
+        $out = [];
+        foreach ($parts as $p) {
+            $canon = function_exists('normalize_crm_region') ? normalize_crm_region($p) : ucfirst(strtolower($p));
+            if ($canon !== '' && !in_array($canon, $out, true)) {
+                $out[] = $canon;
+            }
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('get_all_regional_managers_by_region')) {
+    /**
+     * Return active Regional Managers mapped by canonical region name and by user_id.
+     *
+     * @return array
+     */
+    function get_all_regional_managers_by_region()
+    {
+        $CI = &get_instance();
+        $rows = $CI->db->select("
+            u.user_id,
+            u.role_id,
+            TRIM(ad.fullname) AS fullname,
+            ad.regional_manager,
+            ad.user_region,
+            ad.designations_id,
+            COALESCE(des.designations, '') AS designation_name,
+            COALESCE(dep.deptname, '') AS deptname,
+            COALESCE(dep.associate_with, 0) AS associate_with
+        ", false)
+            ->from('tbl_users u')
+            ->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'left')
+            ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left')
+            ->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left')
+            ->where('u.activated', 1)
+            ->where('u.banned', 0)
+            ->where('u.role_id !=', 2)
+            ->get()
+            ->result();
+
+        $sub_counts = [];
+        $sub_rows = $CI->db->select('regional_manager_id, COUNT(*) AS cnt')
+            ->where('regional_manager_id >', 0)
+            ->group_by('regional_manager_id')
+            ->get('tbl_account_details')
+            ->result();
+        foreach ($sub_rows as $sr) {
+            $sub_counts[(int)$sr->regional_manager_id] = (int)$sr->cnt;
+        }
+
+        $by_region = [];
+        $by_user   = [];
+        foreach ($rows as $r) {
+            $uid       = (int)$r->user_id;
+            $desg_low  = strtolower(trim((string)$r->designation_name));
+            $dept_low  = strtolower(trim((string)$r->deptname));
+            $regions   = get_user_canonical_regions($r->user_region ?? '');
+            $is_rm_desg = (strpos($desg_low, 'regional manager') !== false);
+            $is_rm_flag = ((int)($r->regional_manager ?? 0) === 1);
+            $is_sales_rm_flag = $is_rm_flag && (
+                !empty($regions) ||
+                !empty($sub_counts[$uid]) ||
+                (int)($r->associate_with ?? 0) === 4 ||
+                strpos($dept_low, 'sales') !== false
+            );
+
+            if (!$is_rm_desg && !$is_sales_rm_flag) {
+                continue;
+            }
+
+            $info = [
+                'user_id'          => $uid,
+                'fullname'         => trim((string)$r->fullname) ?: ('User #' . $uid),
+                'designation_name' => trim((string)$r->designation_name),
+                'regions'          => $regions,
+            ];
+            $by_user[$uid] = $info;
+            foreach ($regions as $reg) {
+                $by_region[$reg][$uid] = $info['fullname'];
+            }
+        }
+
+        return [
+            'by_region' => $by_region,
+            'by_user'   => $by_user,
+        ];
+    }
+}
+
+if (!function_exists('ensure_reports_permissions_registered')) {
+    /**
+     * Idempotently ensure the Reports section items exist in both `tbl_menu` (User/Designation Role Permissions)
+     * and `hc_permissions` (Operation Permission Matrix).
+     *
+     * @return array{parent_id:int, menu_ids:array<string,int>, links:array<string,string>}
+     */
+    function ensure_reports_permissions_registered()
+    {
+        static $cached = null;
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        $CI = &get_instance();
+        $CI->load->database();
+
+        $links = [
+            'client_conversion'      => 'admin/report/client_conversion',
+            'team_region_conversion' => 'admin/report/team_region_conversion',
+            'boq_comparison'         => 'admin/report/boq_comparison',
+        ];
+
+        $menu_ids = [];
+        $parent_id = 0;
+
+        if ($CI->db->table_exists('tbl_menu')) {
+            // Check existing Reports parent menu (distinct from legacy disabled menu_id=42 'report')
+            $existing_child = $CI->db->where('link', 'admin/report/client_conversion')->get('tbl_menu')->row();
+            if (!empty($existing_child) && (int)$existing_child->parent > 0) {
+                $parent_id = (int)$existing_child->parent;
+            } else {
+                $existing_parent = $CI->db->where('label', 'Reports')->where('parent', 0)->where('link', '#')->get('tbl_menu')->row();
+                if (!empty($existing_parent)) {
+                    $parent_id = (int)$existing_parent->menu_id;
+                }
+            }
+
+            if ($parent_id <= 0) {
+                $CI->db->insert('tbl_menu', [
+                    'label'  => 'Reports',
+                    'link'   => '#',
+                    'icon'   => 'fa fa-bar-chart',
+                    'parent' => 0,
+                    'sort'   => 14,
+                    'status' => 1,
+                ]);
+                $parent_id = (int)$CI->db->insert_id();
+            } else {
+                $CI->db->where('menu_id', $parent_id)->where('status !=', 1)->update('tbl_menu', ['status' => 1]);
+            }
+
+            $children_cfg = [
+                'client_conversion' => [
+                    'label' => 'Client Conversion Report',
+                    'link'  => 'admin/report/client_conversion',
+                    'icon'  => 'fa fa-exchange',
+                    'sort'  => 1,
+                ],
+                'team_region_conversion' => [
+                    'label' => 'Team & Region Conversion',
+                    'link'  => 'admin/report/team_region_conversion',
+                    'icon'  => 'fa fa-sitemap',
+                    'sort'  => 2,
+                ],
+                'boq_comparison' => [
+                    'label' => 'BOQ Comparison',
+                    'link'  => 'admin/report/boq_comparison',
+                    'icon'  => 'fa fa-line-chart',
+                    'sort'  => 3,
+                ],
+            ];
+
+            foreach ($children_cfg as $rkey => $cfg) {
+                $row = $CI->db->where('link', $cfg['link'])->get('tbl_menu')->row();
+                if (empty($row)) {
+                    $CI->db->insert('tbl_menu', [
+                        'label'  => $cfg['label'],
+                        'link'   => $cfg['link'],
+                        'icon'   => $cfg['icon'],
+                        'parent' => $parent_id,
+                        'sort'   => $cfg['sort'],
+                        'status' => 1,
+                    ]);
+                    $menu_ids[$rkey] = (int)$CI->db->insert_id();
+                } else {
+                    $menu_ids[$rkey] = (int)$row->menu_id;
+                    $upd = [];
+                    if ((int)$row->parent !== $parent_id) {
+                        $upd['parent'] = $parent_id;
+                    }
+                    if ((int)$row->status !== 1) {
+                        $upd['status'] = 1;
+                    }
+                    if ($row->label !== $cfg['label']) {
+                        $upd['label'] = $cfg['label'];
+                    }
+                    if (!empty($upd)) {
+                        $CI->db->where('menu_id', (int)$row->menu_id)->update('tbl_menu', $upd);
+                    }
+                }
+            }
+        }
+
+        if ($CI->db->table_exists('hc_permissions')) {
+            $op_perms = [
+                'report_client_conversion'      => 'Reports - Client Conversion Report',
+                'report_team_region_conversion' => 'Reports - Team & Region Conversion',
+                'report_boq_comparison'         => 'Reports - BOQ Comparison',
+            ];
+            foreach ($op_perms as $pkey => $pname) {
+                $erow = $CI->db->get_where('hc_permissions', ['permission_key' => $pkey])->row();
+                if (empty($erow)) {
+                    $CI->db->insert('hc_permissions', [
+                        'permission_name' => $pname,
+                        'permission_key'  => $pkey,
+                    ]);
+                } elseif ($erow->permission_name !== $pname) {
+                    $CI->db->where('id', (int)$erow->id)->update('hc_permissions', ['permission_name' => $pname]);
+                }
+            }
+        }
+
+        $cached = [
+            'parent_id' => $parent_id,
+            'menu_ids'  => $menu_ids,
+            'links'     => $links,
+        ];
+        return $cached;
+    }
+}
+
+if (!function_exists('has_explicit_report_permission')) {
+    /**
+     * Check whether a non-admin user has explicit access to a specific report via EITHER:
+     * 1) Designation / User Role Menu Permissions (`tbl_user_role`), OR
+     * 2) Operation Permission Matrix (`hc_role_permissions`).
+     *
+     * @param string   $report_key  client_conversion | team_region_conversion | boq_comparison
+     * @param int|null $user_id
+     * @return bool
+     */
+    function has_explicit_report_permission($report_key, $user_id = null)
+    {
+        static $perm_cache = [];
+        $CI = &get_instance();
+        $uid = (int)($user_id ?: $CI->session->userdata('user_id'));
+        $report_key = trim((string)$report_key);
+        if ($uid <= 0 || $report_key === '') {
+            return false;
+        }
+
+        $cache_key = $uid . ':' . $report_key;
+        if (array_key_exists($cache_key, $perm_cache)) {
+            return $perm_cache[$cache_key];
+        }
+
+        $reg = ensure_reports_permissions_registered();
+        $op_key_map = [
+            'client_conversion'      => 'report_client_conversion',
+            'team_region_conversion' => 'report_team_region_conversion',
+            'boq_comparison'         => 'report_boq_comparison',
+        ];
+        $op_key  = $op_key_map[$report_key] ?? ('report_' . $report_key);
+        $menu_id = (int)($reg['menu_ids'][$report_key] ?? 0);
+
+        // 1. Check Operation Permission Matrix
+        $CI->load->helper('permission_helper');
+        if (function_exists('check_permission') && check_permission($op_key, $uid)) {
+            $perm_cache[$cache_key] = true;
+            return true;
+        }
+
+        // 2. Check User / Designation Menu Role Permissions (tbl_user_role)
+        if ($menu_id > 0 && $CI->db->table_exists('tbl_user_role')) {
+            $desig_id = ($uid === (int)$CI->session->userdata('user_id'))
+                ? (int)$CI->session->userdata('designations_id')
+                : 0;
+            if ($desig_id <= 0) {
+                $acc = $CI->db->select('designations_id')->where('user_id', $uid)->get('tbl_account_details')->row();
+                $desig_id = !empty($acc->designations_id) ? (int)$acc->designations_id : 0;
+            }
+            if ($desig_id > 0) {
+                $has_menu_role = $CI->db->where('designations_id', $desig_id)
+                    ->where('menu_id', $menu_id)
+                    ->count_all_results('tbl_user_role') > 0;
+                if ($has_menu_role) {
+                    $perm_cache[$cache_key] = true;
+                    return true;
+                }
+            }
+        }
+
+        $perm_cache[$cache_key] = false;
+        return false;
+    }
+}
+
+if (!function_exists('can_access_report_item')) {
+    /**
+     * Unified authorization gate for Reports section items across sidebar, tabs, and controllers:
+     * - `boq_comparison`: Admin (role_id=1) OR explicitly granted in User/Operation Permissions
+     * - `client_conversion` / `team_region_conversion`: Admin OR Department Head (own team) OR Regional Manager (own area) OR explicitly granted in User/Operation Permissions
+     *
+     * @param string   $report_key
+     * @param int|null $user_id
+     * @return bool
+     */
+    function can_access_report_item($report_key, $user_id = null)
+    {
+        $CI = &get_instance();
+        $uid = (int)($user_id ?: $CI->session->userdata('user_id'));
+        if ($uid <= 0) {
+            return false;
+        }
+
+        ensure_reports_permissions_registered();
+
+        if ($uid === (int)$CI->session->userdata('user_id') && (int)$CI->session->userdata('user_type') === 1) {
+            return true;
+        }
+        $urow = $CI->db->select('role_id, activated, banned')->where('user_id', $uid)->get('tbl_users')->row();
+        if (empty($urow) || (int)$urow->activated !== 1 || (int)$urow->banned === 1 || (int)$urow->role_id === 2) {
+            return false;
+        }
+        if ((int)$urow->role_id === 1) {
+            return true;
+        }
+
+        if ($report_key === 'boq_comparison') {
+            return has_explicit_report_permission('boq_comparison', $uid);
+        }
+
+        $ctx = get_conversion_report_access_context($uid, $report_key);
+        return !empty($ctx['can_access']);
+    }
+}
+
+if (!function_exists('get_conversion_report_access_context')) {
+    /**
+     * Determine Client Conversion Report access and data visibility scope for a user:
+     * - Admin (role_id=1): Full company scope
+     * - Department Head (tbl_departments.department_head_id): Scoped strictly to their headed team(s)
+     * - Regional Manager (Regional Manager designation or active RM with region/subordinates): Scoped to assigned region(s)
+     * - Explicitly permitted user via User Role Menu Permissions or Operation Permission Matrix
+     *
+     * @param int|null $user_id
+     * @param string   $report_key  client_conversion | team_region_conversion
+     * @return array
+     */
+    function get_conversion_report_access_context($user_id = null, $report_key = 'client_conversion')
+    {
+        $CI = &get_instance();
+        $uid = (int)($user_id ?: $CI->session->userdata('user_id'));
+        $base = [
+            'user_id'               => $uid,
+            'can_access'            => false,
+            'is_admin'              => false,
+            'is_dept_head'          => false,
+            'is_regional_manager'   => false,
+            'has_global_perm'       => false,
+            'scope_mode'            => 'none', // admin | scoped | permitted_all | none
+            'headed_departments'    => [],
+            'headed_dept_ids'       => [],
+            'headed_dept_names'     => [],
+            'headed_member_ids'     => [],
+            'assigned_regions'      => [],
+            'rm_subordinate_ids'    => [],
+            'rm_needs_region_setup' => false,
+            'scope_label'           => '',
+        ];
+        if ($uid <= 0) {
+            return $base;
+        }
+
+        ensure_reports_permissions_registered();
+
+        $u = $CI->db->select('u.user_id, u.role_id, u.activated, u.banned, ad.fullname, ad.regional_manager, ad.user_region, ad.designations_id, COALESCE(des.designations, "") AS designation_name, COALESCE(dep.deptname, "") AS deptname, COALESCE(dep.associate_with, 0) AS associate_with', false)
+            ->from('tbl_users u')
+            ->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'left')
+            ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left')
+            ->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left')
+            ->where('u.user_id', $uid)
+            ->get()
+            ->row();
+
+        if (empty($u) || (int)$u->activated !== 1 || (int)$u->banned === 1 || (int)$u->role_id === 2) {
+            return $base;
+        }
+
+        if ((int)$u->role_id === 1) {
+            $base['can_access']  = true;
+            $base['is_admin']    = true;
+            $base['scope_mode']  = 'admin';
+            $base['scope_label'] = 'Admin (All Teams & Regions)';
+            return $base;
+        }
+
+        $has_global_perm = has_explicit_report_permission($report_key, $uid);
+        $base['has_global_perm'] = (bool)$has_global_perm;
+
+        // 1. Sales-associated Departments headed by this user (Associated Team = "Sales", associate_with = 4)
+        $headed_depts = $CI->db->where('department_head_id', $uid)
+            ->where('associate_with', 4)
+            ->order_by('deptname', 'ASC')
+            ->get('tbl_departments')
+            ->result();
+
+        // Only users belonging to a Sales-associated team (associate_with = 4) can view Conversion Report sections
+        $is_sales_associated_team = ((int)($u->associate_with ?? 0) === 4 || !empty($headed_depts));
+        if (!$is_sales_associated_team) {
+            return $base;
+        }
+
+        $dept_ids    = [];
+        $dept_names  = [];
+        $dept_regs   = [];
+        foreach ($headed_depts as $hd) {
+            $dept_ids[]   = (int)$hd->departments_id;
+            $dept_names[] = trim((string)$hd->deptname);
+            if (!empty($hd->region)) {
+                foreach (get_user_canonical_regions($hd->region) as $dr) {
+                    if (!in_array($dr, $dept_regs, true)) {
+                        $dept_regs[] = $dr;
+                    }
+                }
+            }
+        }
+
+        $member_ids = [];
+        if (!empty($dept_ids)) {
+            $m_rows = $CI->db->select('u.user_id')
+                ->from('tbl_users u')
+                ->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'inner')
+                ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'inner')
+                ->where_in('des.departments_id', $dept_ids)
+                ->where('u.role_id !=', 2)
+                ->get()
+                ->result();
+            foreach ($m_rows as $mr) {
+                $member_ids[] = (int)$mr->user_id;
+            }
+        }
+
+        // 2. Regional Manager check & assigned regions
+        $rm_subs_rows = $CI->db->select('user_id')
+            ->group_start()
+                ->where('regional_manager_id', $uid)
+                ->or_where('team_leader_id', $uid)
+                ->or_where('reporting_to', $uid)
+            ->group_end()
+            ->get('tbl_account_details')
+            ->result();
+        $rm_sub_ids = array_values(array_filter(array_map(function ($r) use ($uid) {
+            $id = (int)$r->user_id;
+            return ($id > 0 && $id !== $uid) ? $id : 0;
+        }, $rm_subs_rows)));
+
+        $assigned_regions = get_user_canonical_regions($u->user_region ?? '');
+        if (empty($assigned_regions) && !empty($dept_regs)) {
+            $assigned_regions = $dept_regs;
+        }
+
+        $desg_low = strtolower(trim((string)$u->designation_name));
+        $dept_low = strtolower(trim((string)$u->deptname));
+        $is_rm_desg = (strpos($desg_low, 'regional manager') !== false);
+        $is_rm_flag = ((int)($u->regional_manager ?? 0) === 1);
+        $is_rm = $is_rm_desg || ($is_rm_flag && (!empty($assigned_regions) || !empty($rm_sub_ids) || (int)$u->associate_with === 4 || strpos($dept_low, 'sales') !== false));
+
+        $is_dept_head = !empty($dept_ids);
+
+        $base['is_dept_head']        = $is_dept_head;
+        $base['is_regional_manager'] = $is_rm;
+        $base['headed_departments']  = $headed_depts;
+        $base['headed_dept_ids']     = $dept_ids;
+        $base['headed_dept_names']   = $dept_names;
+        $base['headed_member_ids']   = $member_ids;
+        $base['assigned_regions']    = $is_rm ? $assigned_regions : [];
+        $base['rm_subordinate_ids']  = $is_rm ? $rm_sub_ids : [];
+
+        if ($is_dept_head || $is_rm) {
+            $base['can_access'] = true;
+            $base['scope_mode'] = 'scoped';
+            $labels = [];
+            if ($is_rm) {
+                if (!empty($assigned_regions)) {
+                    $labels[] = 'Regional Manager (' . implode(', ', $assigned_regions) . ')';
+                } else {
+                    $base['rm_needs_region_setup'] = true;
+                    $labels[] = 'Regional Manager (Region Not Assigned - Managed Team)';
+                }
+            }
+            if ($is_dept_head) {
+                $filtered_names = array_filter($dept_names, function ($dn) use ($is_rm) {
+                    return !($is_rm && stripos($dn, 'admistrator sales') !== false);
+                });
+                if (!empty($filtered_names)) {
+                    $labels[] = 'Department Head (' . implode(', ', $filtered_names) . ')';
+                } elseif (!$is_rm) {
+                    $labels[] = 'Department Head (' . implode(', ', $dept_names) . ')';
+                }
+            }
+            $base['scope_label'] = implode(' &bull; ', $labels);
+        } elseif ($has_global_perm) {
+            $base['can_access']  = true;
+            $base['scope_mode']  = 'permitted_all';
+            $base['scope_label'] = 'Permitted Role (All Conversion Data)';
+        }
+
+        return $base;
+    }
+}
+
+
+if (!function_exists('is_sales_department_user')) {
+    /**
+     * Check whether a user belongs to a Sales team/designation
+     * (associate_with = 4 or sales/pre-sales designation/department).
+     */
+    function is_sales_department_user($user_id = null)
+    {
+        static $cache = array();
+        $CI = &get_instance();
+        $uid = $user_id !== null ? intval($user_id) : intval($CI->session->userdata('user_id'));
+        if ($uid <= 0) {
+            return false;
+        }
+        if (array_key_exists($uid, $cache)) {
+            return $cache[$uid];
+        }
+
+        $row = $CI->db->select('u.role_id, COALESCE(des.designations, "") AS designation_name, COALESCE(dep.deptname, "") AS deptname, COALESCE(dep.associate_with, 0) AS associate_with', false)
+            ->from('tbl_users u')
+            ->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'left')
+            ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'left')
+            ->join('tbl_departments dep', 'dep.departments_id = des.departments_id', 'left')
+            ->where('u.user_id', $uid)
+            ->get()
+            ->row();
+
+        if (empty($row) || (int)$row->role_id === 2) {
+            $cache[$uid] = false;
+            return false;
+        }
+
+        $dept_low = strtolower(trim((string)$row->deptname));
+        $desg_low = strtolower(trim((string)$row->designation_name));
+        $is_sales = (
+            (int)$row->associate_with === 4 ||
+            strpos($dept_low, 'sales') !== false ||
+            strpos($desg_low, 'sales') !== false ||
+            strpos($desg_low, 'bde') !== false ||
+            strpos($desg_low, 'bdm') !== false ||
+            strpos($desg_low, 'asm') !== false
+        );
+
+        $cache[$uid] = $is_sales;
+        return $is_sales;
+    }
+}
+
+if (!function_exists('get_department_head_lead_payment_scope')) {
+    /**
+     * Resolve whether a user is a Department Head and return their headed department names & team user IDs.
+     */
+    function get_department_head_lead_payment_scope($user_id = null)
+    {
+        static $cache = array();
+        $CI = &get_instance();
+        $uid = $user_id !== null ? intval($user_id) : intval($CI->session->userdata('user_id'));
+        if ($uid <= 0) {
+            return array('is_dept_head' => false, 'dept_names' => array(), 'user_ids' => array());
+        }
+        if (array_key_exists($uid, $cache)) {
+            return $cache[$uid];
+        }
+
+        $headed_depts = $CI->db
+            ->select('departments_id, deptname')
+            ->where('department_head_id', $uid)
+            ->order_by('deptname', 'ASC')
+            ->get('tbl_departments')
+            ->result();
+
+        if (empty($headed_depts)) {
+            $cache[$uid] = array('is_dept_head' => false, 'dept_names' => array(), 'user_ids' => array($uid));
+            return $cache[$uid];
+        }
+
+        $dept_ids = array();
+        $dept_names = array();
+        foreach ($headed_depts as $hd) {
+            $dept_ids[] = intval($hd->departments_id);
+            $dept_names[] = trim((string)$hd->deptname);
+        }
+
+        $member_ids = array($uid);
+        if (!empty($dept_ids)) {
+            $m_rows = $CI->db->select('u.user_id')
+                ->from('tbl_users u')
+                ->join('tbl_account_details ad', 'ad.user_id = u.user_id', 'inner')
+                ->join('tbl_designations des', 'des.designations_id = ad.designations_id', 'inner')
+                ->where_in('des.departments_id', $dept_ids)
+                ->where('u.role_id !=', 2)
+                ->get()
+                ->result();
+            foreach ($m_rows as $mr) {
+                $mid = intval($mr->user_id);
+                if ($mid > 0 && !in_array($mid, $member_ids, true)) {
+                    $member_ids[] = $mid;
+                }
+            }
+        }
+
+        $cache[$uid] = array(
+            'is_dept_head' => true,
+            'dept_names'   => $dept_names,
+            'user_ids'     => $member_ids,
+        );
+        return $cache[$uid];
+    }
+}
+
+if (!function_exists('can_access_lead_payments_section')) {
+    /**
+     * Allow Admin, Accounts/Approvers, Leads viewers/editors, Sales users,
+     * and Department Heads to open the Lead Payments section.
+     */
+    function can_access_lead_payments_section($user_id = null)
+    {
+        $CI = &get_instance();
+        $user_type = $CI->session->userdata('user_type');
+        if ($user_type == 1) {
+            return true;
+        }
+        $uid = $user_id !== null ? intval($user_id) : intval($CI->session->userdata('user_id'));
+        if ($uid <= 0 || $user_type == 2) {
+            return false;
+        }
+        $dh = get_department_head_lead_payment_scope($uid);
+        return (
+            !empty($dh['is_dept_head']) ||
+            (function_exists('can_action') && (!empty(can_action('55', 'view')) || !empty(can_action('55', 'edited')) || !empty(can_action('55', 'created')) || !empty(can_action('226', 'view')))) ||
+            (function_exists('check_permission') && check_permission('lead_payment_approve_reject')) ||
+            is_sales_department_user($uid)
+        );
+    }
+}
+
+
+if (!function_exists('get_pricing_session_info')) {
+    /**
+     * Resolve display info for a BOQ/proposal pricing session code from tbl_pricing_sessions.
+     */
+    function get_pricing_session_info($session_code = null)
+    {
+        static $sessions_by_code = null;
+        $CI = &get_instance();
+
+        if ($sessions_by_code === null) {
+            $sessions_by_code = array();
+            if ($CI->db->table_exists('tbl_pricing_sessions')) {
+                $rows = $CI->db->order_by('sort_order', 'ASC')->get('tbl_pricing_sessions')->result();
+                foreach ($rows as $row) {
+                    $code = trim((string)$row->session_code);
+                    if ($code !== '') {
+                        $sessions_by_code[$code] = $row;
+                    }
+                }
+            }
+        }
+
+        $code = trim((string)$session_code);
+        if ($code === '' || $code === '0') {
+            return array(
+                'code'           => '0',
+                'label'          => 'Default / Base Price',
+                'financial_year' => '',
+                'is_current'     => 0,
+                'badge_class'    => 'label-default',
+                'is_legacy'      => true,
+            );
+        }
+
+        if (isset($sessions_by_code[$code])) {
+            $row = $sessions_by_code[$code];
+            $is_curr = ((int)($row->is_current ?? 0) === 1);
+            return array(
+                'code'           => $code,
+                'label'          => trim((string)$row->session_name) ?: ('Session ' . $code),
+                'financial_year' => trim((string)($row->financial_year ?? '')),
+                'is_current'     => $is_curr ? 1 : 0,
+                'badge_class'    => $is_curr ? 'label-primary' : 'label-info',
+                'is_legacy'      => false,
+            );
+        }
+
+        return array(
+            'code'           => $code,
+            'label'          => 'Session ' . $code,
+            'financial_year' => '',
+            'is_current'     => 0,
+            'badge_class'    => 'label-info',
+            'is_legacy'      => false,
+        );
+    }
+}
+
+if (!function_exists('get_proposals_boq_summary_meta')) {
+    /**
+     * Batch-compute Modular (Wooden Work) and Civil (EPC) discounts per proposal_id.
+     */
+    function get_proposals_boq_summary_meta($proposal_ids = array())
+    {
+        $map = array();
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array)$proposal_ids))));
+        if (empty($ids)) {
+            return $map;
+        }
+
+        $empty_bucket = function () {
+            return array(
+                'present'         => false,
+                'subtotal'        => 0.0,
+                'total'           => 0.0,
+                'discount_amount' => 0.0,
+                'effective_pct'   => 0.0,
+                'pct_display'     => '-',
+                'floor_pcts'      => array(),
+                'raw_discounts'   => array(),
+            );
+        };
+
+        foreach ($ids as $pid) {
+            $map[$pid] = array(
+                'modular' => $empty_bucket(),
+                'civil'   => $empty_bucket(),
+            );
+        }
+
+        $CI = &get_instance();
+        $rows = $CI->db
+            ->select('proposal_id, category_name, subtotal, discount, total')
+            ->from('proposal_floor_categories')
+            ->where_in('proposal_id', $ids)
+            ->get()
+            ->result();
+
+        foreach ($rows as $r) {
+            $pid = (int)$r->proposal_id;
+            if (!isset($map[$pid])) {
+                continue;
+            }
+            $cat_low = strtolower(trim((string)($r->category_name ?? '')));
+            $bucket_key = null;
+            if (strpos($cat_low, 'wooden') !== false || strpos($cat_low, 'modular') !== false) {
+                $bucket_key = 'modular';
+            } elseif (strpos($cat_low, 'civil') !== false || strpos($cat_low, 'epc') !== false) {
+                $bucket_key = 'civil';
+            }
+            if ($bucket_key === null) {
+                continue;
+            }
+
+            $b = &$map[$pid][$bucket_key];
+            $b['present'] = true;
+            $sub = (float)($r->subtotal ?? 0);
+            $tot = (float)($r->total ?? 0);
+            $disc = (float)($r->discount ?? 0);
+            $b['subtotal'] += $sub;
+            $b['total'] += $tot;
+            $b['raw_discounts'][] = $disc;
+            $fmt_disc = rtrim(rtrim(number_format($disc, 2, '.', ''), '0'), '.') . '%';
+            if (!in_array($fmt_disc, $b['floor_pcts'], true)) {
+                $b['floor_pcts'][] = $fmt_disc;
+            }
+            unset($b);
+        }
+
+        foreach ($map as $pid => &$cats) {
+            foreach (array('modular', 'civil') as $k) {
+                $b = &$cats[$k];
+                if (!$b['present']) {
+                    continue;
+                }
+                $b['discount_amount'] = max(0.0, $b['subtotal'] - $b['total']);
+                if (count($b['floor_pcts']) === 1) {
+                    $b['effective_pct'] = (float)$b['raw_discounts'][0];
+                    $b['pct_display'] = $b['floor_pcts'][0];
+                } elseif ($b['subtotal'] > 0) {
+                    $eff = round((($b['subtotal'] - $b['total']) / $b['subtotal']) * 100, 2);
+                    $b['effective_pct'] = max(0.0, $eff);
+                    $b['pct_display'] = rtrim(rtrim(number_format($b['effective_pct'], 2, '.', ''), '0'), '.') . '%';
+                } else {
+                    $avg = array_sum($b['raw_discounts']) / max(1, count($b['raw_discounts']));
+                    $b['effective_pct'] = round($avg, 2);
+                    $b['pct_display'] = rtrim(rtrim(number_format($b['effective_pct'], 2, '.', ''), '0'), '.') . '%';
+                }
+                unset($b);
+            }
+        }
+        unset($cats);
+
+        return $map;
     }
 }

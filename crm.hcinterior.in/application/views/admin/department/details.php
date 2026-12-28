@@ -182,6 +182,9 @@ if (!empty($created) || !empty($edited)) {
                 </thead>
                 <tbody>
                     <?php
+                        if (function_exists('ensure_reports_permissions_registered')) {
+                            ensure_reports_permissions_registered();
+                        }
                         $menu_info = $this->db->where('status !=', 0)->order_by('sort')->get('tbl_menu')->result();
                         foreach ($menu_info as $items) {
                             $menu['parents'][$items->parent][] = $items;
@@ -204,6 +207,7 @@ if (!empty($created) || !empty($edited)) {
                                         || $items->label == 'account_statement' || $items->label == 'income_report' || $items->label == 'expense_report' || $items->label == 'income_expense' || $items->label == 'date_wise_report' || $items->label == 'all_income' || $items->label == 'all_expense' || $items->label == 'all_transaction'
                                         || $items->label == 'report_by_month' || $items->label == 'stock_history' || $items->label == 'assign_stock_report' || $items->label == 'stock_report' || $items->label == 'overtime' || $items->label == 'performance_report' || $items->label == 'database_backup' || $items->link == 'admin/knowledgebase'
                                         || $items->label == 'private_chat'
+                                        || $items->label == 'Client Conversion Report' || $items->label == 'Team & Region Conversion' || $items->label == 'BOQ Comparison'
                                     ) { ?>
                         $('.<?= $items->menu_id ?>').prop('disabled', true);
                         $(".<?= $items->menu_id ?>").next().css('display', 'none');

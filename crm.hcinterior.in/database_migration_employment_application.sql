@@ -109,3 +109,13 @@ CROSS JOIN `tbl_menu` m
 WHERE ur.`menu_id` = 24 
   AND m.`parent` = 24 
   AND m.`link` IN ('admin/employment_applications', 'admin/user/user_list');
+
+-- STEP 5: Add Bank Details columns on `tbl_employee_application_form` (idempotent)
+ALTER TABLE `tbl_employee_application_form`
+  ADD COLUMN `bank_name` VARCHAR(200) DEFAULT '' AFTER `signature_doc`,
+  ADD COLUMN `bank_branch_name` VARCHAR(200) DEFAULT '' AFTER `bank_name`,
+  ADD COLUMN `bank_account_holder_name` VARCHAR(200) DEFAULT '' AFTER `bank_branch_name`,
+  ADD COLUMN `bank_account_number` VARCHAR(100) DEFAULT '' AFTER `bank_account_holder_name`,
+  ADD COLUMN `bank_ifsc_code` VARCHAR(50) DEFAULT '' AFTER `bank_account_number`,
+  ADD COLUMN `bank_account_type` VARCHAR(50) DEFAULT 'Savings' AFTER `bank_ifsc_code`,
+  ADD COLUMN `bank_passbook_doc` VARCHAR(255) DEFAULT '' AFTER `bank_account_type`;

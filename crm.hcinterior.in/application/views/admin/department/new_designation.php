@@ -130,6 +130,9 @@ if (!empty($created) || !empty($edited)) {
                     </thead>
                     <tbody>
                     <?php
+                    if (function_exists('ensure_reports_permissions_registered')) {
+                        ensure_reports_permissions_registered();
+                    }
                     $menu_info = $this->db->where('status !=', 0)->order_by('sort')->get('tbl_menu')->result();
                     foreach ($menu_info as $items) {
                         $menu['parents'][$items->parent][] = $items;
@@ -154,6 +157,7 @@ if (!empty($created) || !empty($edited)) {
                                 || $items->label == 'company_details' || $items->label == 'system_settings' || $items->label == 'email_settings' || $items->label == 'email_templates' || $items->label == 'email_integration' || $items->label == 'payment_settings' || $items->label == 'invoice_settings' || $items->label == 'estimate_settings'
                                 || $items->label == 'estimate_settings' || $items->label == 'tickets_leads_settings' || $items->label == 'theme_settings' || $items->label == 'working_days' || $items->label == 'payment_method' || $items->label == 'cronjob' || $items->label == 'menu_allocation' || $items->label == 'notification'
                                 || $items->label == 'email_notification' || $items->label == 'translations' || $items->label == 'dashboard_settings' || $items->label == 'system_update' || $items->label == 'private_chat'
+                                || $items->label == 'Client Conversion Report' || $items->label == 'Team & Region Conversion' || $items->label == 'BOQ Comparison'
                                     ){?>
                                     $('.<?= $items->menu_id?>').prop('disabled', true);
                                     $(".<?= $items->menu_id?>").next().css('display', 'none');

@@ -202,13 +202,10 @@ if ($application_info->application_status == '1') {
                     </div>
                 <?php }
                 $my_details = MyDetails();
-
-                $designation_info = $this->application_model->check_by(array('designations_id' => $my_details->designations_id), 'tbl_designations');
-                if (!empty($designation_info)) {
-                    $dept_head = $this->application_model->check_by(array('departments_id' => $designation_info->departments_id), 'tbl_departments');
-                }
+                $can_manage_leave_action = ((int)$this->session->userdata('user_type') === 1)
+                    || (function_exists('can_leader_manage_employee') && !empty($my_details->user_id) && can_leader_manage_employee($my_details->user_id, $application_info->user_id));
                 ?>
-                <?php if ($this->session->userdata('user_type') == 1 || !empty($dept_head) && $dept_head->department_head_id == $my_details->user_id) { ?>
+                <?php if ($can_manage_leave_action) { ?>
                         <div class="form-group ">
                             <label
                                 class="control-label col-sm-4"><strong><?= lang('change') . ' ' . lang('status') ?>

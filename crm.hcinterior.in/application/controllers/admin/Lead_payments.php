@@ -27,7 +27,41 @@ class Lead_payments extends Admin_Controller
             $user_type == 1 ||
             !empty(can_action('55', 'view')) ||
             !empty(can_action('226', 'view')) ||
+            $this->_can_approve_payment() ||
+            (function_exists('can_access_lead_payments_section') && can_access_lead_payments_section($this->session->userdata('user_id')))
+        );
+    }
+
+    /**
+     * Resolve visibility scope context:
+     * - Admin / Approvers -> global ('all', user_ids = null)
+     * - Department Heads  -> their team's added payments ('dept_head', user_ids = team IDs)
+     * - Other staff/sales -> strictly payments added by themselves ('self', user_ids = [uid])
+     */
+    private function _get_scope_context()
+    {
+        return $this->lead_payments_model->get_payment_scope_context(
+            $this->session->userdata('user_id'),
             $this->_can_approve_payment()
+        );
+    }
+
+    private function _get_scope_user_id()
+    {
+        $ctx = $this->_get_scope_context();
+        return $ctx['user_ids'];
+    }
+
+    /**
+     * Check whether the current user can access Lead Payment Invoices / Receipts
+     * (allows Lead Payments viewers as well as Leads viewers/editors).
+     */
+    private function _can_access_receipt()
+    {
+        return (
+            $this->_can_view_payment() ||
+            !empty(can_action('55', 'edited')) ||
+            !empty(can_action('55', 'created'))
         );
     }
 
@@ -67,17 +101,23 @@ class Lead_payments extends Admin_Controller
         );
         $data['filters'] = $filters;
 
-        // 1. Fetch only leads that have payments ("only vahi leads hongi jiski payment ayi hogi")
-        $data['leads_with_payments'] = $this->lead_payments_model->get_leads_with_payments();
+        $scope_ctx = $this->_get_scope_context();
+        $scope_user_id = $scope_ctx['user_ids'];
+
+        // 1. Fetch only leads that have payments (scoped to current user/team)
+        $data['leads_with_payments'] = $this->lead_payments_model->get_leads_with_payments($scope_user_id);
 
         // 2. Compute KPI Metrics
-        $data['kpi'] = $this->lead_payments_model->get_payment_kpis($filters);
+        $data['kpi'] = $this->lead_payments_model->get_payment_kpis($filters, $scope_user_id);
 
-        // Global KPI counts (unfiltered for top summary comparison)
-        $data['global_kpi'] = $this->lead_payments_model->get_payment_kpis();
+        // Global KPI counts (unfiltered for top summary comparison, within user/team scope)
+        $data['global_kpi'] = $this->lead_payments_model->get_payment_kpis(array(), $scope_user_id);
 
-        // 3. Fetch Payments matching filters
-        $data['payments'] = $this->lead_payments_model->get_lead_payments($filters);
+        // 3. Fetch Payments matching filters & group by lead for accordion view
+        $data['payments'] = $this->lead_payments_model->get_lead_payments($filters, $scope_user_id);
+        $data['grouped_leads'] = $this->lead_payments_model->group_payments_by_lead($data['payments']);
+        $data['scope_ctx'] = $scope_ctx;
+        $data['is_scoped_user'] = ($scope_ctx['scope_mode'] !== 'all');
 
         // Permissions flags
         $user_type = $this->session->userdata('user_type');
@@ -107,7 +147,7 @@ class Lead_payments extends Admin_Controller
             $id = $this->input->post('id', TRUE);
         }
 
-        $payment = $this->lead_payments_model->get_single_payment($id);
+        $payment = $this->lead_payments_model->get_single_payment($id, $this->_get_scope_user_id());
         if (empty($payment)) {
             if ($this->input->is_ajax_request()) {
                 echo json_encode(array('status' => 'error', 'message' => 'Payment record not found.'));
@@ -188,7 +228,7 @@ class Lead_payments extends Admin_Controller
             redirect('admin/lead_payments');
         }
 
-        $payment = $this->lead_payments_model->get_single_payment($id);
+        $payment = $this->lead_payments_model->get_single_payment($id, $this->_get_scope_user_id());
         if (empty($payment)) {
             if ($this->input->is_ajax_request()) {
                 echo json_encode(array('status' => 'error', 'message' => 'Payment record not found.'));
@@ -259,7 +299,7 @@ class Lead_payments extends Admin_Controller
             $id = $this->input->post('id', TRUE);
         }
 
-        $payment = $this->lead_payments_model->get_single_payment($id);
+        $payment = $this->lead_payments_model->get_single_payment($id, $this->_get_scope_user_id());
         if (empty($payment)) {
             if ($this->input->is_ajax_request()) {
                 echo json_encode(array('status' => 'error', 'message' => 'Payment record not found.'));
@@ -301,7 +341,7 @@ class Lead_payments extends Admin_Controller
             echo json_encode(array('status' => 'error', 'message' => 'Permission denied.'));
             exit();
         }
-        $payment = $this->lead_payments_model->get_single_payment($id);
+        $payment = $this->lead_payments_model->get_single_payment($id, $this->_get_scope_user_id());
         if (empty($payment)) {
             echo json_encode(array('status' => 'error', 'message' => 'Payment not found'));
             exit();
@@ -341,6 +381,8 @@ class Lead_payments extends Admin_Controller
                 'city' => $payment->city ?: '-',
                 'lead_status' => $payment->lead_status ?: 'Open',
                 'lead_url' => base_url('admin/leads/leads_details/' . $payment->lead_id . '/payment'),
+                'invoice_pdf_url' => base_url('admin/lead_payments/invoice_pdf/' . $payment->id),
+                'raw_email' => trim((string)($payment->email ?? '')),
                 'advance_payment' => number_format($payment->advance_payment, 2),
                 'advance_payment_raw' => floatval($payment->advance_payment),
                 'boq_amount' => number_format($payment->boq_amount, 2),
@@ -365,6 +407,90 @@ class Lead_payments extends Admin_Controller
         );
 
         echo json_encode($response);
+        exit();
+    }
+
+    /**
+     * Render simple Invoice / Payment Receipt PDF for a single lead payment entry
+     */
+    public function invoice_pdf($payment_id = NULL)
+    {
+        if (!$this->_can_access_receipt()) {
+            set_message('error', 'Access Denied: You do not have permission to view payment invoices.');
+            redirect('admin/dashboard');
+        }
+
+        if (empty($payment_id) || !is_numeric($payment_id)) {
+            set_message('error', 'Invalid payment record.');
+            redirect('admin/lead_payments');
+        }
+
+        $invoice_data = $this->lead_payments_model->build_invoice_data(intval($payment_id), null, $this->_get_scope_user_id());
+        if (empty($invoice_data)) {
+            set_message('error', 'Payment record not found or access denied.');
+            redirect('admin/lead_payments');
+        }
+
+        $this->lead_payments_model->generate_lead_invoice_pdf($invoice_data, false);
+    }
+
+    /**
+     * Render consolidated simple Invoice / Payment Receipt PDF for all payments of a Lead
+     */
+    public function lead_invoice_pdf($lead_id = NULL)
+    {
+        if (!$this->_can_access_receipt()) {
+            set_message('error', 'Access Denied: You do not have permission to view payment invoices.');
+            redirect('admin/dashboard');
+        }
+
+        if (empty($lead_id) || !is_numeric($lead_id)) {
+            set_message('error', 'Invalid lead ID.');
+            redirect('admin/lead_payments');
+        }
+
+        $invoice_data = $this->lead_payments_model->build_invoice_data(null, intval($lead_id), $this->_get_scope_user_id());
+        if (empty($invoice_data)) {
+            set_message('error', 'No payment records found for this lead or access denied.');
+            redirect('admin/leads/leads_details/' . intval($lead_id) . '/payment');
+        }
+
+        $this->lead_payments_model->generate_lead_invoice_pdf($invoice_data, false);
+    }
+
+    /**
+     * AJAX endpoint to email a Lead Payment Invoice / Receipt PDF to the client
+     */
+    public function send_receipt_email()
+    {
+        header('Content-Type: application/json');
+
+        if (!$this->_can_access_receipt()) {
+            echo json_encode(array('status' => 'error', 'message' => 'Permission denied.'));
+            exit();
+        }
+
+        $payment_id = intval($this->input->post('payment_id', TRUE));
+        $lead_id = intval($this->input->post('lead_id', TRUE));
+        $recipient_email = trim((string)$this->input->post('recipient_email', TRUE));
+        $cc_email = trim((string)$this->input->post('cc_email', TRUE));
+        $custom_message = trim((string)$this->input->post('custom_message', TRUE));
+
+        if ($payment_id <= 0 && $lead_id <= 0) {
+            echo json_encode(array('status' => 'error', 'message' => 'Missing payment or lead identifier.'));
+            exit();
+        }
+
+        $result = $this->lead_payments_model->send_invoice_email(
+            $recipient_email,
+            $payment_id > 0 ? $payment_id : null,
+            $lead_id > 0 ? $lead_id : null,
+            $cc_email,
+            $custom_message,
+            $this->_get_scope_user_id()
+        );
+
+        echo json_encode($result);
         exit();
     }
 }
